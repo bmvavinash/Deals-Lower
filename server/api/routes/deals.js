@@ -402,18 +402,32 @@ async function autoCreateBundleIfNeeded(results, validUrls, options = {}) {
 
 /**
  * Stitches multiline/wrapped URLs, strips line numbering, decodes and sanitizes URLs
+ * Recursively extracts URLs from strings, arrays of strings, nested arrays, and objects
  */
 function extractAndFixUrls(rawInput) {
   if (!rawInput) return [];
-  let textChunks = [];
-  if (Array.isArray(rawInput)) {
-    for (const item of rawInput) {
-      if (typeof item === 'string') textChunks.push(item);
-      else if (item && typeof item === 'object' && item.url) textChunks.push(String(item.url));
+  const textChunks = [];
+
+  function collect(input) {
+    if (!input) return;
+    if (Array.isArray(input)) {
+      for (const item of input) collect(item);
+    } else if (typeof input === 'string') {
+      textChunks.push(input);
+    } else if (typeof input === 'object') {
+      if (input.url) collect(input.url);
+      if (input.urls) collect(input.urls);
+      if (input.link) collect(input.link);
+      if (input.links) collect(input.links);
+      if (input.productUrl) collect(input.productUrl);
+      if (input.dealUrl) collect(input.dealUrl);
+      if (input.originalUrl) collect(input.originalUrl);
+      if (Array.isArray(input.products)) collect(input.products);
+      if (Array.isArray(input.items)) collect(input.items);
     }
-  } else if (typeof rawInput === 'string') {
-    textChunks.push(rawInput);
   }
+
+  collect(rawInput);
 
   const collectedUrls = [];
   for (const chunk of textChunks) {
@@ -449,7 +463,8 @@ function extractAndFixUrls(rawInput) {
 
   const finalUrls = [];
   for (const raw of collectedUrls) {
-    const tokens = raw.split(/[\s,]+/);
+    // Split by whitespace or comma when followed by http/www or token boundary
+    const tokens = raw.split(/\s+|,\s*(?=https?:\/\/|www\.)/);
     for (let token of tokens) {
       token = token.trim();
       if (!token) continue;
@@ -494,8 +509,8 @@ router.post('/process-product', async (req, res) => {
     const { url: reqUrl, urls: reqUrls, postProduct = false, saleName = null } = req.body || {};
     
     // Extract and fix all URLs (stitches broken multiline URLs, removes line numbers, trims tokens)
-    const validUrls = extractAndFixUrls([reqUrls, reqUrl]);
-if (validUrls.length === 0) {
+    const validUrls = extractAndFixUrls([reqUrls, reqUrl, req.body]);
+    if (validUrls.length === 0) {
       return res.status(400).json({
         success: false,
         status: 'error',

@@ -248,6 +248,17 @@ safeMount('/affiliates', './routes/affiliates');
 safeMount('/auth', './routes/auth');
 safeMount('/cuelinks', './routes/cuelinks');
 
+// Direct endpoint aliases for external services & multi-deal bundles
+const dealsDirectHandler = lazyRoute('./routes/deals');
+app.all(['/api/process-product', '/process-product'], (req, res, next) => {
+  req.url = '/process-product';
+  return dealsDirectHandler(req, res, next);
+});
+app.all(['/api/bundle/:bundleId', '/bundle/:bundleId', '/api/bundles/:bundleId', '/bundles/:bundleId'], (req, res, next) => {
+  req.url = `/bundle/${req.params.bundleId}`;
+  return dealsDirectHandler(req, res, next);
+});
+
 // Background Services & Heavy Schedulers
 // Gated strictly: NEVER run heavy schedulers, Chrome pollers, or daemon auto-starters on API server
 // This protects the 512MB RAM budget on Render and frees 100% CPU/RAM on Oracle Cloud for instant API throughput
