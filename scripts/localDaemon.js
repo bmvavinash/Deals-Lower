@@ -331,7 +331,14 @@ function startCommandListener() {
                           commandData.priority === 1 || 
                           isSingleProduct;
 
-    // 2. Filter command by targetDaemon with cross-daemon auto-adoption
+    // 2. Avoid duplicate enqueueing if already executing or already in queue
+    if (currentlyExecutingKeys.has(key) || 
+        priorityExecutionQueue.some(item => item.key === key) || 
+        normalExecutionQueue.some(item => item.key === key)) {
+      return;
+    }
+
+    // 3. Filter command by targetDaemon with cross-daemon auto-adoption
     const target = commandData.targetDaemon || 'all';
     const isStalePending = commandData.status === 'pending' && (now - createdAt > 10000);
 
@@ -343,13 +350,6 @@ function startCommandListener() {
         logger.debug(`Skipping background command ${commandData.id || key} (targeted to: ${target}, we are: ${daemonType})`);
         return;
       }
-    }
-
-    // 3. Avoid duplicate enqueueing if already executing or already in queue
-    if (currentlyExecutingKeys.has(key) || 
-        priorityExecutionQueue.some(item => item.key === key) || 
-        normalExecutionQueue.some(item => item.key === key)) {
-      return;
     }
 
     // 4. Cooldown check / Expiration check for background offline triggers ONLY
