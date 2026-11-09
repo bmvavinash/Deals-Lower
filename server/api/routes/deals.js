@@ -1139,6 +1139,36 @@ router.get('/by-number/:productNumber', async (req, res) => {
 });
 
 /**
+ * GET /api/deals/youtube-products (and alias /api/deals/product-numbers)
+ * Returns all YouTube-tagged deals sorted strictly descending by productNumber
+ * so the newest videos / recent products appear at the top.
+ */
+router.get(['/youtube-products', '/product-numbers'], async (req, res) => {
+  try {
+    const { getAllProductNumbers } = require('../../../services/productNumberService');
+    const { store, search, inStockOnly, limit, offset, forceRefresh } = req.query;
+    const result = await getAllProductNumbers({
+      store,
+      search,
+      inStockOnly: inStockOnly === 'true' || inStockOnly === '1',
+      limit: limit ? parseInt(limit, 10) : undefined,
+      offset: offset ? parseInt(offset, 10) : 0,
+      forceRefresh: forceRefresh === 'true' || forceRefresh === '1'
+    });
+
+    return res.json({
+      success: true,
+      total: result.total,
+      count: result.items.length,
+      data: result.items
+    });
+  } catch (err) {
+    logger.error('Error in /youtube-products', { error: err.message });
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
  * POST /api/deals/link
  * Manually link two products by assigning them the same matchId
  * Body: { sourceProductCode: string, targetProductCode: string }

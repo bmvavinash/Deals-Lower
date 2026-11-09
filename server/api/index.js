@@ -258,6 +258,14 @@ app.all(['/api/bundle/:bundleId', '/bundle/:bundleId', '/api/bundles/:bundleId',
   req.url = `/bundle/${req.params.bundleId}`;
   return dealsDirectHandler(req, res, next);
 });
+app.all(['/api/youtube-products', '/youtube-products', '/api/product-numbers', '/product-numbers'], (req, res, next) => {
+  req.url = '/youtube-products';
+  return dealsDirectHandler(req, res, next);
+});
+app.all(['/api/by-number/:productNumber', '/by-number/:productNumber'], (req, res, next) => {
+  req.url = `/by-number/${req.params.productNumber}`;
+  return dealsDirectHandler(req, res, next);
+});
 
 // Background Services & Heavy Schedulers
 // Gated strictly: NEVER run heavy schedulers, Chrome pollers, or daemon auto-starters on API server

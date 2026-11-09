@@ -91,6 +91,10 @@ async function getOrCreateProductNumber(productCode, metadata = {}) {
       storeType: metadata.storeType || metadata.platform || '',
       title: metadata.title || '',
       price: metadata.price || null,
+      mrp: metadata.mrp || metadata.originalPrice || null,
+      discount: metadata.discount || null,
+      photo: metadata.photo || metadata.image || (Array.isArray(metadata.images) && metadata.images[0]) || null,
+      inStock: metadata.inStock !== false && !metadata.isOutOfStock,
       dealUrl: metadata.dealUrl || metadata.lowerdealUrl || `https://lowerdeal.com/p/${cleanCode}`,
       assignedAt: new Date().toISOString()
     };
@@ -167,7 +171,97 @@ async function getProductByNumber(productNumber) {
   }
 }
 
+// In-memory cache for all product numbers list
+let allProductNumbersCache = null;
+let lastCacheTimestamp = 0;
+const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+
+/**
+ * Returns all assigned product numbers sorted in descending order (highest/newest first).
+ * Allows viewers to pick from recently tagged YouTube deals directly.
+ * 
+ * @param {Object} options - { store, search, inStockOnly, limit, offset, forceRefresh }
+ * @returns {Promise<{ total: number, items: Array }>}
+ */
+async function getAllProductNumbers(options = {}) {
+  const now = Date.now();
+  if (allProductNumbersCache && (now - lastCacheTimestamp) < CACHE_TTL_MS && !options.forceRefresh) {
+    return filterAndSortProductNumbers(allProductNumbersCache, options);
+  }
+
+  if (!admin.apps.length) return { total: 0, items: [] };
+  const db = admin.database();
+
+  try {
+    const snap = await db.ref('productNumbers').once('value');
+    const val = snap.val() || {};
+    const list = Object.entries(val).map(([numStr, item]) => {
+      const num = Number(item.productNumber || numStr);
+      return {
+        ...item,
+        productNumber: num,
+        productCode: item.productCode || item.code || '',
+        title: item.title || '',
+        price: item.price != null ? item.price : null,
+        mrp: item.mrp != null ? item.mrp : null,
+        discount: item.discount != null ? item.discount : null,
+        photo: item.photo || item.image || null,
+        storeType: item.storeType || item.platform || 'Store',
+        inStock: item.inStock !== false,
+        dealUrl: item.dealUrl || `https://lowerdeal.com/p/${item.productCode}`
+      };
+    });
+
+    // Strictly sort descending by productNumber so latest videos / newest products are on top
+    list.sort((a, b) => b.productNumber - a.productNumber);
+
+    allProductNumbersCache = list;
+    lastCacheTimestamp = now;
+
+    return filterAndSortProductNumbers(list, options);
+  } catch (err) {
+    logger.error('Error fetching all product numbers', { error: err.message });
+    return allProductNumbersCache ? filterAndSortProductNumbers(allProductNumbersCache, options) : { total: 0, items: [] };
+  }
+}
+
+function filterAndSortProductNumbers(list, { store, search, inStockOnly, limit, offset } = {}) {
+  let result = list;
+
+  if (store && store !== 'all') {
+    const s = String(store).toLowerCase();
+    result = result.filter(item => (item.storeType || '').toLowerCase().includes(s));
+  }
+
+  if (search) {
+    const q = String(search).trim().toLowerCase().replace(/^#/, '');
+    if (q) {
+      result = result.filter(item => 
+        String(item.productNumber).includes(q) ||
+        (item.title && item.title.toLowerCase().includes(q)) ||
+        (item.storeType && item.storeType.toLowerCase().includes(q)) ||
+        (item.productCode && item.productCode.toLowerCase().includes(q))
+      );
+    }
+  }
+
+  if (inStockOnly) {
+    result = result.filter(item => item.inStock !== false);
+  }
+
+  const total = result.length;
+  const start = Number(offset) || 0;
+  if (limit) {
+    result = result.slice(start, start + Number(limit));
+  } else if (start > 0) {
+    result = result.slice(start);
+  }
+
+  return { total, items: result };
+}
+
 module.exports = {
   getOrCreateProductNumber,
-  getProductByNumber
+  getProductByNumber,
+  getAllProductNumbers
 };
