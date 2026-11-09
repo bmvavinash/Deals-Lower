@@ -342,11 +342,18 @@ async function extractProductOnServer(rawUrl, options = {}) {
   const metaAvailability = String(meta['og:availability'] || meta['product:availability'] || meta['availability'] || '').toLowerCase();
   const isMetaOOS = metaAvailability.includes('out of stock') || metaAvailability.includes('oos') || metaAvailability.includes('soldout');
 
-  const isAmazonOOS = platform === 'amazon' && (
-    $('#availability').text().includes('Currently unavailable') ||
-    $('#availability').text().includes('out of stock') ||
+  const amazonAvailabilityText = $('#availability').text().trim().toLowerCase();
+  const isAmazonExplicitInStock = platform === 'amazon' && (
+    $('#add-to-cart-button').length > 0 ||
+    $('#buy-now-button').length > 0 ||
+    amazonAvailabilityText.includes('in stock') ||
+    amazonAvailabilityText.includes('in stock.')
+  );
+
+  const isAmazonOOS = platform === 'amazon' && !isAmazonExplicitInStock && (
+    amazonAvailabilityText.includes('currently unavailable') ||
+    amazonAvailabilityText.includes('out of stock') ||
     $('#outOfStock').length > 0 ||
-    responseHtml.includes('Currently unavailable.') ||
     responseHtml.includes("We don't know when or if this item will be back in stock.")
   );
 

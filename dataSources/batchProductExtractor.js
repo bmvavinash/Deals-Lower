@@ -1577,7 +1577,7 @@ async function extractAndStoreFromUrl(driver, url, sourceType = 'website', categ
 	}
 }
 
-async function initializeDriver() {
+async function initializeDriver(driverOpts = {}) {
 	const net = require('net');
 	const isPortOpen = (port) => new Promise((resolve) => {
 		const socket = new net.Socket();
@@ -1594,12 +1594,17 @@ async function initializeDriver() {
 		});
 	});
 
-	const isDebuggerAvailable = await isPortOpen(9222);
+	// USER MANDATE: Always default to headless Chrome unless explicitly requested with preferDebugger === true.
+	// Never use 9222 debugger port for Amazon.
+	const isAmazon = Boolean(driverOpts?.isAmazon || (typeof driverOpts?.url === 'string' && /amazon\.|amzn\./i.test(driverOpts.url)));
+	const allowDebugger = driverOpts?.preferDebugger === true && !isAmazon && !driverOpts?.headless;
+
+	const isDebuggerAvailable = allowDebugger ? await isPortOpen(9222) : false;
 	if (isDebuggerAvailable) {
 		try {
-			const options = new chrome.Options();
-			options.debuggerAddress("localhost:9222");
-			const driver = await new Builder().forBrowser('chrome').setChromeOptions(options).build();
+			const dbgOptions = new chrome.Options();
+			dbgOptions.debuggerAddress("localhost:9222");
+			const driver = await new Builder().forBrowser('chrome').setChromeOptions(dbgOptions).build();
 			logger.info('Connected to running Chrome instance on port 9222 for batch update');
 			
 			// Inject DevTools command to bypass automation detection

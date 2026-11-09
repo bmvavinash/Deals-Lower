@@ -84,14 +84,28 @@ router.get('/tracked-products', authenticateUser, async (req, res) => {
 // POST /api/favorites/tracked-products - Add product to tracking
 router.post('/tracked-products', authenticateUser, async (req, res) => {
   try {
-    const { productCode, trackedPrice, dropThreshold } = req.body;
-    
-    if (!productCode || !trackedPrice) {
+    const rawProductCode = req.body.productCode || req.body.productId || req.body.productData?.productCode || req.body.productData?.id;
+    const rawPrice = req.body.trackedPrice !== undefined ? req.body.trackedPrice : req.body.targetPrice;
+    const dropThreshold = req.body.dropThreshold;
+
+    // Handle untrack when targetPrice is explicitly null or empty
+    if (req.body.targetPrice === null && rawProductCode) {
+      const success = await userFavoritesDB.removeTrackedProduct(req.userId, String(rawProductCode));
+      return res.json({ success: true, message: 'Product removed from tracking' });
+    }
+
+    if (!rawProductCode || rawPrice === undefined || rawPrice === null || isNaN(parseFloat(rawPrice))) {
       return res.status(400).json({ error: 'Product code and tracked price are required' });
     }
+
+    const productCode = String(rawProductCode);
+    const trackedPrice = parseFloat(rawPrice);
     
     const trackingData = {
-      trackedPrice: parseFloat(trackedPrice),
+      productCode,
+      productId: productCode,
+      trackedPrice,
+      targetPrice: trackedPrice,
       dropThreshold: parseFloat(dropThreshold) || 0.1,
       ...req.body
     };

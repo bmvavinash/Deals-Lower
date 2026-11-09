@@ -120,7 +120,14 @@ function isPortOpen(port, host = '127.0.0.1', timeout = 1500) {
  * Prefer an existing Chrome on debugger port; fall back to headless Chrome.
  */
 async function createChromeDriver(options = {}) {
-  const preferDebugger = options.preferDebugger !== false;
+  // CRITICAL USER MANDATE: Always use headless browser unless user explicitly requests the debugger browser.
+  // NEVER use 9222 debugger port for Amazon, because logged-in Amazon accounts alter DOM/BuyBox and hide guest prices.
+  const isAmazon = Boolean(
+    options.isAmazon || 
+    (typeof options.url === 'string' && /amazon\.|amzn\./i.test(options.url))
+  );
+
+  const preferDebugger = options.preferDebugger === true && !isAmazon && !options.headless;
   const debuggerAddress = options.debuggerAddress || process.env.CHROME_DEBUGGER_ADDRESS || 'localhost:9222';
 
   if (preferDebugger) {

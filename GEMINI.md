@@ -25,3 +25,7 @@ Refer to [SERVER_HEALTH_OPTIMIZATION_GUIDELINES.md](./SERVER_HEALTH_OPTIMIZATION
   - **Local Daemon (Priority 1)**: Preferred for residential IP when active.
   - **Oracle Cloud VM `140.245.249.227` (Priority 2 / Fallback)**: Always-on 24/7 runner with headless Chrome under PM2 (`oracle-daemon`). If Local Daemon is offline, or is running but fails to claim the task within timeout (7-8s), Render automatically fails over and reassigns the queue task to `oracle`.
   - **Client Real-time Polling**: When tasks are queued, frontend polls `/api/deals/queue-status/:commandId` for up to 45s, dynamically reporting live extraction progress, final product title, and price upon completion.
+
+### 4. Amazon Scraping & Headless Browser Inviolability
+- **Always use Headless Browser**: All scrapers, scripts, and background automation MUST always use headless Chrome (`--headless=new`) unless the user explicitly mentions using the 9222 debugger browser.
+- **Never Scrape Amazon via 9222 / Logged-in Chrome**: Connecting to Chrome on port 9222 (which carries the user's logged-in profile) alters Amazon's DOM and BuyBox, hides guest prices, or falsely marks items as out-of-stock. Amazon scraping must ALWAYS use a fresh, unauthenticated headless Chrome instance.

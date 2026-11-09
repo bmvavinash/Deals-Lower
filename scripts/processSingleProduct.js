@@ -33,7 +33,7 @@ async function main() {
   let driver = null;
   let exitCode = 0;
   try {
-    const driverResult = await createChromeDriver();
+    const driverResult = await createChromeDriver({ url, preferDebugger: false });
     driver = driverResult.driver;
     logger.info(`WebDriver initialized (${driverResult.mode} mode)`);
 
