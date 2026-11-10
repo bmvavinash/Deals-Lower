@@ -33,8 +33,8 @@ let schedulerState = {
  */
 router.get('/status', async (req, res, next) => {
   try {
-    const stateSummary = await getStateSummary();
     const state = await loadState();
+    const stateSummary = await getStateSummary(state);
     
     res.json({
       success: true,
@@ -42,7 +42,7 @@ router.get('/status', async (req, res, next) => {
         ...schedulerState,
         ...stateSummary,
         state: state,
-        isActive: !schedulerState.isPaused && !schedulerState.isRunning
+        isActive: !schedulerState.isPaused && state?.isActive !== false
       }
     });
   } catch (error) {

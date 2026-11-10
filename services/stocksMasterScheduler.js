@@ -377,7 +377,8 @@ function stopMasterScheduler() {
  * Get comprehensive scheduler status and metrics
  */
 function getSchedulerState() {
-  if (!isSchedulerRunning) {
+  const isApiOnlyServer = process.env.IS_API_SERVER === 'true' && process.env.ENABLE_BACKGROUND_SCHEDULER !== 'true';
+  if (!isSchedulerRunning && !isApiOnlyServer) {
     try {
       startMasterScheduler();
     } catch (e) {
@@ -391,7 +392,9 @@ function getSchedulerState() {
     isIndianMarketOpen: isIndianMarketOpen(),
     telegramIngestionStatus: telegramState
   };
-  syncSchedulerStateToFirebase(state);
+  if (isSchedulerRunning) {
+    syncSchedulerStateToFirebase(state);
+  }
   return state;
 }
 

@@ -6,8 +6,8 @@ import CategoryMatcher from '../components/CategoryMatcher';
 import './Dashboard.css';
 
 const Dashboard: React.FC = () => {
-  const { data: performanceData } = useQuery('performance', analyticsAPI.getPerformance);
-  const { data: schedulerStatus } = useQuery('scheduler-status', schedulerAPI.getStatus);
+  const { data: performanceData } = useQuery('performance', analyticsAPI.getPerformance, { refetchInterval: 30000, retry: 2 });
+  const { data: schedulerStatus, isLoading: isSchedulerLoading, isError: isSchedulerError } = useQuery('scheduler-status', schedulerAPI.getStatus, { refetchInterval: 30000, retry: 2 });
   const [isExtracting, setIsExtracting] = useState(false);
   const isBannerButtonVisible = false; // Hidden by default as requested
   
@@ -360,7 +360,13 @@ const Dashboard: React.FC = () => {
         <div className="stat-card">
           <h3>System Status</h3>
           <p className="stat-value">
-            {schedulerStatus?.data?.data?.isActive ? '🟢 Active' : '🔴 Inactive'}
+            {isSchedulerLoading && !schedulerStatus
+              ? '⏳ Checking...'
+              : schedulerStatus?.data?.data?.isActive
+                ? '🟢 Active'
+                : (isSchedulerError || !schedulerStatus?.data?.data)
+                  ? '🟡 Reconnecting...'
+                  : '🔴 Inactive'}
           </p>
         </div>
         

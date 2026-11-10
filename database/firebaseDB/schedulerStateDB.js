@@ -5,6 +5,7 @@
  */
 
 const admin = require('firebase-admin');
+const axios = require('axios');
 const constants = require('../../config/constants.js');
 const config = require('../../config/config.js');
 const { getModuleLogger } = require("../../logger/logger.js");
@@ -15,6 +16,10 @@ const logger = getModuleLogger('schedulerStateDB');
 const dbname = constants.postingTypesConfig[constants.type].DB;
 let DB_Name = config.DATABASE_CONFIG[`${dbname}_NAME`];
 const filePath = config.DATABASE_CONFIG[`${dbname}_TOKEN_FILE`];
+const configuredDatabaseURL = DB_Name === 'lowerdealhub'
+  ? `https://${DB_Name}-default-rtdb.asia-southeast1.firebasedatabase.app`
+  : `https://${DB_Name}-default-rtdb.firebaseio.com`;
+
 const defaultApp = admin.apps.find(app => app.name === '[DEFAULT]');
 if (!defaultApp) {
   let serviceAccount;
@@ -31,21 +36,31 @@ if (!defaultApp) {
       serviceAccount = require(`${constants.pathToFile}/${filePath}.json`);
     } catch (e) {
       console.error(`Firebase credentials file not found at ${constants.pathToFile}/${filePath}.json and no FIREBASE_SERVICE_ACCOUNT_JSON env variable provided.`);
-      // Missing credentials handled gracefully
-      return;
     }
   }
-  const databaseURL = DB_Name === 'lowerdealhub' 
-    ? `https://${DB_Name}-default-rtdb.asia-southeast1.firebasedatabase.app`
-    : `https://${DB_Name}-default-rtdb.firebaseio.com`;
-    
-  admin.initializeApp({
-    credential: admin.credential.cert(serviceAccount),
-    databaseURL: databaseURL
-  });
+
+  if (serviceAccount) {
+    admin.initializeApp({
+      credential: admin.credential.cert(serviceAccount),
+      databaseURL: configuredDatabaseURL
+    });
+  }
 }
 
-const db = admin.apps.length ? admin.database() : null;
+function getDb() {
+  return admin.apps.length ? admin.database() : null;
+}
+
+function getDbUrl() {
+  const db = getDb();
+  return db?.app?.options?.databaseURL || configuredDatabaseURL;
+}
+
+let stateCache = null;
+let stateCacheAt = 0;
+let wsUnhealthyUntil = 0;
+const STATE_CACHE_TTL_MS = 10000;
+const RTDB_TIMEOUT_MS = 2500;
 
 // State collection paths
 const STATE_COLLECTION = 'schedulerState';
@@ -83,57 +98,95 @@ const DEFAULT_PREVIOUS_STATE = {
 
 /**
  * Get state reference
- * @returns {Object} Firebase reference to state
+ * @returns {Object|null} Firebase reference to state
  */
 function getStateRef() {
-  return db.ref(`${STATE_COLLECTION}/main`);
+  const db = getDb();
+  return db ? db.ref(`${STATE_COLLECTION}/main`) : null;
 }
 
 /**
  * Get previous state reference
- * @returns {Object} Firebase reference to previous state
+ * @returns {Object|null} Firebase reference to previous state
  */
 function getPreviousStateRef() {
-  return db.ref(`${PREVIOUS_STATE_COLLECTION}/main`);
+  const db = getDb();
+  return db ? db.ref(`${PREVIOUS_STATE_COLLECTION}/main`) : null;
+}
+
+function withTimeout(promise, ms, label = 'Firebase RTDB operation') {
+  let timer = null;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
 }
 
 /**
- * Load state from database
+ * Load state from database with short memory cache, timeout guard, and stateless REST fallback.
+ * @param {boolean} forceRefresh
  * @returns {Promise<Object>} Current state or default state
  */
-async function loadState() {
+async function loadState(forceRefresh = false) {
+  const now = Date.now();
+  if (!forceRefresh && stateCache && (now - stateCacheAt) < STATE_CACHE_TTL_MS) {
+    return { ...stateCache };
+  }
+
+  let remoteState = null;
+  let readSucceeded = false;
+
   try {
-    console.log('[schedulerStateDB] loadState called');
+    // 1. Prefer stateless REST read (~200ms) so hung/cold WebSockets never block API routes
+    try {
+      const dbUrl = getDbUrl();
+      if (dbUrl) {
+        const res = await axios.get(`${dbUrl}/${STATE_COLLECTION}/main.json`, { timeout: 3000 });
+        if (res.status === 200) {
+          remoteState = (res.data && typeof res.data === 'object') ? res.data : null;
+          readSucceeded = true;
+        }
+      }
+    } catch (restErr) {
+      logger.debug('REST read for schedulerState fell back to Admin SDK', { error: restErr.message });
+    }
+
+    // 2. Fallback to Firebase Admin WebSocket with strict timeout
     const stateRef = getStateRef();
-    console.log('[schedulerStateDB] calling once(value) on stateRef');
-    const snapshot = await stateRef.once('value');
-    console.log('[schedulerStateDB] once(value) returned');
-    
-    if (snapshot.exists()) {
-      const state = snapshot.val();
-      
-      // Merge with default state to ensure all fields exist
-      const mergedState = { ...DEFAULT_STATE, ...state };
+    if (!readSucceeded && stateRef && now >= wsUnhealthyUntil) {
+      try {
+        const snapshot = await withTimeout(stateRef.once('value'), RTDB_TIMEOUT_MS, 'schedulerState once(value)');
+        readSucceeded = true;
+        remoteState = snapshot.exists() ? snapshot.val() : null;
+      } catch (wsErr) {
+        wsUnhealthyUntil = Date.now() + 60000;
+        logger.warn('Firebase WebSocket read timed out/failed', { error: wsErr.message });
+      }
+    }
+
+    if (readSucceeded && remoteState) {
+      const mergedState = { ...DEFAULT_STATE, ...remoteState };
       mergedState.updatedAt = new Date().toISOString();
-      
-      logger.info('State loaded from database', { 
-        lastUpdated: mergedState.lastUpdated,
-        schedulerDuration: mergedState.schedulerDuration,
-        totalRuns: mergedState.totalRuns,
-        isActive: mergedState.isActive
-      });
-      
-      return mergedState;
-    } else {
+      stateCache = mergedState;
+      stateCacheAt = Date.now();
+      return { ...mergedState };
+    }
+
+    if (readSucceeded && !remoteState) {
       logger.info('No state found in database, using default state');
-      // Save default state to database
       await saveState(DEFAULT_STATE);
       return { ...DEFAULT_STATE };
     }
   } catch (error) {
-    logger.error('Failed to load state from database, using default', { error: error.message });
-    return { ...DEFAULT_STATE };
+    logger.error('Failed to load state from database, using cached/default', { error: error.message });
   }
+
+  if (stateCache) {
+    return { ...stateCache };
+  }
+  return { ...DEFAULT_STATE };
 }
 
 /**
@@ -143,18 +196,20 @@ async function loadState() {
  */
 async function saveState(state) {
   try {
-    // Ensure updatedAt is current
     state.updatedAt = new Date().toISOString();
-    
+    stateCache = { ...DEFAULT_STATE, ...state };
+    stateCacheAt = Date.now();
+
     const stateRef = getStateRef();
-    await stateRef.set(state);
-    
-    logger.debug('State saved to database', { 
+    if (!stateRef) return false;
+    await withTimeout(stateRef.set(state), 3000, 'schedulerState set');
+
+    logger.debug('State saved to database', {
       lastUpdated: state.lastUpdated,
       totalRuns: state.totalRuns,
       schedulerDuration: state.schedulerDuration
     });
-    
+
     return true;
   } catch (error) {
     logger.error('Failed to save state to database', { error: error.message });
@@ -265,9 +320,9 @@ async function updatePlatformState(platform, platformData) {
  * @param {string} platform - Platform name (optional)
  * @returns {Promise<number>} Milliseconds since last update
  */
-async function getTimeSinceLastUpdate(platform = null) {
+async function getTimeSinceLastUpdate(platform = null, preloadedState = null) {
   try {
-    const state = await loadState();
+    const state = preloadedState || await loadState();
     
     let lastUpdateTime = null;
     
@@ -310,9 +365,9 @@ async function isTimeForUpdate(platform = null) {
  * @param {string} platform - Platform name (optional)
  * @returns {Promise<Date>} Next update time
  */
-async function getNextUpdateTime(platform = null) {
+async function getNextUpdateTime(platform = null, preloadedState = null) {
   try {
-    const state = await loadState();
+    const state = preloadedState || await loadState();
     
     let lastUpdateTime = null;
     
@@ -388,11 +443,11 @@ async function clearError() {
  * Get state summary for logging
  * @returns {Promise<Object>} State summary
  */
-async function getStateSummary() {
+async function getStateSummary(preloadedState = null) {
   try {
-    const state = await loadState();
-    const nextUpdateTime = await getNextUpdateTime();
-    const timeSinceLastUpdate = await getTimeSinceLastUpdate();
+    const state = preloadedState || await loadState();
+    const nextUpdateTime = await getNextUpdateTime(null, state);
+    const timeSinceLastUpdate = await getTimeSinceLastUpdate(null, state);
     
     return {
       lastUpdated: state.lastUpdated,

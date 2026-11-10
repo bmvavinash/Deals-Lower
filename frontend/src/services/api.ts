@@ -22,7 +22,7 @@ const FALLBACK_URL = RENDER_FALLBACK_URL;
 const api: AxiosInstance = axios.create({
   baseURL: API_BASE_URL,
   headers: { 'Content-Type': 'application/json' },
-  timeout: 30000,
+  timeout: 12000,
 });
 
 // Helper to decode JWT payload expiration
