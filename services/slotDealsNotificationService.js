@@ -187,6 +187,9 @@ async function fetchSlotDeals(slotName, targetDate = getISTDateString(), options
   logger.info(`🔍 Fetching slot deals for slotKey="${slotKey}" (date="${targetDate}")...`);
 
   const dealsMap = new Map();
+  const primaryDb = getPrimaryDb();
+  const slotMeta = getSlotDisplayMeta(normSlot);
+  const isClockSlot = VALID_SLOTS.includes(normSlot) || /^\d{1,2}(am|pm)$/i.test(normSlot);
 
   const addValidProduct = (p) => {
     if (!p || !isValidDealForDisplay(p)) return;
@@ -199,17 +202,43 @@ async function fetchSlotDeals(slotName, targetDate = getISTDateString(), options
   };
 
   try {
-    // 1. Query recent items by indexed datetime (<1s response)
-    const recentDealsSnap = await safeQuery(productDealsDB.dealsRef.orderByChild('datetime').limitToLast(180), 5000);
-    if (recentDealsSnap && recentDealsSnap.exists()) {
-      Object.values(recentDealsSnap.val() || {}).forEach(addValidProduct);
+    // 0. Fast path: Check pre-cached slot deals snapshot populated during notification trigger
+    if (primaryDb) {
+      const slotCacheSnap = await safeQuery(primaryDb.ref(`slot_deals_cache/${slotKey}`), 3500);
+      if (slotCacheSnap && slotCacheSnap.exists()) {
+        const cachedData = slotCacheSnap.val();
+        const items = Array.isArray(cachedData?.deals) ? cachedData.deals : (Array.isArray(cachedData) ? cachedData : Object.values(cachedData || {}));
+        items.forEach(addValidProduct);
+      }
     }
 
-    // 2. Query indexed dealSlotKey if needed
-    if (dealsMap.size === 0) {
-      const slotDealsSnap = await safeQuery(productDealsDB.dealsRef.orderByChild('dealSlotKey').equalTo(slotKey).limitToLast(100), 5000);
+    // 1. Query indexed dealSlotKey & dealDate in parallel (<1s once RTDB indexes exist)
+    if (dealsMap.size === 0 && productDealsDB.dealsRef) {
+      const [slotDealsSnap, dateDealsSnap] = await Promise.all([
+        safeQuery(productDealsDB.dealsRef.orderByChild('dealSlotKey').equalTo(slotKey).limitToLast(100), 6000),
+        safeQuery(productDealsDB.dealsRef.orderByChild('dealDate').equalTo(targetDate).limitToLast(250), 6000)
+      ]);
       if (slotDealsSnap && slotDealsSnap.exists()) {
         Object.values(slotDealsSnap.val() || {}).forEach(addValidProduct);
+      }
+      if (dateDealsSnap && dateDealsSnap.exists()) {
+        Object.values(dateDealsSnap.val() || {}).forEach(addValidProduct);
+      }
+    }
+
+    // 2. Fallback: Query recent items by indexed datetime or named dealName
+    if (dealsMap.size === 0 && productDealsDB.dealsRef) {
+      const queries = [
+        safeQuery(productDealsDB.dealsRef.orderByChild('datetime').limitToLast(180), 6000)
+      ];
+      if (!isClockSlot && slotMeta?.label) {
+        queries.push(safeQuery(productDealsDB.dealsRef.orderByChild('dealName').equalTo(slotMeta.label).limitToLast(100), 6000));
+      }
+      const fallbackSnaps = await Promise.all(queries);
+      for (const snap of fallbackSnaps) {
+        if (snap && snap.exists()) {
+          Object.values(snap.val() || {}).forEach(addValidProduct);
+        }
       }
     }
 
@@ -222,7 +251,6 @@ async function fetchSlotDeals(slotName, targetDate = getISTDateString(), options
     }
 
     // 4. Auto-curate and tag top deals only for clock slots when explicitly enabled
-    const isClockSlot = VALID_SLOTS.includes(normSlot) || /^\d{1,2}(am|pm)$/i.test(normSlot);
     if (dealsMap.size === 0 && allowAutoCurate && isClockSlot) {
       const curated = await autoTagTodayDealsForSlot(normSlot, targetDate, 20);
       curated.forEach(addValidProduct);
@@ -407,8 +435,17 @@ async function checkAndNotifySlotDeals(options = {}) {
         topDealTitle: topDeal.title || '',
         redirectUrl: dealUrl
       };
-      await primaryDb.ref(`slot_notifications/${targetDate}_${normSlot}`).set(alertMeta);
-      logger.info(`💾 Recorded slot notification metadata at slot_notifications/${targetDate}_${normSlot}`);
+      await Promise.all([
+        primaryDb.ref(`slot_notifications/${targetDate}_${normSlot}`).set(alertMeta),
+        primaryDb.ref(`slot_deals_cache/${targetDate}_${normSlot}`).set({
+          slot: normSlot,
+          label: displayLabel,
+          date: targetDate,
+          updatedAt: new Date().toISOString(),
+          deals: deals.slice(0, 60)
+        })
+      ]);
+      logger.info(`💾 Recorded slot notification metadata & deals cache at slot_notifications/${targetDate}_${normSlot}`);
     } catch (saveErr) {
       logger.warn('Failed to record slot notification metadata in Firebase:', saveErr.message);
     }

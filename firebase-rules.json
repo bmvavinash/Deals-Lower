@@ -19,7 +19,9 @@
         "storeType",
         "dealSlot",
         "dealDate",
-        "dealSlotKey"
+        "dealSlotKey",
+        "saleName",
+        "dealName"
       ]
     },
     "productdeals": {
@@ -39,7 +41,9 @@
         "storeType",
         "dealSlot",
         "dealDate",
-        "dealSlotKey"
+        "dealSlotKey",
+        "saleName",
+        "dealName"
       ],
       "$id": {
         ".read": true,
@@ -54,7 +58,9 @@
         "staticStyle",
         "dealSlot",
         "dealDate",
-        "dealSlotKey"
+        "dealSlotKey",
+        "saleName",
+        "dealName"
       ],
       "$id": {
         ".read": true,

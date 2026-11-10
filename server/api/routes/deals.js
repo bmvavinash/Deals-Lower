@@ -2298,10 +2298,13 @@ router.get('/search', async (req, res, next) => {
  */
 async function handleSlotDealsRequest(req, res, slotName) {
   try {
-    const { normalizeSlotName, getISTDateString, SLOT_CONFIG } = require('../../../utils/dealSlotUtils');
+    const { normalizeSlotName, getISTDateString, getSlotDisplayMeta } = require('../../../utils/dealSlotUtils');
     const { fetchSlotDeals } = require('../../../services/slotDealsNotificationService');
     
-    const normSlot = normalizeSlotName(slotName);
+    const normSlot = normalizeSlotName(slotName, { allowOther: true });
+    if (!normSlot) {
+      return res.json({ success: true, slot: slotName, data: [], count: 0, totalCount: 0 });
+    }
     const todayIST = req.query.date || getISTDateString();
     const limit = Number(req.query.limit || 100);
 
@@ -2313,7 +2316,7 @@ async function handleSlotDealsRequest(req, res, slotName) {
       slot: normSlot,
       date: todayIST,
       isSlotDeal: true,
-      slotConfig: SLOT_CONFIG[normSlot] || null,
+      slotConfig: getSlotDisplayMeta(normSlot),
       data: sliced,
       count: sliced.length,
       totalCount: products.length
@@ -2387,7 +2390,7 @@ router.get('/sale/:saleName', async (req, res, next) => {
     const { normalizeSlotName } = require('../../../utils/dealSlotUtils');
 
     // If saleName is a slot (e.g. 12pm, 3pm, 6pm, 8pm), route to slot handler
-    const detectedSlot = normalizeSlotName(saleName);
+    const detectedSlot = normalizeSlotName(saleName, { allowOther: true });
     if (detectedSlot) {
       return handleSlotDealsRequest(req, res, detectedSlot);
     }

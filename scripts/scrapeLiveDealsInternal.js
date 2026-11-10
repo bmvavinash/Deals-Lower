@@ -1,6 +1,6 @@
 const { initializeDriver, closeDriver, extractAndStoreFromUrl } = require("../dataSources/batchProductExtractor");
 const { checkAndNotifySlotDeals } = require("../services/slotDealsNotificationService");
-const { getISTDateString } = require("../utils/dealSlotUtils");
+const { getISTDateString, normalizeSlotName } = require("../utils/dealSlotUtils");
 const { getModuleLogger } = require("../logger/logger");
 const logger = getModuleLogger('scrapeLiveDealsInternal');
 const { productDealsDB } = require("../database/firebaseDB/productDealsDB");
@@ -115,11 +115,15 @@ async function scrapeLiveDealsInternal() {
                 const snapshot = await targetRef.orderByChild('sourceUrl').equalTo(item.url).once('value');
                 const val = snapshot.val();
                 if (val) {
+                    const normDealSlug = normalizeSlotName(item.dealName, { allowOther: true }) || 'live-deal';
                     const updates = {};
                     Object.keys(val).forEach(key => {
                         updates[`${key}/isDeal`] = true;
                         updates[`${key}/dealName`] = item.dealName;
                         updates[`${key}/dealDate`] = todayIST;
+                        updates[`${key}/dealSlot`] = normDealSlug;
+                        updates[`${key}/dealSlotKey`] = `${todayIST}_${normDealSlug}`;
+                        updates[`${key}/saleName`] = normDealSlug;
                     });
                     await targetRef.update(updates);
                     logger.info(`Successfully marked ${Object.keys(val).length} products as deal products for ${item.dealName}`);
