@@ -2,6 +2,8 @@ const { Builder, By, until } = require("selenium-webdriver");
 const chrome = require("selenium-webdriver/chrome");
 require("chromedriver");
 const { initializeDriver, closeDriver, extractAndStoreFromUrl } = require("../dataSources/batchProductExtractor");
+const { checkAndNotifySlotDeals } = require("../services/slotDealsNotificationService");
+const { getISTDateString } = require("../utils/dealSlotUtils");
 const { getModuleLogger } = require("../logger/logger");
 const logger = getModuleLogger('scrapeLiveDeals');
 
@@ -97,7 +99,8 @@ async function scrapeLiveDeals() {
         // 3. SCRAPE THE LANDING PAGES
         logger.info(`Starting scraping for ${dealUrls.length} deals landing pages...`);
         const ctx = { noProductUrls: [], pageTypeHits: {}, missingFieldLogs: [], errors: [], dedupedCount: 0, skippedUnchangedCount: 0, failedCount: 0 };
-        
+        const todayIST = getISTDateString();
+
         for (const item of dealUrls) {
             try {
                 logger.info(`Scraping ${item.platform} live deals: ${item.url} (${item.dealName})`);
@@ -118,9 +121,23 @@ async function scrapeLiveDeals() {
                     Object.keys(val).forEach(key => {
                         updates[`${key}/isDeal`] = true;
                         updates[`${key}/dealName`] = item.dealName;
+                        updates[`${key}/dealDate`] = todayIST;
                     });
                     await targetRef.update(updates);
-                    logger.info(`Successfully marked ${Object.keys(updates).length} products as deal products for ${item.dealName}`);
+                    logger.info(`Successfully marked ${Object.keys(val).length} products as deal products for ${item.dealName}`);
+
+                    // Trigger configured Web Notification for this live deal (once per IST day)
+                    try {
+                        await checkAndNotifySlotDeals({
+                            slot: item.dealName,
+                            label: item.dealName,
+                            date: todayIST,
+                            allowAutoCurate: false,
+                            deals: Object.values(val)
+                        });
+                    } catch (notifyErr) {
+                        logger.warn(`Live deal notification skipped/failed for ${item.dealName}:`, notifyErr.message);
+                    }
                 }
             } catch (err) {
                 logger.error(`Error scraping live deals page ${item.url}:`, err.message);

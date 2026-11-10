@@ -1,21 +1,23 @@
 'use strict';
 
+const fs = require('fs');
+const path = require('path');
 const admin = require('firebase-admin');
-const constants = require('../config/constants');
 const { getModuleLogger } = require('../logger/logger');
-const { broadcastWebPush } = require('./webPushService');
-const { sendTelegramAlert } = require('./saleLiveNotificationService');
-const { userFavoritesDB } = require('../database/firebaseDB/userFavoritesDB');
 const { productDealsDB } = require('../database/firebaseDB/productDealsDB');
 const cacheService = require('./cacheService');
+const { dispatchDealNotifications } = require('./dealNotificationDispatcher');
 const {
   VALID_SLOTS,
   SLOT_CONFIG,
   getISTDateString,
   getISTHour,
   normalizeSlotName,
+  getSlotDisplayMeta,
   getCurrentOrClosestSlot,
-  isSlotDealValidForToday
+  isSlotDealValidForToday,
+  matchesTargetDateIST,
+  extractDealKeyFromProduct
 } = require('../utils/dealSlotUtils');
 
 const logger = getModuleLogger('slot-deals-notification-service');
@@ -98,19 +100,15 @@ async function safeQuery(queryRef, timeoutMs = 6000) {
 
 /**
  * Auto-curates top high-discount deals extracted today and tags them with the active slot
- * (e.g. 3 PM Handpicked Picks, 12 PM Loot, 8 PM Deals).
+ * (e.g. 3 PM Handpicked Picks, 5 PM Deals, 12 PM Loot, 8 PM Deals, or other clock slots).
  */
 async function autoTagTodayDealsForSlot(normSlot, targetDate = getISTDateString(), count = 20) {
   try {
     logger.info(`⚡ [AUTO-TAG] Checking today's deals to curate for ${normSlot} on ${targetDate}...`);
-    // Query by indexed datetime for instant response (<1s)
     const snap = await safeQuery(productDealsDB.dealsRef.orderByChild('datetime').limitToLast(180), 8000);
     if (!snap || !snap.exists()) return [];
 
-    const rawDeals = Object.values(snap.val() || {}).filter(p => {
-      const pDate = p.date || (p.datetime && String(p.datetime).slice(0, 10));
-      return pDate === targetDate;
-    });
+    const rawDeals = Object.values(snap.val() || {}).filter(p => matchesTargetDateIST(p, targetDate));
     const validDeals = rawDeals.filter(isValidDealForDisplay);
 
     validDeals.sort((a, b) => {
@@ -122,6 +120,7 @@ async function autoTagTodayDealsForSlot(normSlot, targetDate = getISTDateString(
     const topPicks = validDeals.slice(0, count);
     if (topPicks.length === 0) return [];
 
+    const slotMeta = getSlotDisplayMeta(normSlot);
     const slotKey = `${targetDate}_${normSlot}`;
     const updates = {};
     const dbRoot = productDealsDB.dealsRef ? productDealsDB.dealsRef.root : null;
@@ -131,8 +130,8 @@ async function autoTagTodayDealsForSlot(normSlot, targetDate = getISTDateString(
       p.dealDate = targetDate;
       p.dealSlotKey = slotKey;
       p.isSlotDeal = true;
-      p.dealLabel = SLOT_CONFIG[normSlot]?.defaultBadge || `${normSlot.toUpperCase()} Picks`;
-      p.dealName = SLOT_CONFIG[normSlot]?.label || `${normSlot.toUpperCase()} Flash Deals`;
+      p.dealLabel = slotMeta.defaultBadge || `${normSlot.toUpperCase()} Picks`;
+      p.dealName = slotMeta.label || `${normSlot.toUpperCase()} Flash Deals`;
 
       const key = p.productCode || p.id || p.asin;
       if (key && dbRoot) {
@@ -161,20 +160,22 @@ async function autoTagTodayDealsForSlot(normSlot, targetDate = getISTDateString(
 }
 
 /**
- * Fetches products for a specific slot on a specific date (strictly today's date in IST).
+ * Fetches products for a specific slot or named deal on a specific date (strictly today's date in IST).
  * Past days' deals are filtered out.
  *
- * @param {string} slotName - e.g. '12pm', '3pm'
+ * @param {string} slotName - e.g. '12pm', '3pm', '5pm', or named deal like 'lightning-deals'
  * @param {string} [targetDate] - YYYY-MM-DD (defaults to today's date in IST)
+ * @param {Object} [options] - { allowAutoCurate: boolean }
  * @returns {Promise<Array>} Array of valid deal objects
  */
-async function fetchSlotDeals(slotName, targetDate = getISTDateString()) {
-  const normSlot = normalizeSlotName(slotName);
+async function fetchSlotDeals(slotName, targetDate = getISTDateString(), options = {}) {
+  const normSlot = normalizeSlotName(slotName, { allowOther: true });
   if (!normSlot) {
-    logger.warn(`Invalid slot name requested: ${slotName}`);
+    logger.warn(`Invalid slot or deal name requested: ${slotName}`);
     return [];
   }
 
+  const allowAutoCurate = options.allowAutoCurate !== false;
   const cacheKey = `slot_deals_${targetDate}_${normSlot}`;
   const cached = cacheService.get(cacheKey);
   if (cached && Array.isArray(cached) && cached.length > 0) {
@@ -189,7 +190,6 @@ async function fetchSlotDeals(slotName, targetDate = getISTDateString()) {
 
   const addValidProduct = (p) => {
     if (!p || !isValidDealForDisplay(p)) return;
-    // Strict date validation: MUST match targetDate (today in IST)
     if (!isSlotDealValidForToday(p, normSlot, targetDate)) return;
 
     const code = p.productCode || p.id || p.asin || p.title;
@@ -221,8 +221,9 @@ async function fetchSlotDeals(slotName, targetDate = getISTDateString()) {
       }
     }
 
-    // 4. Auto-curate and tag top deals for this slot if no deals are explicitly tagged yet
-    if (dealsMap.size === 0) {
+    // 4. Auto-curate and tag top deals only for clock slots when explicitly enabled
+    const isClockSlot = VALID_SLOTS.includes(normSlot) || /^\d{1,2}(am|pm)$/i.test(normSlot);
+    if (dealsMap.size === 0 && allowAutoCurate && isClockSlot) {
       const curated = await autoTagTodayDealsForSlot(normSlot, targetDate, 20);
       curated.forEach(addValidProduct);
     }
@@ -244,31 +245,35 @@ async function fetchSlotDeals(slotName, targetDate = getISTDateString()) {
 
   logger.info(`✅ Found ${products.length} valid slot deals for ${normSlot} on ${targetDate}`);
   if (products.length > 0) {
-    cacheService.set(cacheKey, products, 2 * 60 * 1000); // Cache for 2 minutes
+    cacheService.set(cacheKey, products, 2 * 60 * 1000);
   }
   return products;
 }
 
 /**
- * Checks for deals in the specified slot and dispatches notifications if present
+ * Checks for deals in the specified slot/deal and dispatches notifications via configured channels:
+ * - Now: Web Push + Global In-App Web Notification
+ * - Future configurable: Telegram General Topic + WhatsApp Channel
+ *
  * @param {Object} options
- * @param {string} [options.slot] - Slot name ('12pm', '3pm', '5pm', '6pm', '8pm', '9pm', or 'auto')
+ * @param {string} [options.slot] - Slot or deal name ('12pm', '3pm', '5pm', '6pm', '8pm', '9pm', any custom name, or 'auto')
+ * @param {string} [options.label] - Optional custom display label
  * @param {string} [options.date] - Target date string (defaults to today in IST)
- * @param {boolean} [options.force] - Force sending even if cooldown / already sent today
+ * @param {boolean} [options.force] - Force sending even if already sent today
+ * @param {boolean} [options.allowAutoCurate] - Whether to auto-tag top deals if slot has none tagged
+ * @param {Object} [options.channelOverrides] - Optional per-call channel enablement overrides
  */
 async function checkAndNotifySlotDeals(options = {}) {
   const inputSlot = options.slot || 'auto';
-  const normSlot = inputSlot === 'auto' ? getCurrentOrClosestSlot() : (normalizeSlotName(inputSlot) || getCurrentOrClosestSlot());
+  const normSlot = (!inputSlot || inputSlot === 'auto')
+    ? getCurrentOrClosestSlot()
+    : (normalizeSlotName(inputSlot, { allowOther: true }) || getCurrentOrClosestSlot());
   const targetDate = options.date || getISTDateString();
   const force = options.force === true || options.force === 'true';
 
-  const slotInfo = SLOT_CONFIG[normSlot] || {
-    slot: normSlot,
-    label: `${normSlot.toUpperCase()} Flash Deals`,
-    defaultBadge: `${normSlot.toUpperCase()} Loot`
-  };
+  const slotInfo = getSlotDisplayMeta(normSlot, options.label || '');
 
-  logger.info(`⚡ Processing slot notification for slot="${normSlot}", date="${targetDate}", force=${force}...`);
+  logger.info(`⚡ Processing deal notification for slot="${normSlot}" ("${slotInfo.label}"), date="${targetDate}", force=${force}...`);
 
   const primaryDb = getPrimaryDb();
 
@@ -278,7 +283,7 @@ async function checkAndNotifySlotDeals(options = {}) {
       const snap = await primaryDb.ref(`slot_notifications/${targetDate}_${normSlot}`).once('value');
       const lastAlert = snap.val();
       if (lastAlert && lastAlert.sentAt) {
-        logger.info(`⏳ Notification for slot "${normSlot}" on "${targetDate}" was already sent at ${lastAlert.sentAt}. Skipping duplicate broadcast.`);
+        logger.info(`⏳ Notification for deal "${normSlot}" on "${targetDate}" was already sent at ${lastAlert.sentAt}. Skipping duplicate broadcast.`);
         return {
           success: true,
           skipped: true,
@@ -293,11 +298,13 @@ async function checkAndNotifySlotDeals(options = {}) {
     }
   }
 
-  // 2. Fetch today's slot deals
-  const deals = await fetchSlotDeals(normSlot, targetDate);
+  // 2. Fetch today's matching deals (optionally seeded explicitly if caller provided deals)
+  const deals = Array.isArray(options.deals) && options.deals.length > 0
+    ? options.deals.filter(isValidDealForDisplay)
+    : await fetchSlotDeals(normSlot, targetDate, { allowAutoCurate: options.allowAutoCurate !== false });
 
   if (!deals || deals.length === 0) {
-    logger.info(`ℹ️ No valid deals found for slot "${normSlot}" on "${targetDate}". Notification skipped (deals required to trigger).`);
+    logger.info(`ℹ️ No valid deals found for "${normSlot}" on "${targetDate}". Notification skipped (deals required to trigger).`);
     return {
       success: true,
       skipped: true,
@@ -309,21 +316,46 @@ async function checkAndNotifySlotDeals(options = {}) {
   }
 
   const topDeal = deals[0];
-  const dealUrl = `https://lowerdeal.com/sale/${normSlot}`;
+  const dealUrl = `https://lowerdeal.com/sale/${encodeURIComponent(normSlot)}`;
   const displayLabel = slotInfo.label;
 
-  // 3. Broadcast Web Push (Desktop & Mobile Browser Push)
-  let pushResult = { sent: 0, failed: 0 };
-  try {
-    const topTitle = topDeal.title ? (topDeal.title.length > 55 ? topDeal.title.slice(0, 52) + '...' : topDeal.title) : 'Flash Deals';
-    const topPrice = topDeal.price ? ` at ₹${topDeal.price}` : '';
-    const extraCount = deals.length > 1 ? ` and ${deals.length - 1} more deals` : '';
+  const topTitle = topDeal.title ? (topDeal.title.length > 55 ? topDeal.title.slice(0, 52) + '...' : topDeal.title) : 'Flash Deals';
+  const topPrice = topDeal.price ? ` at ₹${topDeal.price}` : '';
+  const extraCount = deals.length > 1 ? ` and ${deals.length - 1} more deals` : '';
 
-    pushResult = await broadcastWebPush({
+  // Build formatted Telegram text for General topic when enabled later
+  const topPicks = deals.slice(0, 4);
+  const tgLines = [
+    `🔥 *${displayLabel.toUpperCase()} ARE LIVE!* 🔥`,
+    `📅 *Date:* ${targetDate}`,
+    `⚡ *Live Drops:* ${deals.length} handpicked deals available now!`,
+    ``,
+    `*Top Picks from this drop:*`
+  ];
+
+  topPicks.forEach((d, idx) => {
+    const cleanTitle = (d.title || 'Product').slice(0, 48).trim();
+    const priceStr = d.price ? `₹${d.price}` : '';
+    const mrpStr = d.mrp || d.originalPrice ? ` ~₹${d.mrp || d.originalPrice}~` : '';
+    const discStr = d.discount || d.discountPercentage ? ` (${d.discount || d.discountPercentage}% OFF)` : '';
+    tgLines.push(`${idx + 1}. *${cleanTitle}*`);
+    tgLines.push(`   💰 ${priceStr}${mrpStr}${discStr}`);
+  });
+
+  tgLines.push(``);
+  tgLines.push(`👉 *Click below to view all ${normSlot.toUpperCase()} deals on LowerDeal:*`);
+  tgLines.push(dealUrl);
+
+  const tgMessage = tgLines.join('\n');
+  const photoUrl = (topDeal.photo && topDeal.photo.startsWith('http')) ? topDeal.photo : '';
+
+  // 3-6. Dispatch across enabled channels (Web Push & In-App active now; Telegram General & WhatsApp Channel gated)
+  const dispatchResult = await dispatchDealNotifications({
+    webPush: {
       title: `🔥 ${displayLabel} are LIVE! | LowerDeal`,
       body: `${topTitle}${topPrice}${extraCount} live right now. Tap to claim!`,
       link: dealUrl,
-      icon: topDeal.photo || 'https://lowerdeal.com/logo192.png',
+      icon: photoUrl || 'https://lowerdeal.com/logo192.png',
       badge: 'https://lowerdeal.com/logo192.png',
       extraData: {
         slot: normSlot,
@@ -331,72 +363,43 @@ async function checkAndNotifySlotDeals(options = {}) {
         dealCount: deals.length,
         saleName: normSlot
       }
-    });
-    logger.info(`📢 Slot Web Push dispatched: ${pushResult.sent} delivered, ${pushResult.failed} failed.`);
-  } catch (pushErr) {
-    logger.error('Slot Web Push broadcast failed:', { error: pushErr.message });
-  }
-
-  // 4. Send Telegram Alert to @dealshubglobal & @dealshubglobal2
-  let tgResult = { success: false };
-  try {
-    const top3 = deals.slice(0, 4);
-    const tgLines = [
-      `🔥 *${slotInfo.label.toUpperCase()} ARE LIVE!* 🔥`,
-      `📅 *Date:* ${targetDate}`,
-      `⚡ *Live Drops:* ${deals.length} handpicked deals available now!`,
-      ``,
-      `*Top Picks from this drop:*`
-    ];
-
-    top3.forEach((d, idx) => {
-      const cleanTitle = (d.title || 'Product').slice(0, 48).trim();
-      const priceStr = d.price ? `₹${d.price}` : '';
-      const mrpStr = d.mrp || d.originalPrice ? ` ~₹${d.mrp || d.originalPrice}~` : '';
-      const discStr = d.discount || d.discountPercentage ? ` (${d.discount || d.discountPercentage}% OFF)` : '';
-      tgLines.push(`${idx + 1}. *${cleanTitle}*`);
-      tgLines.push(`   💰 ${priceStr}${mrpStr}${discStr}`);
-    });
-
-    tgLines.push(``);
-    tgLines.push(`👉 *Click below to view all ${normSlot.toUpperCase()} deals on LowerDeal:*`);
-    tgLines.push(`${dealUrl}`);
-
-    const tgMessage = tgLines.join('\n');
-    const photoUrl = (topDeal.photo && topDeal.photo.startsWith('http')) ? topDeal.photo : '';
-
-    tgResult = await sendTelegramAlert(tgMessage, photoUrl);
-    logger.info(`✈️ Telegram slot alert dispatched: success=${tgResult.success}`);
-  } catch (tgErr) {
-    logger.error('Telegram slot alert failed:', { error: tgErr.message });
-  }
-
-  // 5. Record Global In-App Notification (bell dropdown on LowerDeal)
-  let inAppSuccess = false;
-  try {
-    inAppSuccess = await userFavoritesDB.addGlobalNotification({
-      title: `🔥 ${slotInfo.label} are LIVE!`,
-      message: `${deals.length} deals just dropped for ${normSlot.toUpperCase()} on LowerDeal. Tap to browse!`,
+    },
+    inApp: {
+      title: `🔥 ${displayLabel} are LIVE!`,
+      message: `${deals.length} deals just dropped for ${displayLabel} on LowerDeal. Tap to browse!`,
       channel: 'Slot Drop Broadcast',
-      link: `/sale/${normSlot}`
-    });
-    logger.info(`📱 Global in-app notification recorded: success=${inAppSuccess}`);
-  } catch (inAppErr) {
-    logger.warn('Failed to record global in-app notification:', inAppErr.message);
-  }
+      link: `/sale/${encodeURIComponent(normSlot)}`
+    },
+    telegram: {
+      text: tgMessage,
+      photoUrl
+    },
+    whatsapp: {
+      title: `${displayLabel} are LIVE!`,
+      body: `${deals.length} live deals available now for ${displayLabel}.`,
+      link: dealUrl,
+      label: displayLabel,
+      deals: topPicks,
+      date: targetDate,
+      imageUrl: photoUrl
+    },
+    channelOverrides: options.channelOverrides || {}
+  }, primaryDb);
 
-  // 6. Record Sent Metadata in Firebase RTDB (idempotency guard)
+  // Record Sent Metadata in Firebase RTDB (idempotency guard)
   if (primaryDb) {
     try {
       const alertMeta = {
         slot: normSlot,
+        label: displayLabel,
         date: targetDate,
         dealCount: deals.length,
         sentAt: new Date().toISOString(),
         timestampMs: Date.now(),
-        webPushSent: pushResult.sent || 0,
-        telegramSuccess: tgResult.success || false,
-        inAppSuccess: !!inAppSuccess,
+        webPushSent: dispatchResult.webPush?.sent || 0,
+        telegramSuccess: dispatchResult.telegram?.success || false,
+        whatsappSuccess: dispatchResult.whatsapp?.success || false,
+        inAppSuccess: !!dispatchResult.inAppSuccess,
         topDealTitle: topDeal.title || '',
         redirectUrl: dealUrl
       };
@@ -410,17 +413,131 @@ async function checkAndNotifySlotDeals(options = {}) {
   return {
     success: true,
     slot: normSlot,
+    label: displayLabel,
     date: targetDate,
     count: deals.length,
-    webPush: pushResult,
-    telegram: tgResult,
-    inAppSuccess,
+    webPush: dispatchResult.webPush,
+    telegram: dispatchResult.telegram,
+    whatsapp: dispatchResult.whatsapp,
+    inAppSuccess: dispatchResult.inAppSuccess,
+    activeChannels: dispatchResult.activeChannels,
     redirectUrl: dealUrl
+  };
+}
+
+/**
+ * Discovers EVERY active deal for today (time-slots like 3pm, 5pm, 8pm, 9pm AND any other
+ * explicitly tagged deals or live promo cards) and ensures each triggers its Web Notification
+ * once per IST day.
+ *
+ * - Curates the active current time-slot window automatically (only when within/after slot start hour).
+ * - Triggers notifications for every distinct explicitly-tagged dealSlot/dealName created today.
+ * - Checks active promo cards (e.g. Amazon 3PM Picks, Flipkart 5PM Deals, 8PM Deals, etc.).
+ */
+async function checkAndNotifyAllTodayDeals(options = {}) {
+  const targetDate = options.date || getISTDateString();
+  const force = options.force === true || options.force === 'true';
+  const currentHourIST = getISTHour();
+
+  const checkedDeals = new Map(); // slug -> { slot, label, allowAutoCurate }
+
+  // 1. Discover any deals created/updated today that carry a slot or named deal
+  try {
+    const recentSnap = await safeQuery(productDealsDB.dealsRef.orderByChild('datetime').limitToLast(180), 6000);
+    if (recentSnap && recentSnap.exists()) {
+      for (const product of Object.values(recentSnap.val() || {})) {
+        if (!isValidDealForDisplay(product)) continue;
+        if (!matchesTargetDateIST(product, targetDate)) continue;
+        const key = extractDealKeyFromProduct(product);
+        if (!key) continue;
+        if (!checkedDeals.has(key)) {
+          checkedDeals.set(key, {
+            slot: key,
+            label: product.dealName || product.dealLabel || '',
+            allowAutoCurate: false
+          });
+        }
+      }
+    }
+  } catch (err) {
+    logger.warn('Error scanning today deals for notification discovery:', err.message);
+  }
+
+  // 2. Include the current due time-slot window (e.g. 3pm at 15-17 IST, 5pm at 17-18 IST, etc.)
+  const currentSlot = getCurrentOrClosestSlot();
+  const currentSlotHour = SLOT_CONFIG[currentSlot]?.hour ?? 0;
+  if (currentHourIST >= currentSlotHour) {
+    checkedDeals.set(currentSlot, {
+      slot: currentSlot,
+      label: SLOT_CONFIG[currentSlot]?.label || '',
+      allowAutoCurate: true
+    });
+  }
+
+  const slotResults = [];
+  for (const entry of checkedDeals.values()) {
+    try {
+      const res = await checkAndNotifySlotDeals({
+        slot: entry.slot,
+        label: entry.label,
+        date: targetDate,
+        force,
+        allowAutoCurate: entry.allowAutoCurate,
+        channelOverrides: options.channelOverrides
+      });
+      slotResults.push(res);
+    } catch (err) {
+      logger.warn(`Failed checking slot/deal "${entry.slot}":`, err.message);
+      slotResults.push({ success: false, slot: entry.slot, error: err.message });
+    }
+  }
+
+  // 3. Also evaluate active promo cards (e.g. 3PM Picks, 5PM Deals, 8PM Deals, 9PM Deals, other live deal banners)
+  let promoResult = { totalCards: 0, notifiedCount: 0, skippedCount: 0, results: [] };
+  if (options.includePromoCards !== false) {
+    try {
+      const primaryDb = getPrimaryDb();
+      let cards = [];
+      if (primaryDb) {
+        const snap = await safeQuery(primaryDb.ref('amazon_promo_cards'), 4000);
+        if (snap && snap.exists()) {
+          const val = snap.val();
+          cards = Array.isArray(val) ? val : Object.values(val || {});
+        }
+      }
+      if (cards.length === 0) {
+        const localPromoPath = path.join(__dirname, '../database/amazon_promo_cards.json');
+        if (fs.existsSync(localPromoPath)) {
+          cards = JSON.parse(fs.readFileSync(localPromoPath, 'utf8'));
+        }
+      }
+      if (cards.length > 0) {
+        const { applyPlatformTimedSlotRules } = require('./promoCardManager');
+        const { triggerNotificationsForActivePromoCards } = require('./saleLiveNotificationService');
+        const activeCards = applyPlatformTimedSlotRules(cards, { filterForDisplay: true });
+        promoResult = await triggerNotificationsForActivePromoCards(activeCards, {
+          force,
+          channelOverrides: options.channelOverrides
+        });
+      }
+    } catch (promoErr) {
+      logger.warn('Promo card notification sweep warning:', promoErr.message);
+    }
+  }
+
+  return {
+    success: true,
+    date: targetDate,
+    currentHourIST,
+    slotsChecked: slotResults.length,
+    slotResults,
+    promoCards: promoResult
   };
 }
 
 module.exports = {
   fetchSlotDeals,
   checkAndNotifySlotDeals,
+  checkAndNotifyAllTodayDeals,
   isValidDealForDisplay
 };

@@ -445,6 +445,16 @@ function rescheduleJobs(schedulerConfig) {
     });
   };
 
+  // 0. Slot & Deal Web Notifier sweep (runs every 15 minutes; zero Chrome needed, idempotent per IST day)
+  if (runnerRole === 'all' || runnerRole === 'promoCards' || runnerRole === 'bot') {
+    const slotCronExpr = schedulerConfig.slotDealsCron || '*/15 * * * *';
+    const job = cron.schedule(slotCronExpr, () => {
+      triggerLocalJob('Slot & Deal Web Notifier', 'node actions/slot-deals-runner.js --slot=all');
+    });
+    activeCronJobs.set('slotDealsNotifier', job);
+    logger.info(`[Slot & Deal Web Notifier] scheduled on cron: "${slotCronExpr}"`);
+  }
+
   // 1. Bulk updates scheduler (Role: bulk)
   if (runnerRole === 'all' || runnerRole === 'bulk') {
     const cronExpr = getCronExpression(bulkInterval);

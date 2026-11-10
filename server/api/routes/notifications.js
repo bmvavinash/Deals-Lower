@@ -213,6 +213,78 @@ router.post('/sale-live/broadcast', async (req, res, next) => {
   }
 });
 
+/**
+ * GET /api/notifications/deal-channels
+ * Retrieve merged channel configuration for deal alerts
+ * (webPush & inAppGlobal enabled now; telegramGeneralTopic & whatsappChannel configurable for later)
+ */
+router.get('/deal-channels', async (req, res, next) => {
+  try {
+    const { getDealNotificationChannelsConfig } = require('../../../services/dealNotificationDispatcher');
+    const config = await getDealNotificationChannelsConfig();
+    res.json({
+      success: true,
+      config
+    });
+  } catch (error) {
+    logger.error('Error reading deal notification channels config', { error: error.message });
+    next(error);
+  }
+});
+
+/**
+ * POST /api/notifications/deal-channels
+ * Configure deal notification channels (e.g., enable telegramGeneralTopic + threadId or whatsappChannel later)
+ */
+router.post('/deal-channels', async (req, res, next) => {
+  try {
+    const { saveDealNotificationChannelsConfig } = require('../../../services/dealNotificationDispatcher');
+    const updates = req.body || {};
+    const config = await saveDealNotificationChannelsConfig(updates);
+    res.json({
+      success: true,
+      config
+    });
+  } catch (error) {
+    logger.error('Error updating deal notification channels config', { error: error.message });
+    next(error);
+  }
+});
+
+/**
+ * POST /api/notifications/slot-deals/trigger
+ * Trigger notifications for a specific deal/slot ('3pm', '5pm', custom name) or all today's active deals
+ */
+router.post('/slot-deals/trigger', async (req, res, next) => {
+  try {
+    const {
+      checkAndNotifySlotDeals,
+      checkAndNotifyAllTodayDeals
+    } = require('../../../services/slotDealsNotificationService');
+    const { slot, label, date, force, all, allowAutoCurate, channelOverrides } = req.body || {};
+
+    const result = (all === true || slot === 'all')
+      ? await checkAndNotifyAllTodayDeals({
+          date,
+          force: force === true,
+          channelOverrides
+        })
+      : await checkAndNotifySlotDeals({
+          slot: slot || 'auto',
+          label,
+          date,
+          force: force === true,
+          allowAutoCurate: allowAutoCurate !== false,
+          channelOverrides
+        });
+
+    res.json(result);
+  } catch (error) {
+    logger.error('Error triggering slot deals notification', { error: error.message });
+    next(error);
+  }
+});
+
 module.exports = router;
 
 

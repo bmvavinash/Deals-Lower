@@ -1,57 +1,31 @@
 'use strict';
 
 const admin = require('firebase-admin');
-const constants = require('../config/constants');
 const { getModuleLogger } = require('../logger/logger');
-const { broadcastWebPush } = require('./webPushService');
-const { userFavoritesDB } = require('../database/firebaseDB/userFavoritesDB');
+const {
+  getDealNotificationChannelsConfig,
+  sendTelegramGeneralTopicAlert,
+  dispatchDealNotifications
+} = require('./dealNotificationDispatcher');
+const {
+  getISTDateString,
+  slugifyDealKey
+} = require('../utils/dealSlotUtils');
 
 const logger = getModuleLogger('sale-live-notification-service');
 
 /**
- * Sends a formatted Telegram message/photo using the bot key
+ * Sends a Telegram notification using the configurable General topic dispatcher.
+ * Preserved for backwards compatibility; stays gated while telegramGeneralTopic.enabled === false.
  */
-async function sendTelegramAlert(text, photoUrl = '') {
-  const token = process.env.TELEGRAM_BOT_KEY || constants.TelegramBotKey;
-  if (!token) {
-    logger.warn('Telegram bot key not configured, skipping Telegram alert.');
-    return { success: false, reason: 'missing_token' };
-  }
-
-  const channels = ['@dealshubglobal', '@dealshubglobal2'];
-  const results = [];
-
-  for (const channel of channels) {
-    try {
-      const endpoint = photoUrl
-        ? `https://api.telegram.org/bot${token}/sendPhoto`
-        : `https://api.telegram.org/bot${token}/sendMessage`;
-
-      const body = photoUrl
-        ? { chat_id: channel, photo: photoUrl, caption: text }
-        : { chat_id: channel, text };
-
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-      });
-      const data = await res.json();
-      if (data.ok) {
-        logger.info(`✅ Telegram sale alert sent to ${channel}`, { messageId: data.result?.message_id });
-        results.push({ channel, success: true, messageId: data.result?.message_id });
-      } else {
-        logger.warn(`⚠️ Telegram sale alert failed for ${channel}: ${data.description}`);
-        results.push({ channel, success: false, error: data.description });
-      }
-    } catch (err) {
-      logger.error(`❌ Error sending Telegram alert to ${channel}:`, { error: err.message });
-      results.push({ channel, success: false, error: err.message });
-    }
-  }
-
-  const anySuccess = results.some(r => r.success);
-  return { success: anySuccess, results };
+async function sendTelegramAlert(text, photoUrl = '', overrides = {}) {
+  const cfg = await getDealNotificationChannelsConfig(getPrimaryDb());
+  const mergedConfig = { ...cfg.telegramGeneralTopic, ...(overrides || {}) };
+  return await sendTelegramGeneralTopicAlert({
+    text,
+    photoUrl,
+    config: mergedConfig
+  });
 }
 
 /**
@@ -63,14 +37,12 @@ function getPrimaryDb() {
     if (defaultApp) {
       return defaultApp.database();
     }
-    // Try requiring bannerDB to initialize primary app
     try {
       require('../database/firebaseDB/bannerDB');
       const app = admin.apps.find(a => a.name === '[DEFAULT]');
       if (app) return app.database();
     } catch (e) {}
 
-    // Fallback: initialize default app if credentials available
     const serviceAccountJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
     if (serviceAccountJson) {
       const serviceAccount = JSON.parse(serviceAccountJson);
@@ -87,13 +59,51 @@ function getPrimaryDb() {
 }
 
 /**
- * Triggers end-to-end notifications (Browser Push, Telegram, and In-App) for a live sale card
+ * Determines whether a promotional card represents a timed slot, live sale, or deal event
+ * eligible to trigger a web notification.
+ */
+function isNotifiablePromoDealCard(card) {
+  if (!card || card.isActive === false || card.isExpired === true || card.isCompleted === true) {
+    return false;
+  }
+
+  if (card.slot || card.dealSlot || card.isSlotDeal === true || card.isLiveSale === true || card.isDeal === true) {
+    return true;
+  }
+  if (card.dealType === 'live_sale' || card.dealType === 'slot_deal') {
+    return true;
+  }
+
+  const titleAndId = [card.id, card.title, card.badge]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+
+  const fullText = [titleAndId, card.category, card.clickRedirectUrl]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+
+  return (
+    /\b(?:1[0-2]|[1-9])\s*(?:am|pm)\b/.test(fullText) ||
+    titleAndId.includes('handpicked') ||
+    fullText.includes('wp3pmdeals') ||
+    fullText.includes('wd8pm') ||
+    /\blive\s*(?:now|deals|sale)\b|\b(?:deals|sale)\s*live\b/.test(titleAndId) ||
+    /\b(?:great indian festival|big billion|big saving|prime day|lightning deals|flash deals|rush deals)\b/.test(fullText)
+  );
+}
+
+/**
+ * Triggers notifications (Web Push & In-App active now; Telegram General topic & WhatsApp Channel
+ * gated via config until enabled later) for a promotional sale/deal card.
+ *
  * @param {Object} card - Promotional card object
- * @param {Object} options - { force: boolean, cooldownHours: number }
+ * @param {Object} options - { force: boolean, cooldownHours: number, channelOverrides: Object }
  */
 async function triggerSaleLiveNotifications(card, options = {}) {
-  const force = options.force || false;
-  const cooldownHours = options.cooldownHours || 4;
+  const force = options.force === true || options.force === 'true';
+  const cooldownHours = options.cooldownHours || 12;
   const cooldownMs = cooldownHours * 60 * 60 * 1000;
 
   if (!card || !card.title) {
@@ -101,21 +111,40 @@ async function triggerSaleLiveNotifications(card, options = {}) {
     return { success: false, reason: 'invalid_card' };
   }
 
-  logger.info(`🔔 Processing sale live notification for "${card.title}" (force: ${force})...`);
+  const todayIST = getISTDateString();
+  const safeCardKey = slugifyDealKey(String(card.id || card.title)) || 'promo_live';
+  const dailyCardKey = `${todayIST}_${safeCardKey}`;
 
-  // 1. Check cooldown / deduplication against Firebase RTDB
+  logger.info(`🔔 Processing sale live notification for "${card.title}" (key=${dailyCardKey}, force=${force})...`);
+
   const primaryDb = getPrimaryDb();
 
+  // 1. Check per-card daily deduplication & cooldown against Firebase RTDB
   if (primaryDb && !force) {
     try {
-      const snap = await primaryDb.ref('amazon_promo_cards_meta/lastSaleAlert').once('value');
-      const lastAlert = snap.val();
-      if (lastAlert && lastAlert.timestampMs) {
-        const timeSinceLast = Date.now() - lastAlert.timestampMs;
-        const sameCard = lastAlert.cardId === card.id || lastAlert.title === card.title;
-        if (sameCard && timeSinceLast < cooldownMs) {
-          const hoursLeft = ((cooldownMs - timeSinceLast) / (60 * 60 * 1000)).toFixed(1);
-          logger.info(`⏳ Cooldown active for "${card.title}". Last alert sent ${hoursLeft}h ago. Skipping duplicate broadcast.`);
+      const [cardSnap, lastSnap] = await Promise.all([
+        primaryDb.ref(`amazon_promo_cards_meta/lastAlertsByCard/${dailyCardKey}`).once('value'),
+        primaryDb.ref('amazon_promo_cards_meta/lastSaleAlert').once('value')
+      ]);
+
+      const prevCardAlert = cardSnap.val();
+      if (prevCardAlert && prevCardAlert.timestampMs && (Date.now() - prevCardAlert.timestampMs) < cooldownMs) {
+        const hoursLeft = ((cooldownMs - (Date.now() - prevCardAlert.timestampMs)) / (60 * 60 * 1000)).toFixed(1);
+        logger.info(`⏳ Cooldown active for "${card.title}" (${dailyCardKey}). Next window in ${hoursLeft}h. Skipping duplicate broadcast.`);
+        return {
+          success: true,
+          skipped: true,
+          reason: 'cooldown_active',
+          lastAlert: prevCardAlert
+        };
+      }
+
+      const lastAlert = lastSnap.val();
+      const lastAlertDate = lastAlert?.date || (lastAlert?.timestamp ? getISTDateString(new Date(lastAlert.timestamp)) : '');
+      if (lastAlert && lastAlert.timestampMs && lastAlertDate === todayIST) {
+        const sameCard = (card.id && lastAlert.cardId === card.id) || lastAlert.title === card.title;
+        if (sameCard && (Date.now() - lastAlert.timestampMs) < cooldownMs) {
+          logger.info(`⏳ Cooldown active via lastSaleAlert for "${card.title}". Skipping duplicate broadcast.`);
           return {
             success: true,
             skipped: true,
@@ -125,96 +154,147 @@ async function triggerSaleLiveNotifications(card, options = {}) {
         }
       }
     } catch (err) {
-      logger.warn('Failed to check lastSaleAlert cooldown from Firebase:', err.message);
+      logger.warn('Failed to check promo card alert cooldown from Firebase:', err.message);
     }
   }
 
   let cleanTitle = (card.title || '').trim();
   if (!cleanTitle || cleanTitle.toLowerCase() === 'sponsored') {
-    cleanTitle = (card.priceBadge || card.badge || 'Amazon Live Event Deals').trim();
+    cleanTitle = (card.priceBadge || card.badge || 'Live Deal Drop').trim();
   }
   let cleanBadge = (card.priceBadge || card.badge || card.tagline || 'Limited-time live deals').trim();
   if (cleanBadge.toLowerCase() === cleanTitle.toLowerCase()) {
     cleanBadge = 'Exclusive Live Deals on LowerDeal';
   }
   const platformName = (card.platform || 'Amazon').toUpperCase();
+  const slotLink = card.slot
+    ? `https://lowerdeal.com/sale/${encodeURIComponent(String(card.slot).toLowerCase())}`
+    : 'https://lowerdeal.com';
 
-  // 2. Broadcast Web Push (Browser notification across all devices)
-  let pushResult = { sent: 0, failed: 0 };
-  try {
-    pushResult = await broadcastWebPush({
-      title: `🔥 ${cleanTitle} is LIVE! | LowerDeal`,
-      body: `${cleanBadge} is now live on lowerdeal.com. Check out exclusive deals!`,
-      link: 'https://lowerdeal.com',
-      extraData: {
-        saleName: cleanTitle,
-        badge: cleanBadge,
-        platform: platformName
-      }
-    });
-    logger.info(`📢 Browser Web Push dispatched: ${pushResult.sent} delivered, ${pushResult.failed} failed.`);
-  } catch (pushErr) {
-    logger.error('Web Push broadcast failed:', { error: pushErr.message });
-  }
-
-  // 3. Broadcast Telegram notification to @dealshubglobal & @dealshubglobal2
   const tgMessage = [
-    `🔥 *NEW SALE LIVE ON LOWERDEAL!* 🔥`,
+    `🔥 *NEW DEAL LIVE ON LOWERDEAL!* 🔥`,
     ``,
-    `🛍️ *Sale:* ${cleanTitle}`,
+    `🛍️ *Deal:* ${cleanTitle}`,
     `🏷️ *Offer:* ${cleanBadge}`,
     `📦 *Platform:* ${platformName}`,
     ``,
     `👉 *Check out all live deals on LowerDeal now:*`,
-    `https://lowerdeal.com`
+    slotLink
   ].join('\n');
 
-  let tgPhotoUrl = '';
-  if (card.imageUrl && card.imageUrl.startsWith('http')) {
-    tgPhotoUrl = card.imageUrl;
-  }
+  const tgPhotoUrl = (card.imageUrl && card.imageUrl.startsWith('http')) ? card.imageUrl : '';
 
-  const tgResult = await sendTelegramAlert(tgMessage, tgPhotoUrl);
-
-  // 4. Record Global In-App Notification (bell dropdown on LowerDeal)
-  try {
-    await userFavoritesDB.addGlobalNotification({
+  // 2. Dispatch across enabled channels (Web Push & In-App active now; Telegram General & WhatsApp Channel gated)
+  const dispatchResult = await dispatchDealNotifications({
+    webPush: {
+      title: `🔥 ${cleanTitle} is LIVE! | LowerDeal`,
+      body: `${cleanBadge} is now live on lowerdeal.com. Check out exclusive deals!`,
+      link: slotLink,
+      icon: tgPhotoUrl || 'https://lowerdeal.com/logo192.png',
+      badge: 'https://lowerdeal.com/logo192.png',
+      extraData: {
+        saleName: cleanTitle,
+        badge: cleanBadge,
+        platform: platformName,
+        cardId: card.id || safeCardKey
+      }
+    },
+    inApp: {
       title: `🔥 ${cleanTitle} is LIVE!`,
       message: `${cleanBadge} is now live on LowerDeal. Tap to view exclusive deals!`,
       channel: 'Global Broadcast',
-      link: '/'
-    });
-    logger.info('📱 Global in-app notification recorded in database.');
-  } catch (inAppErr) {
-    logger.warn('Failed to record global in-app notification:', inAppErr.message);
-  }
+      link: card.slot ? `/sale/${encodeURIComponent(String(card.slot).toLowerCase())}` : '/'
+    },
+    telegram: {
+      text: tgMessage,
+      photoUrl: tgPhotoUrl
+    },
+    whatsapp: {
+      title: `${cleanTitle} is LIVE!`,
+      body: `${cleanBadge} (${platformName}) is live now on LowerDeal.`,
+      link: slotLink,
+      label: cleanTitle,
+      imageUrl: tgPhotoUrl,
+      date: todayIST
+    },
+    channelOverrides: options.channelOverrides || {}
+  }, primaryDb);
 
-  // 5. Update lastSaleAlert in Firebase RTDB
+  // 3. Persist per-card and latest alert metadata cleanly via .update()
   if (primaryDb) {
     try {
-      await primaryDb.ref('amazon_promo_cards_meta/lastSaleAlert').set({
-        cardId: card.id || 'promo_live',
+      const alertMeta = {
+        cardId: card.id || safeCardKey,
         title: cleanTitle,
+        date: todayIST,
         timestamp: new Date().toISOString(),
         timestampMs: Date.now(),
-        webpushSent: pushResult.sent || 0,
-        telegramSuccess: tgResult.success
+        webpushSent: dispatchResult.webPush?.sent || 0,
+        inAppSuccess: dispatchResult.inAppSuccess || false,
+        telegramSuccess: dispatchResult.telegram?.success || false,
+        whatsappSuccess: dispatchResult.whatsapp?.success || false
+      };
+
+      await primaryDb.ref('amazon_promo_cards_meta').update({
+        lastSaleAlert: alertMeta,
+        [`lastAlertsByCard/${dailyCardKey}`]: alertMeta
       });
-      logger.info('💾 lastSaleAlert metadata updated in Firebase RTDB.');
+      logger.info(`💾 Saved promo alert metadata for "${dailyCardKey}" in Firebase RTDB.`);
     } catch (saveErr) {
-      logger.warn('Failed to save lastSaleAlert in Firebase:', saveErr.message);
+      logger.warn('Failed to save promo alert metadata in Firebase:', saveErr.message);
     }
   }
 
   return {
     success: true,
     card: { id: card.id, title: cleanTitle, badge: cleanBadge },
-    webPush: pushResult,
-    telegram: tgResult
+    webPush: dispatchResult.webPush,
+    inAppSuccess: dispatchResult.inAppSuccess,
+    telegram: dispatchResult.telegram,
+    whatsapp: dispatchResult.whatsapp,
+    activeChannels: dispatchResult.activeChannels
+  };
+}
+
+/**
+ * Checks all active promotional cards and triggers web notifications for every qualifying
+ * live sale, timed slot (3pm, 5pm, 8pm, 9pm, etc.), or deal card (once per card per IST day).
+ */
+async function triggerNotificationsForActivePromoCards(cards = [], options = {}) {
+  if (!Array.isArray(cards) || cards.length === 0) {
+    return { success: true, totalCards: 0, notifiedCount: 0, skippedCount: 0, results: [] };
+  }
+
+  const eligibleCards = cards.filter(isNotifiablePromoDealCard);
+  const results = [];
+  let notifiedCount = 0;
+  let skippedCount = 0;
+
+  for (const card of eligibleCards) {
+    try {
+      const res = await triggerSaleLiveNotifications(card, options);
+      results.push({ id: card.id, title: card.title, ...res });
+      if (res.skipped) skippedCount++;
+      else if (res.success) notifiedCount++;
+    } catch (err) {
+      logger.warn(`Promo notification failed for card "${card.title}":`, err.message);
+      results.push({ id: card.id, title: card.title, success: false, error: err.message });
+    }
+  }
+
+  return {
+    success: true,
+    totalCards: cards.length,
+    eligibleCount: eligibleCards.length,
+    notifiedCount,
+    skippedCount,
+    results
   };
 }
 
 module.exports = {
+  isNotifiablePromoDealCard,
   triggerSaleLiveNotifications,
+  triggerNotificationsForActivePromoCards,
   sendTelegramAlert
 };
