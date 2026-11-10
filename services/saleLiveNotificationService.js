@@ -215,6 +215,10 @@ async function triggerSaleLiveNotifications(card, options = {}) {
       link: slotLink,
       label: cleanTitle,
       imageUrl: tgPhotoUrl,
+      domain: 'deals',
+      platform: (card.platform || 'amazon').toLowerCase(),
+      category: card.category || '',
+      slot: card.slot || card.dealSlot || '',
       date: todayIST
     },
     channelOverrides: options.channelOverrides || {}

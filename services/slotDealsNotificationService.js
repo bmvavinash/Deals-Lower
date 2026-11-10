@@ -381,6 +381,10 @@ async function checkAndNotifySlotDeals(options = {}) {
       label: displayLabel,
       deals: topPicks,
       date: targetDate,
+      domain: 'deals',
+      platform: topDeal.platform || '',
+      category: topDeal.category || '',
+      slot: normSlot,
       imageUrl: photoUrl
     },
     channelOverrides: options.channelOverrides || {}

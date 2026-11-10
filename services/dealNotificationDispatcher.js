@@ -7,7 +7,8 @@
  * - webPush:              Browser Web Push notifications (enabled by default now)
  * - inAppGlobal:          Global In-App bell notifications (enabled by default now)
  * - telegramGeneralTopic: Telegram supergroup General topic via message_thread_id (disabled until configured)
- * - whatsappChannel:      WhatsApp Channel broadcast (disabled until configured)
+ * - whatsappChannel:      Nested WhatsApp Channels via local Chrome 9222 (disabled until configured)
+ * - failureAlert:         Dispatches failure notifications to @notifyavi Telegram channel
  */
 
 const fs = require('fs');
@@ -17,11 +18,13 @@ const constants = require('../config/constants');
 const { getModuleLogger } = require('../logger/logger');
 const { broadcastWebPush } = require('./webPushService');
 const { userFavoritesDB } = require('../database/firebaseDB/userFavoritesDB');
+const { notifyNotificationFailure } = require('./notificationFailureAlertService');
 
 const logger = getModuleLogger('deal-notification-dispatcher');
 
 const CHANNELS_CONFIG_PATH = path.join(__dirname, '../config/dealNotificationChannels.json');
 const TELEGRAM_TOPICS_PATH = path.join(__dirname, '../config/telegramTopicsConfig.json');
+const WHATSAPP_CHANNELS_PATH = path.join(__dirname, '../config/whatsappChannelsConfig.json');
 const FIREBASE_CONFIG_NODE = 'config/dealNotificationChannels';
 
 const DEFAULT_CHANNELS_CONFIG = {
@@ -38,16 +41,46 @@ const DEFAULT_CHANNELS_CONFIG = {
   },
   whatsappChannel: {
     enabled: false,
+    executionTarget: 'local',
+    useExistingChrome: true,
+    debuggerPort: 9222,
+    delayMs: 4000,
+    webhookUrl: '',
     channelName: '',
     channelId: '',
     channelUrl: '',
-    webhookUrl: '',
-    useExistingChrome: true,
-    debuggerPort: 9222,
-    delayMs: 4000
+    deals: {
+      enabled: false,
+      defaultChannel: 'general',
+      channels: {
+        general: { enabled: false, name: '', channelId: '', channelUrl: '' },
+        amazon: { enabled: false, name: '', channelId: '', channelUrl: '' },
+        flipkart: { enabled: false, name: '', channelId: '', channelUrl: '' },
+        myntra: { enabled: false, name: '', channelId: '', channelUrl: '' },
+        ajio: { enabled: false, name: '', channelId: '', channelUrl: '' },
+        electronics: { enabled: false, name: '', channelId: '', channelUrl: '' },
+        fashion: { enabled: false, name: '', channelId: '', channelUrl: '' },
+        slot_deals: { enabled: false, name: '', channelId: '', channelUrl: '' }
+      }
+    },
+    stocks: {
+      enabled: false,
+      defaultChannel: 'general',
+      channels: {
+        general: { enabled: false, name: '', channelId: '', channelUrl: '' },
+        high_conviction: { enabled: false, name: '', channelId: '', channelUrl: '' },
+        buy_trades: { enabled: false, name: '', channelId: '', channelUrl: '' },
+        sell_trades: { enabled: false, name: '', channelId: '', channelUrl: '' }
+      }
+    }
+  },
+  failureAlert: {
+    enabled: true,
+    telegramChannel: '@notifyavi'
   },
   slotSchedule: {
     notifyAllDeals: true,
+    checkPlatformsIntervalCron: '*/30 * * * *',
     slots: ['12pm', '3pm', '5pm', '6pm', '8pm', '9pm']
   }
 };
@@ -71,44 +104,59 @@ function getPrimaryDb() {
   return null;
 }
 
-function deepMergeChannelsConfig(base, ...overrides) {
-  const merged = {
-    webPush: { ...base.webPush },
-    inAppGlobal: { ...base.inAppGlobal },
-    telegramGeneralTopic: { ...base.telegramGeneralTopic },
-    whatsappChannel: { ...base.whatsappChannel },
-    slotSchedule: { ...base.slotSchedule }
-  };
+function isPlainObject(val) {
+  return Boolean(val && typeof val === 'object' && !Array.isArray(val));
+}
 
+function deepMergeObjects(target, source) {
+  if (!isPlainObject(source)) return target;
+  const output = { ...target };
+  for (const [key, val] of Object.entries(source)) {
+    if (isPlainObject(val) && isPlainObject(output[key])) {
+      output[key] = deepMergeObjects(output[key], val);
+    } else {
+      output[key] = val;
+    }
+  }
+  return output;
+}
+
+function deepMergeChannelsConfig(base, ...overrides) {
+  let merged = deepMergeObjects({}, base);
   for (const src of overrides) {
-    if (!src || typeof src !== 'object') continue;
-    for (const key of Object.keys(merged)) {
-      if (src[key] && typeof src[key] === 'object') {
-        Object.assign(merged[key], src[key]);
-      }
+    if (isPlainObject(src)) {
+      merged = deepMergeObjects(merged, src);
     }
   }
   return merged;
 }
 
 /**
- * Loads notification channel configuration by merging defaults, local JSON files,
- * telegramTopicsConfig.json (`deals.topics.general`), and Firebase RTDB overrides.
+ * Loads notification channel configuration by merging defaults, telegramTopicsConfig.json,
+ * whatsappChannelsConfig.json (nested domain channels), dealNotificationChannels.json,
+ * and Firebase RTDB overrides.
  */
 async function getDealNotificationChannelsConfig(primaryDb = getPrimaryDb()) {
   const localChannels = readJsonSafe(CHANNELS_CONFIG_PATH, {});
   const topicsCfg = readJsonSafe(TELEGRAM_TOPICS_PATH, {});
+  const waNestedCfg = readJsonSafe(WHATSAPP_CHANNELS_PATH, {});
 
-  const topicsOverride = {};
+  const topicsAndWaOverride = {};
   if (topicsCfg && topicsCfg.deals) {
-    topicsOverride.telegramGeneralTopic = {
+    topicsAndWaOverride.telegramGeneralTopic = {
       ...(topicsCfg.deals.channelId ? { channelId: topicsCfg.deals.channelId } : {}),
       ...(topicsCfg.deals.chatId ? { chatId: topicsCfg.deals.chatId } : {})
     };
     const generalThread = topicsCfg.deals.topics?.general;
     if (generalThread !== undefined && generalThread !== null && Number(generalThread) > 0) {
-      topicsOverride.telegramGeneralTopic.threadId = Number(generalThread);
+      topicsAndWaOverride.telegramGeneralTopic.threadId = Number(generalThread);
     }
+  }
+  if (waNestedCfg && (waNestedCfg.deals || waNestedCfg.stocks)) {
+    topicsAndWaOverride.whatsappChannel = {
+      ...(waNestedCfg.deals ? { deals: waNestedCfg.deals } : {}),
+      ...(waNestedCfg.stocks ? { stocks: waNestedCfg.stocks } : {})
+    };
   }
 
   let firebaseChannels = {};
@@ -126,24 +174,26 @@ async function getDealNotificationChannelsConfig(primaryDb = getPrimaryDb()) {
     }
   }
 
-  return deepMergeChannelsConfig(DEFAULT_CHANNELS_CONFIG, topicsOverride, localChannels, firebaseChannels);
+  return deepMergeChannelsConfig(DEFAULT_CHANNELS_CONFIG, topicsAndWaOverride, localChannels, firebaseChannels);
 }
 
 /**
- * Updates and persists channel configuration to Firebase RTDB and local JSON files.
+ * Updates and persists channel configuration to Firebase RTDB and local JSON files
+ * (including telegramTopicsConfig.json and whatsappChannelsConfig.json).
  */
 async function saveDealNotificationChannelsConfig(updates = {}, primaryDb = getPrimaryDb()) {
   const current = await getDealNotificationChannelsConfig(primaryDb);
   const next = deepMergeChannelsConfig(current, updates);
   next.updatedAt = new Date().toISOString();
 
-  // Persist to local config file (best-effort)
+  // Persist to local dealNotificationChannels.json (best-effort)
   try {
     const filePayload = {
       webPush: next.webPush,
       inAppGlobal: next.inAppGlobal,
       telegramGeneralTopic: next.telegramGeneralTopic,
       whatsappChannel: next.whatsappChannel,
+      failureAlert: next.failureAlert,
       slotSchedule: next.slotSchedule
     };
     fs.writeFileSync(CHANNELS_CONFIG_PATH, JSON.stringify(filePayload, null, 2) + '\n', 'utf8');
@@ -151,7 +201,7 @@ async function saveDealNotificationChannelsConfig(updates = {}, primaryDb = getP
     logger.warn('Could not persist dealNotificationChannels.json locally:', { error: fsErr.message });
   }
 
-  // Sync general topic threadId back to config/telegramTopicsConfig.json if updated
+  // Sync general topic threadId back to config/telegramTopicsConfig.json
   try {
     const topicsCfg = readJsonSafe(TELEGRAM_TOPICS_PATH, null);
     if (topicsCfg && topicsCfg.deals && updates.telegramGeneralTopic) {
@@ -167,6 +217,17 @@ async function saveDealNotificationChannelsConfig(updates = {}, primaryDb = getP
     }
   } catch (topicErr) {
     logger.warn('Could not sync telegramTopicsConfig.json:', { error: topicErr.message });
+  }
+
+  // Sync nested WhatsApp channels to config/whatsappChannelsConfig.json
+  try {
+    const waNestedPayload = {
+      deals: next.whatsappChannel.deals || DEFAULT_CHANNELS_CONFIG.whatsappChannel.deals,
+      stocks: next.whatsappChannel.stocks || DEFAULT_CHANNELS_CONFIG.whatsappChannel.stocks
+    };
+    fs.writeFileSync(WHATSAPP_CHANNELS_PATH, JSON.stringify(waNestedPayload, null, 2) + '\n', 'utf8');
+  } catch (waFsErr) {
+    logger.warn('Could not sync whatsappChannelsConfig.json:', { error: waFsErr.message });
   }
 
   if (primaryDb) {
@@ -200,18 +261,18 @@ async function sendTelegramGeneralTopicAlert({
 
   if (!token) {
     logger.warn('Telegram bot key not configured, skipping Telegram General topic alert.');
-    return { success: false, skipped: true, reason: 'missing_bot_token' };
+    return { success: false, error: 'missing_bot_token' };
   }
 
   const targetChat = config.chatId || config.channelId;
   if (!targetChat) {
-    return { success: false, skipped: true, reason: 'missing_chat_target' };
+    return { success: false, error: 'missing_chat_target' };
   }
 
   const hasThreadId = config.threadId !== null && config.threadId !== undefined && config.threadId !== '';
   const parsedThreadId = hasThreadId ? Number(config.threadId) : null;
   if (parsedThreadId !== null && (Number.isNaN(parsedThreadId) || parsedThreadId <= 0)) {
-    return { success: false, skipped: true, reason: 'invalid_thread_id' };
+    return { success: false, error: 'invalid_thread_id' };
   }
 
   const usePhoto = Boolean(photoUrl && config.includePhoto !== false);
@@ -266,11 +327,31 @@ async function sendTelegramGeneralTopicAlert({
 }
 
 /**
+ * Sends failure alerts to @notifyavi when any enabled channel experiences an actual failure.
+ */
+async function reportChannelFailures({
+  failures = [],
+  context = 'Deal Notification',
+  failureConfig = {}
+} = {}) {
+  if (failureConfig.enabled === false || failures.length === 0) return;
+  for (const f of failures) {
+    await notifyNotificationFailure({
+      channel: f.channel,
+      context,
+      error: f.error,
+      details: f.details
+    });
+  }
+}
+
+/**
  * Dispatches deal notifications across enabled channels:
  * 1. Web Push (enabled now)
  * 2. In-App Global Bell Notification (enabled now)
- * 3. Telegram General Topic (coded cleanly, disabled until configured)
- * 4. WhatsApp Channel (coded cleanly, disabled until configured)
+ * 3. Telegram General Topic (disabled until configured)
+ * 4. Nested WhatsApp Channels via Local Chrome 9222 (disabled until configured)
+ * 5. @notifyavi Telegram alert on any genuine channel failure
  */
 async function dispatchDealNotifications({
   webPush = {},
@@ -281,6 +362,8 @@ async function dispatchDealNotifications({
 } = {}, primaryDb = getPrimaryDb()) {
   const baseConfig = await getDealNotificationChannelsConfig(primaryDb);
   const config = deepMergeChannelsConfig(baseConfig, channelOverrides);
+  const failures = [];
+  const contextTitle = webPush?.title || inApp?.title || whatsapp?.title || 'Deal Notification';
 
   // 1. Web Push Notification (Active by default)
   let pushResult = { success: true, skipped: true, reason: 'disabled', sent: 0, failed: 0 };
@@ -295,9 +378,16 @@ async function dispatchDealNotifications({
         extraData: webPush.extraData || {}
       });
       logger.info(`📢 Deal Web Push dispatched: ${pushResult.sent || 0} delivered, ${pushResult.failed || 0} failed.`);
+      if (pushResult.success === false || ((pushResult.failed || 0) > 0 && (pushResult.sent || 0) === 0)) {
+        failures.push({
+          channel: 'Web Push',
+          error: pushResult.error || `All ${pushResult.failed} Web Push deliveries failed`
+        });
+      }
     } catch (pushErr) {
       logger.error('Deal Web Push broadcast failed:', { error: pushErr.message });
       pushResult = { success: false, sent: 0, failed: 0, error: pushErr.message };
+      failures.push({ channel: 'Web Push', error: pushErr.message });
     }
   }
 
@@ -312,8 +402,12 @@ async function dispatchDealNotifications({
         link: inApp.link || '/'
       });
       logger.info(`📱 Global in-app web notification recorded: success=${Boolean(inAppSuccess)}`);
+      if (!inAppSuccess) {
+        failures.push({ channel: 'In-App Global Notification', error: 'addGlobalNotification returned false' });
+      }
     } catch (inAppErr) {
       logger.warn('Failed to record global in-app notification:', { error: inAppErr.message });
+      failures.push({ channel: 'In-App Global Notification', error: inAppErr.message });
     }
   }
 
@@ -323,21 +417,46 @@ async function dispatchDealNotifications({
     photoUrl: telegram.photoUrl || '',
     config: config.telegramGeneralTopic
   });
+  if (config.telegramGeneralTopic.enabled === true && !tgResult.success && !tgResult.skipped) {
+    failures.push({
+      channel: 'Telegram General Topic',
+      error: tgResult.error || 'Telegram delivery failed',
+      details: `chatId=${tgResult.chatId || config.telegramGeneralTopic.chatId}`
+    });
+  }
 
-  // 4. WhatsApp Channel Notification (Configurable for later; lazy-loaded only if enabled)
+  // 4. WhatsApp Nested Channels (Configurable for later; lazy-loaded only if enabled)
+  const waMasterEnabled = config.whatsappChannel.enabled === true ||
+    config.whatsappChannel.deals?.enabled === true ||
+    config.whatsappChannel.stocks?.enabled === true;
+
   let waResult = { success: false, skipped: true, reason: 'disabled_pending_config' };
-  if (config.whatsappChannel.enabled === true) {
+  if (waMasterEnabled) {
     try {
       const { sendWhatsAppChannelAlert } = require('./whatsappChannelService');
       waResult = await sendWhatsAppChannelAlert({
         ...whatsapp,
         config: config.whatsappChannel
       });
+      if (!waResult.success && !waResult.skipped) {
+        failures.push({
+          channel: 'WhatsApp Channel (Local 9222)',
+          error: waResult.error || waResult.reason || 'WhatsApp dispatch failed'
+        });
+      }
     } catch (waErr) {
       logger.error('WhatsApp Channel dispatch error:', { error: waErr.message });
       waResult = { success: false, error: waErr.message };
+      failures.push({ channel: 'WhatsApp Channel (Local 9222)', error: waErr.message });
     }
   }
+
+  // 5. Alert @notifyavi on any channel failure
+  await reportChannelFailures({
+    failures,
+    context: contextTitle,
+    failureConfig: config.failureAlert
+  });
 
   return {
     success: Boolean(pushResult.sent > 0 || pushResult.success || inAppSuccess || tgResult.success || waResult.success),
@@ -345,11 +464,12 @@ async function dispatchDealNotifications({
     inAppSuccess: Boolean(inAppSuccess),
     telegram: tgResult,
     whatsapp: waResult,
+    failureAlertTriggered: failures.length > 0,
     activeChannels: {
       webPush: config.webPush.enabled !== false,
       inAppGlobal: config.inAppGlobal.enabled !== false,
       telegramGeneralTopic: config.telegramGeneralTopic.enabled === true,
-      whatsappChannel: config.whatsappChannel.enabled === true
+      whatsappChannel: waMasterEnabled
     }
   };
 }

@@ -2,40 +2,144 @@
 
 /**
  * WhatsApp Channel Notification Service
- * Supports broadcasting deal alerts to a configured WhatsApp Channel once enabled.
+ * Supports nested domain/topic WhatsApp Channels (mirroring telegramTopicsConfig.json)
+ * and routes WhatsApp Web automation strictly to the local Chrome debugging port 9222.
  *
- * Strictly obeys 512MB Render cloud memory budget & distributed execution rules:
- * - No Selenium/Chrome imports at module load time (lazy-loaded only when invoked locally/daemon).
- * - If invoked in cloud (`process.env.RENDER === 'true'`) without a webhookUrl, queues the job
- *   to Firebase `commandsQueue` for Oracle/local daemon execution.
+ * - Remote environments (GitHub Actions, Render Cloud, Oracle VM) enqueue jobs to Firebase
+ *   RTDB `commandsQueue` with `targetDaemon: 'local'`.
+ * - Local daemon executes queued jobs against the authenticated WhatsApp Web session on 127.0.0.1:9222.
+ * - Zero Selenium/Chrome imports at module load time (512MB Render memory budget compliant).
  */
 
+const fs = require('fs');
+const path = require('path');
 const admin = require('firebase-admin');
 const { getModuleLogger } = require('../logger/logger');
 
 const logger = getModuleLogger('whatsapp-channel-service');
 
+const WHATSAPP_CONFIG_PATH = path.join(__dirname, '../config/whatsappChannelsConfig.json');
+
+function loadWhatsAppChannelsConfigFile() {
+  try {
+    if (fs.existsSync(WHATSAPP_CONFIG_PATH)) {
+      return JSON.parse(fs.readFileSync(WHATSAPP_CONFIG_PATH, 'utf8'));
+    }
+  } catch (err) {
+    logger.warn('Could not read whatsappChannelsConfig.json:', { error: err.message });
+  }
+  return {};
+}
+
+function hasChannelTarget(target = {}) {
+  if (!target || typeof target !== 'object') return false;
+  return Boolean(
+    (typeof target.channelUrl === 'string' && target.channelUrl.trim().startsWith('http')) ||
+    (typeof target.channelId === 'string' && target.channelId.trim().length > 0) ||
+    (typeof target.name === 'string' && target.name.trim().length > 0) ||
+    (typeof target.channelName === 'string' && target.channelName.trim().length > 0)
+  );
+}
+
 /**
- * Validates whether WhatsApp Channel delivery is enabled and properly configured.
+ * Resolves all matching nested WhatsApp Channel destinations (e.g. amazon, flipkart, slot_deals, general)
+ * for a given domain ('deals' or 'stocks') and attributes, plus flat top-level fallback.
  */
-function getWhatsAppConfigStatus(config = {}) {
-  const wa = config || {};
-  if (wa.enabled !== true) {
-    return { ready: false, reason: 'disabled_pending_config' };
+function resolveWhatsAppDestinations({
+  domain = 'deals',
+  category = '',
+  platform = '',
+  slot = '',
+  topicKey = ''
+} = {}, rawConfig = {}) {
+  const fileCfg = loadWhatsAppChannelsConfigFile();
+  const waCfg = rawConfig || {};
+  const domainBlock = {
+    ...(fileCfg[domain] || {}),
+    ...(waCfg[domain] || {})
+  };
+  const nestedChannels = {
+    ...(fileCfg[domain]?.channels || {}),
+    ...(waCfg[domain]?.channels || {})
+  };
+
+  const globalEnabled = waCfg.enabled === true || domainBlock.enabled === true;
+  if (!globalEnabled) {
+    return { enabled: false, reason: 'disabled_pending_config', targets: [] };
   }
 
-  const hasWebhook = typeof wa.webhookUrl === 'string' && wa.webhookUrl.trim().startsWith('http');
-  const hasChannelUrl = typeof wa.channelUrl === 'string' && wa.channelUrl.trim().startsWith('http');
-  const hasChannelId = typeof wa.channelId === 'string' && wa.channelId.trim().length > 0;
-  const hasChannelName = typeof wa.channelName === 'string' && wa.channelName.trim().length > 0;
+  const webhookUrl = typeof waCfg.webhookUrl === 'string' ? waCfg.webhookUrl.trim() : '';
+  const hasWebhook = webhookUrl.startsWith('http');
 
-  if (!hasWebhook && !hasChannelUrl && !hasChannelId && !hasChannelName) {
-    return { ready: false, reason: 'missing_channel_target' };
+  const candidateKeys = [];
+  if (topicKey) candidateKeys.push(String(topicKey).toLowerCase().trim());
+  if (platform) candidateKeys.push(String(platform).toLowerCase().trim());
+  if (category) candidateKeys.push(String(category).toLowerCase().trim().replace(/[\s&]+/g, '_'));
+  if (slot) candidateKeys.push('slot_deals');
+  candidateKeys.push(domainBlock.defaultChannel || 'general');
+
+  const uniqueKeys = [...new Set(candidateKeys.filter(Boolean))];
+  const resolvedTargets = [];
+  const seenSignatures = new Set();
+
+  for (const key of uniqueKeys) {
+    const ch = nestedChannels[key];
+    if (!ch || ch.enabled === false) continue;
+    // Allow channel if explicitly enabled OR inherited when target fields are configured
+    const isChannelActive = ch.enabled === true || (waCfg.enabled === true && hasChannelTarget(ch));
+    if (!isChannelActive || !hasChannelTarget(ch)) continue;
+
+    const sig = `${ch.channelUrl || ''}|${ch.channelId || ''}|${ch.name || ch.channelName || ''}`;
+    if (!seenSignatures.has(sig)) {
+      seenSignatures.add(sig);
+      resolvedTargets.push({
+        key,
+        name: (ch.name || ch.channelName || '').trim(),
+        channelId: (ch.channelId || '').trim(),
+        channelUrl: (ch.channelUrl || '').trim()
+      });
+    }
+  }
+
+  // Fallback to top-level flat target if no nested channels matched
+  if (resolvedTargets.length === 0 && hasChannelTarget(waCfg)) {
+    resolvedTargets.push({
+      key: 'general',
+      name: (waCfg.channelName || '').trim(),
+      channelId: (waCfg.channelId || '').trim(),
+      channelUrl: (waCfg.channelUrl || '').trim()
+    });
+  }
+
+  if (resolvedTargets.length === 0 && !hasWebhook) {
+    return { enabled: true, reason: 'missing_channel_target', targets: [] };
   }
 
   return {
+    enabled: true,
+    mode: hasWebhook ? 'webhook' : 'local_9222',
+    debuggerPort: Number(domainBlock.debuggerPort || waCfg.debuggerPort || 9222),
+    delayMs: Number(domainBlock.delayMs || waCfg.delayMs || 4000),
+    webhookUrl,
+    targets: resolvedTargets
+  };
+}
+
+/**
+ * Backwards-compatible status helper evaluating overall WhatsApp Channel readiness.
+ */
+function getWhatsAppConfigStatus(config = {}, context = {}) {
+  const resolution = resolveWhatsAppDestinations(context, config);
+  if (!resolution.enabled) {
+    return { ready: false, reason: 'disabled_pending_config' };
+  }
+  if (resolution.reason === 'missing_channel_target') {
+    return { ready: false, reason: 'missing_channel_target' };
+  }
+  return {
     ready: true,
-    mode: hasWebhook ? 'webhook' : 'whatsapp_web'
+    mode: resolution.mode,
+    targets: resolution.targets
   };
 }
 
@@ -81,9 +185,6 @@ function formatWhatsAppDealMessage({
   return lines.join('\n');
 }
 
-/**
- * Resolves Firebase default DB cleanly without importing heavy modules.
- */
 function getPrimaryDb() {
   try {
     const app = admin.apps.find(a => a.name === '[DEFAULT]');
@@ -92,17 +193,37 @@ function getPrimaryDb() {
   return null;
 }
 
-/**
- * Dispatches WhatsApp Channel alert via an external webhook endpoint if configured.
- */
-async function sendViaWebhook(waConfig, payload) {
-  const res = await fetch(waConfig.webhookUrl.trim(), {
+function isRemoteRunnerEnvironment() {
+  return Boolean(
+    process.env.RENDER === 'true' ||
+    process.env.DISABLE_BROWSER === 'true' ||
+    process.env.CI === 'true' ||
+    process.env.GITHUB_ACTIONS === 'true' ||
+    process.env.DAEMON_TYPE === 'oracle'
+  );
+}
+
+async function isLocalChromeDebuggerAlive(port = 9222) {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1500);
+    const res = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: controller.signal });
+    clearTimeout(timer);
+    return Boolean(res && res.ok);
+  } catch (_) {
+    return false;
+  }
+}
+
+async function sendViaWebhook(webhookUrl, target, payload) {
+  const res = await fetch(webhookUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      channelId: waConfig.channelId || null,
-      channelName: waConfig.channelName || null,
-      channelUrl: waConfig.channelUrl || null,
+      channelKey: target?.key || 'general',
+      channelId: target?.channelId || null,
+      channelName: target?.name || null,
+      channelUrl: target?.channelUrl || null,
       title: payload.title || '',
       text: payload.text,
       link: payload.link || 'https://lowerdeal.com',
@@ -118,29 +239,30 @@ async function sendViaWebhook(waConfig, payload) {
   return {
     success: true,
     mode: 'webhook',
+    channelKey: target?.key || 'general',
     status: res.status
   };
 }
 
 /**
- * Queues a WhatsApp Channel broadcast to Firebase commandsQueue when running in cloud container.
+ * Enqueues a WhatsApp Channel broadcast to Firebase `commandsQueue` strictly targeted to `local`,
+ * so GitHub Actions, Render Cloud, or Oracle VM offload delivery to local Chrome port 9222.
  */
-async function enqueueWhatsAppChannelJob(waConfig, payload) {
+async function enqueueWhatsAppChannelJob(targets, resolution, payload) {
   const db = getPrimaryDb();
   if (!db) {
-    return { success: false, skipped: true, reason: 'firebase_unavailable_for_queue' };
+    throw new Error('Firebase unavailable to queue WhatsApp local 9222 job');
   }
 
   const jobId = `wa_ch_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   await db.ref(`whatsapp_channel_jobs/${jobId}`).set({
     id: jobId,
     status: 'pending',
+    executionTarget: 'local',
+    debuggerPort: resolution.debuggerPort || 9222,
+    delayMs: resolution.delayMs || 4000,
+    targets,
     createdAt: new Date().toISOString(),
-    config: {
-      channelName: waConfig.channelName || '',
-      channelId: waConfig.channelId || '',
-      channelUrl: waConfig.channelUrl || ''
-    },
     payload: {
       title: payload.title || '',
       text: payload.text,
@@ -151,116 +273,117 @@ async function enqueueWhatsAppChannelJob(waConfig, payload) {
 
   await db.ref('commandsQueue').push({
     id: jobId,
-    name: `WhatsApp Channel Alert: ${payload.title || 'Deal Drop'}`,
+    name: `WhatsApp Local 9222 Alert: ${payload.title || 'Deal Drop'}`,
     command: `node scripts/sendWhatsappChannelAlert.js --jobId=${jobId}`,
-    targetDaemon: 'all',
+    targetDaemon: 'local',
+    priority: 2,
     triggeredBy: 'deal-notification-dispatcher',
     status: 'pending',
     createdAt: new Date().toISOString()
   });
 
-  logger.info(`📥 Queued WhatsApp Channel alert job "${jobId}" for local/Oracle daemon execution.`);
+  logger.info(`📥 Queued local Chrome 9222 WhatsApp job "${jobId}" (${targets.length} channel target(s)).`);
   return {
     success: true,
     queued: true,
-    jobId
+    targetDaemon: 'local',
+    debuggerPort: resolution.debuggerPort || 9222,
+    jobId,
+    targets: targets.map(t => t.key)
   };
 }
 
 /**
- * Opens the target WhatsApp Channel in Chrome (port 9222 or profile) and sends the text message.
- * Uses lazy-loaded Selenium WebDriver so cloud API processes carry zero overhead.
+ * Attaches exclusively to the local Chrome debugger at 127.0.0.1:9222 (where Web WhatsApp is logged in)
+ * and delivers the message to each resolved WhatsApp Channel target.
  */
-async function sendViaWhatsAppWeb(waConfig, text) {
+async function sendViaLocalChrome9222(targets, resolution, text) {
+  const port = Number(resolution.debuggerPort || 9222);
+  const alive = await isLocalChromeDebuggerAlive(port);
+  if (!alive) {
+    throw new Error(`Local Chrome Web WhatsApp debugger at 127.0.0.1:${port} is unreachable`);
+  }
+
   const { Builder, By, Key, until } = require('selenium-webdriver');
   const chrome = require('selenium-webdriver/chrome');
   require('chromedriver');
 
-  const port = Number(waConfig.debuggerPort || 9222);
   const options = new chrome.Options();
-
-  let attachedToExisting = false;
-  if (waConfig.useExistingChrome !== false) {
-    try {
-      const checkRes = await fetch(`http://127.0.0.1:${port}/json/version`);
-      if (checkRes.ok) {
-        options.options_['debuggerAddress'] = `127.0.0.1:${port}`;
-        attachedToExisting = true;
-      }
-    } catch (_) {
-      logger.warn(`Chrome debugger port ${port} not active; falling back to Chrome profile launch.`);
-    }
-  }
-
-  if (!attachedToExisting) {
-    options.addArguments('--headless=new', '--no-sandbox', '--disable-dev-shm-usage');
-  }
+  options.options_['debuggerAddress'] = `127.0.0.1:${port}`;
 
   const driver = await new Builder()
     .forBrowser('chrome')
     .setChromeOptions(options)
     .build();
 
-  try {
-    const targetUrl = (waConfig.channelUrl && waConfig.channelUrl.trim()) ||
-      (waConfig.channelId ? `https://web.whatsapp.com/channel/${waConfig.channelId.trim()}` : 'https://web.whatsapp.com');
+  const perTargetResults = [];
 
-    await driver.get(targetUrl);
-    await driver.sleep(Number(waConfig.delayMs || 4000));
+  for (const target of targets) {
+    try {
+      const targetUrl = target.channelUrl ||
+        (target.channelId ? `https://web.whatsapp.com/channel/${target.channelId}` : 'https://web.whatsapp.com');
 
-    // If only channelName was given without direct channelUrl/channelId, search under Channels tab
-    if (!waConfig.channelUrl && !waConfig.channelId && waConfig.channelName) {
-      const channelsBtn = await driver.wait(
-        until.elementLocated(By.css('[aria-label*="Channels" i], [title*="Channels" i], [data-icon="newsletter-outline"]')),
-        15000
+      await driver.get(targetUrl);
+      await driver.sleep(Number(resolution.delayMs || 4000));
+
+      if (!target.channelUrl && !target.channelId && target.name) {
+        const channelsBtn = await driver.wait(
+          until.elementLocated(By.css('[aria-label*="Channels" i], [title*="Channels" i], [data-icon="newsletter-outline"]')),
+          15000
+        );
+        await channelsBtn.click();
+        await driver.sleep(1500);
+
+        const channelNameEscaped = target.name.replace(/'/g, "\\'");
+        const targetEl = await driver.wait(
+          until.elementLocated(By.xpath(`//span[contains(@title, '${channelNameEscaped}') or contains(text(), '${channelNameEscaped}')]`)),
+          15000
+        );
+        await targetEl.click();
+        await driver.sleep(1500);
+      }
+
+      const composer = await driver.wait(
+        until.elementLocated(By.css('footer div[contenteditable="true"], div[contenteditable="true"][data-tab="10"]')),
+        25000
       );
-      await channelsBtn.click();
+      await composer.click();
+
+      const lines = String(text || '').split('\n');
+      for (let i = 0; i < lines.length; i++) {
+        if (lines[i].length > 0) {
+          await composer.sendKeys(lines[i]);
+        }
+        if (i < lines.length - 1) {
+          await composer.sendKeys(Key.chord(Key.SHIFT, Key.ENTER));
+        }
+      }
+
+      await driver.sleep(500);
+      await composer.sendKeys(Key.RETURN);
       await driver.sleep(1500);
 
-      const channelNameEscaped = waConfig.channelName.replace(/'/g, "\\'");
-      const targetEl = await driver.wait(
-        until.elementLocated(By.xpath(`//span[contains(@title, '${channelNameEscaped}') or contains(text(), '${channelNameEscaped}')]`)),
-        15000
-      );
-      await targetEl.click();
-      await driver.sleep(1500);
-    }
-
-    const composer = await driver.wait(
-      until.elementLocated(By.css('footer div[contenteditable="true"], div[contenteditable="true"][data-tab="10"]')),
-      25000
-    );
-    await composer.click();
-
-    const lines = String(text || '').split('\n');
-    for (let i = 0; i < lines.length; i++) {
-      if (lines[i].length > 0) {
-        await composer.sendKeys(lines[i]);
-      }
-      if (i < lines.length - 1) {
-        await composer.sendKeys(Key.chord(Key.SHIFT, Key.ENTER));
-      }
-    }
-
-    await driver.sleep(500);
-    await composer.sendKeys(Key.RETURN);
-    await driver.sleep(1500);
-
-    logger.info('✅ WhatsApp Channel message dispatched via WhatsApp Web.');
-    return {
-      success: true,
-      mode: attachedToExisting ? 'chrome_9222' : 'selenium_headless'
-    };
-  } finally {
-    // Never quit the user's persistent debugger browser
-    if (!attachedToExisting) {
-      try { await driver.quit(); } catch (_) {}
+      logger.info(`✅ WhatsApp Channel alert delivered via Chrome ${port} (${target.key}).`);
+      perTargetResults.push({ key: target.key, success: true });
+    } catch (targetErr) {
+      logger.error(`❌ WhatsApp Channel send failed for "${target.key}":`, { error: targetErr.message });
+      perTargetResults.push({ key: target.key, success: false, error: targetErr.message });
     }
   }
+
+  const anySuccess = perTargetResults.some(r => r.success);
+  const failedTargets = perTargetResults.filter(r => !r.success);
+  return {
+    success: anySuccess && failedTargets.length === 0,
+    partialSuccess: anySuccess && failedTargets.length > 0,
+    mode: `chrome_${port}`,
+    results: perTargetResults,
+    error: failedTargets.length > 0 ? failedTargets.map(f => `${f.key}: ${f.error}`).join('; ') : undefined
+  };
 }
 
 /**
- * Main entry point for dispatching a WhatsApp Channel broadcast.
+ * Main entry point for dispatching WhatsApp Channel broadcasts across one or more nested channels.
  */
 async function sendWhatsAppChannelAlert({
   text = '',
@@ -271,33 +394,71 @@ async function sendWhatsAppChannelAlert({
   deals = [],
   date = '',
   imageUrl = '',
+  domain = 'deals',
+  category = '',
+  platform = '',
+  slot = '',
+  topicKey = '',
   config = {}
 } = {}) {
-  const status = getWhatsAppConfigStatus(config);
-  if (!status.ready) {
+  const resolution = resolveWhatsAppDestinations({ domain, category, platform, slot, topicKey }, config);
+  if (!resolution.enabled) {
     return {
       success: false,
       skipped: true,
-      reason: status.reason
+      reason: 'disabled_pending_config'
+    };
+  }
+  if (resolution.reason === 'missing_channel_target') {
+    return {
+      success: false,
+      skipped: true,
+      reason: 'missing_channel_target'
     };
   }
 
   const messageText = text || formatWhatsAppDealMessage({ title, body, link, label, deals, date });
 
-  if (status.mode === 'webhook') {
-    return await sendViaWebhook(config, { title, text: messageText, link, imageUrl });
-  }
+  try {
+    if (resolution.mode === 'webhook') {
+      const targetsToSend = resolution.targets.length > 0 ? resolution.targets : [{ key: 'webhook' }];
+      const webhookResults = [];
+      for (const target of targetsToSend) {
+        webhookResults.push(await sendViaWebhook(resolution.webhookUrl, target, { title, text: messageText, link, imageUrl }));
+      }
+      return {
+        success: webhookResults.every(r => r.success),
+        mode: 'webhook',
+        results: webhookResults
+      };
+    }
 
-  const isCloud = process.env.RENDER === 'true' || process.env.DISABLE_BROWSER === 'true';
-  if (isCloud) {
-    return await enqueueWhatsAppChannelJob(config, { title, text: messageText, link, imageUrl });
-  }
+    // Remote environments (GitHub Actions / Render / Oracle) delegate strictly to local Chrome 9222 daemon
+    if (isRemoteRunnerEnvironment() || config.forceQueue === true) {
+      return await enqueueWhatsAppChannelJob(resolution.targets, resolution, {
+        title,
+        text: messageText,
+        link,
+        imageUrl
+      });
+    }
 
-  return await sendViaWhatsAppWeb(config, messageText);
+    return await sendViaLocalChrome9222(resolution.targets, resolution, messageText);
+  } catch (err) {
+    logger.error('WhatsApp Channel dispatch failed:', { error: err.message });
+    return {
+      success: false,
+      error: err.message
+    };
+  }
 }
 
 module.exports = {
+  WHATSAPP_CONFIG_PATH,
+  loadWhatsAppChannelsConfigFile,
+  resolveWhatsAppDestinations,
   getWhatsAppConfigStatus,
   formatWhatsAppDealMessage,
+  isLocalChromeDebuggerAlive,
   sendWhatsAppChannelAlert
 };

@@ -99,6 +99,14 @@ async function main() {
   } catch (error) {
     console.error(`[${new Date().toISOString()}] ❌ ERROR in amazon-promo-cards-runner:`, error);
     try {
+      const { notifyNotificationFailure } = require('../services/notificationFailureAlertService');
+      await notifyNotificationFailure({
+        channel: 'Amazon Promo Cards Runner',
+        context: 'amazon-promo-cards-runner',
+        error: error.message
+      });
+    } catch (_) {}
+    try {
       if (executionTracker && typeof executionTracker.endDbUpdateExecution === 'function') {
         await executionTracker.endDbUpdateExecution('failed', { error: error.message });
       }

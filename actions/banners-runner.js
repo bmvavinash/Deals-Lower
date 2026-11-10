@@ -7,17 +7,20 @@ const { extractBanners, BannerExtractor } = require('../dataSources/bannerExtrac
 const bannerDB = require('../database/firebaseDB/bannerDB');
 const { executionTracker } = require('../services/executionTracker');
 const { githubActionLogger } = require('../services/githubActionLogger');
+const { notifyNotificationFailure } = require('../services/notificationFailureAlertService');
 
 /**
- * Runner script to extract banners from all platform homepages and store in Firebase
+ * Runner script to extract banners from all platform homepages and store in Firebase,
+ * then check for active live/slot deals to trigger configured notifications.
  */
 async function main() {
   const actionName = 'banners-fetch';
   console.log(`[${new Date().toISOString()}] Starting banners-runner...`);
   
   // Set 15-minute timeout
-  const timeoutId = setTimeout(() => {
+  const timeoutId = setTimeout(async () => {
     console.error(`[${new Date().toISOString()}] TIMEOUT: banners-runner exceeded 15 minutes`);
+    await notifyNotificationFailure({ channel: 'Banners Runner', context: actionName, error: 'Timed out after 15 minutes' });
     process.exit(1);
   }, 15 * 60 * 1000);
 
@@ -45,6 +48,21 @@ async function main() {
     } else {
       throw new Error("Could not find extractBanners or BannerExtractor in ../dataSources/bannerExtractor");
     }
+
+    // Check extracted banners for live/timed deal events and trigger notifications
+    try {
+      const allExtracted = Array.isArray(results)
+        ? results
+        : Object.values(results?.platforms || {}).flatMap(p => (Array.isArray(p?.banners) ? p.banners : []));
+      if (allExtracted.length > 0) {
+        const { applyPlatformTimedSlotRules } = require('../services/promoCardManager');
+        const { triggerNotificationsForActivePromoCards } = require('../services/saleLiveNotificationService');
+        const activeBanners = applyPlatformTimedSlotRules(allExtracted, { filterForDisplay: true });
+        await triggerNotificationsForActivePromoCards(activeBanners);
+      }
+    } catch (notifErr) {
+      console.warn('Banner deal notification check warning:', notifErr.message);
+    }
     
     await githubActionLogger.completeAction(actionName, results || {});
     try {
@@ -60,6 +78,7 @@ async function main() {
   } catch (error) {
     console.error(`[${new Date().toISOString()}] ERROR in banners-runner:`, error);
     await githubActionLogger.failAction(actionName, error);
+    await notifyNotificationFailure({ channel: 'Banners Runner', context: actionName, error: error.message });
     try { await executionTracker.endDbUpdateExecution('failed', { error: error.message }); } catch(e){}
     clearTimeout(timeoutId);
     process.exit(1);

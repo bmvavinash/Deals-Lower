@@ -164,6 +164,10 @@ function startCommandListener() {
                             isSingleProd;
       const isStalePending = freshVal.status === 'pending' && (now - createdAt > 10000);
 
+      if (currentTarget === 'local' && daemonType !== 'local') {
+        logger.info(`Command ${key} requires local Chrome (9222), skipping for ${daemonType}.`);
+        return resolve();
+      }
       if (currentTarget !== 'all' && currentTarget !== daemonType && !isInteractive && !isStalePending) {
         logger.info(`Command ${key} is targeted to ${currentTarget}, skipping for ${daemonType}.`);
         return resolve();

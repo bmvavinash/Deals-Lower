@@ -15,7 +15,6 @@ const assert = require('assert');
 const path = require('path');
 
 const dealSlotUtils = require('../utils/dealSlotUtils');
-const whatsappChannelService = require('../services/whatsappChannelService');
 
 async function runTests() {
   let passed = 0;
@@ -115,6 +114,7 @@ async function runTests() {
 
   const webPushCalls = [];
   const inAppCalls = [];
+  let webPushMockOverride = null;
 
   require.cache[webPushPath] = {
     id: webPushPath,
@@ -122,6 +122,9 @@ async function runTests() {
     loaded: true,
     exports: {
       broadcastWebPush: async (payload) => {
+        if (typeof webPushMockOverride === 'function') {
+          return await webPushMockOverride(payload);
+        }
         webPushCalls.push(payload);
         return { success: true, count: 2, totalDevices: 3, sent: 2, failed: 0 };
       }
@@ -143,6 +146,7 @@ async function runTests() {
   };
 
   const dispatcher = require('../services/dealNotificationDispatcher');
+  const whatsappChannelService = require('../services/whatsappChannelService');
   const { isNotifiablePromoDealCard } = require('../services/saleLiveNotificationService');
   const { checkAndNotifySlotDeals } = require('../services/slotDealsNotificationService');
 
@@ -261,6 +265,114 @@ async function runTests() {
       assert(webhookHits[0].body.text.includes('5 PM Deals Live'));
     } finally {
       global.fetch = origFetch;
+    }
+  });
+
+  await test('WhatsApp nested channel resolution mirrors Telegram topics and delegates remote runs to local 9222 daemon', async () => {
+    const nestedCfg = {
+      enabled: true,
+      debuggerPort: 9222,
+      deals: {
+        enabled: true,
+        defaultChannel: 'general',
+        channels: {
+          general: { enabled: true, name: 'General Deals', channelUrl: 'https://web.whatsapp.com/channel/general123' },
+          amazon: { enabled: true, name: 'Amazon Deals', channelUrl: 'https://web.whatsapp.com/channel/amz123' },
+          flipkart: { enabled: true, name: 'Flipkart Deals', channelUrl: 'https://web.whatsapp.com/channel/fk123' }
+        }
+      },
+      stocks: {
+        enabled: true,
+        defaultChannel: 'general',
+        channels: {
+          high_conviction: { enabled: true, name: 'High Conviction', channelUrl: 'https://web.whatsapp.com/channel/stk123' }
+        }
+      }
+    };
+
+    const amzDest = whatsappChannelService.resolveWhatsAppDestinations({ domain: 'deals', platform: 'amazon', slot: '3pm' }, nestedCfg);
+    assert.strictEqual(amzDest.mode, 'local_9222');
+    assert.strictEqual(amzDest.debuggerPort, 9222);
+    assert.deepStrictEqual(amzDest.targets.map(t => t.key), ['amazon', 'general']);
+
+    const stockDest = whatsappChannelService.resolveWhatsAppDestinations({ domain: 'stocks', topicKey: 'high_conviction' }, nestedCfg);
+    assert.deepStrictEqual(stockDest.targets.map(t => t.key), ['high_conviction']);
+
+    // Verify CI / GitHub Actions delegates to targetDaemon='local' in Firebase commandsQueue
+    const origCI = process.env.CI;
+    const origGH = process.env.GITHUB_ACTIONS;
+    process.env.CI = 'true';
+    process.env.GITHUB_ACTIONS = 'true';
+
+    const writtenNodes = [];
+    const pushedQueue = [];
+    const mockDb = {
+      ref: (p) => ({
+        set: async (val) => { writtenNodes.push({ p, val }); },
+        push: async (val) => { pushedQueue.push({ p, val }); }
+      })
+    };
+    const origApps = require.cache[adminPath].exports.apps;
+    require.cache[adminPath].exports.apps = [{ name: '[DEFAULT]', database: () => mockDb }];
+
+    try {
+      const queuedRes = await whatsappChannelService.sendWhatsAppChannelAlert({
+        title: '3 PM Picks Live',
+        body: 'Amazon 3PM picks live',
+        domain: 'deals',
+        platform: 'amazon',
+        slot: '3pm',
+        config: nestedCfg
+      });
+
+      assert.strictEqual(queuedRes.success, true);
+      assert.strictEqual(queuedRes.queued, true);
+      assert.strictEqual(queuedRes.targetDaemon, 'local');
+      assert.strictEqual(queuedRes.debuggerPort, 9222);
+      assert.strictEqual(pushedQueue.length, 1);
+      assert.strictEqual(pushedQueue[0].val.targetDaemon, 'local');
+      assert(pushedQueue[0].val.command.includes('sendWhatsappChannelAlert.js --jobId='));
+    } finally {
+      require.cache[adminPath].exports.apps = origApps;
+      if (origCI === undefined) delete process.env.CI;
+      else process.env.CI = origCI;
+      if (origGH === undefined) delete process.env.GITHUB_ACTIONS;
+      else process.env.GITHUB_ACTIONS = origGH;
+    }
+  });
+
+  await test('notification failures automatically alert @notifyavi Telegram channel', async () => {
+    const origFetch = global.fetch;
+    const origBotKey = process.env.TELEGRAM_ALERT_BOT_TOKEN;
+    const alertCalls = [];
+    process.env.TELEGRAM_ALERT_BOT_TOKEN = 'alert_token_123';
+    global.fetch = async (url, opts) => {
+      alertCalls.push({ url, body: JSON.parse(opts.body) });
+      return { ok: true, json: async () => ({ ok: true, result: { message_id: 777 } }) };
+    };
+
+    webPushMockOverride = async () => {
+      throw new Error('Simulated WebPush VAPID Failure');
+    };
+
+    try {
+      const res = await dispatcher.dispatchDealNotifications({
+        webPush: { title: '🔥 5 PM Deals', body: 'Deals live' },
+        inApp: { title: '🔥 5 PM Deals', message: 'Deals live', link: '/sale/5pm' },
+        telegram: { text: '5 PM Deals' },
+        whatsapp: { title: '5 PM Deals' }
+      }, null);
+
+      assert.strictEqual(res.failureAlertTriggered, true);
+      assert.strictEqual(alertCalls.length, 1);
+      assert.strictEqual(alertCalls[0].body.chat_id, '@notifyavi');
+      assert(alertCalls[0].body.text.includes('NOTIFICATION FAILURE ALERT'));
+      assert(alertCalls[0].body.text.includes('Simulated WebPush VAPID Failure'));
+    } finally {
+      webPushMockOverride = null;
+      global.fetch = origFetch;
+      if (origBotKey === undefined) delete process.env.TELEGRAM_ALERT_BOT_TOKEN;
+      else process.env.TELEGRAM_ALERT_BOT_TOKEN = origBotKey;
     }
   });
 

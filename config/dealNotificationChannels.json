@@ -19,17 +19,113 @@
   },
   "whatsappChannel": {
     "enabled": false,
-    "channelName": "",
-    "channelId": "",
-    "channelUrl": "",
-    "webhookUrl": "",
+    "executionTarget": "local",
     "useExistingChrome": true,
     "debuggerPort": 9222,
     "delayMs": 4000,
+    "webhookUrl": "",
+    "channelName": "",
+    "channelId": "",
+    "channelUrl": "",
+    "deals": {
+      "enabled": false,
+      "defaultChannel": "general",
+      "channels": {
+        "general": {
+          "enabled": false,
+          "name": "",
+          "channelId": "",
+          "channelUrl": ""
+        },
+        "amazon": {
+          "enabled": false,
+          "name": "",
+          "channelId": "",
+          "channelUrl": ""
+        },
+        "flipkart": {
+          "enabled": false,
+          "name": "",
+          "channelId": "",
+          "channelUrl": ""
+        },
+        "myntra": {
+          "enabled": false,
+          "name": "",
+          "channelId": "",
+          "channelUrl": ""
+        },
+        "ajio": {
+          "enabled": false,
+          "name": "",
+          "channelId": "",
+          "channelUrl": ""
+        },
+        "electronics": {
+          "enabled": false,
+          "name": "",
+          "channelId": "",
+          "channelUrl": ""
+        },
+        "fashion": {
+          "enabled": false,
+          "name": "",
+          "channelId": "",
+          "channelUrl": ""
+        },
+        "slot_deals": {
+          "enabled": false,
+          "name": "",
+          "channelId": "",
+          "channelUrl": ""
+        }
+      },
+      "executionTarget": "local",
+      "debuggerPort": 9222,
+      "delayMs": 4000
+    },
+    "stocks": {
+      "enabled": false,
+      "defaultChannel": "general",
+      "channels": {
+        "general": {
+          "enabled": false,
+          "name": "",
+          "channelId": "",
+          "channelUrl": ""
+        },
+        "high_conviction": {
+          "enabled": false,
+          "name": "",
+          "channelId": "",
+          "channelUrl": ""
+        },
+        "buy_trades": {
+          "enabled": false,
+          "name": "",
+          "channelId": "",
+          "channelUrl": ""
+        },
+        "sell_trades": {
+          "enabled": false,
+          "name": "",
+          "channelId": "",
+          "channelUrl": ""
+        }
+      },
+      "executionTarget": "local",
+      "debuggerPort": 9222,
+      "delayMs": 4000
+    },
     "description": "WhatsApp Channel broadcast (configure channelUrl/channelId/channelName or webhookUrl and set enabled=true later)"
+  },
+  "failureAlert": {
+    "enabled": true,
+    "telegramChannel": "@notifyavi"
   },
   "slotSchedule": {
     "notifyAllDeals": true,
+    "checkPlatformsIntervalCron": "*/30 * * * *",
     "slots": [
       "12pm",
       "3pm",
