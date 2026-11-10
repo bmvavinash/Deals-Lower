@@ -35,3 +35,10 @@ jobs:
             echo "⚠️ Health check returned non-standard payload, pinging /api/health fallback..."
             curl -s -S -L --connect-timeout 20 --max-time 45 "https://dealsoptimised.onrender.com/api/health"
           fi
+
+      - name: Ensure Stocks Master Scheduler Stays Active
+        run: |
+          echo "Verifying Stocks Master Scheduler is active on Render..."
+          curl -s -S -L --connect-timeout 15 --max-time 30 \
+            -H "User-Agent: GitHubActions-KeepAlive/1.0" \
+            "https://dealsoptimised.onrender.com/api/stocks/scheduler/status" | head -c 500 || true

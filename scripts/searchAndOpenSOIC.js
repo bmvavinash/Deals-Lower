@@ -2,19 +2,29 @@ const puppeteer = require('puppeteer');
 
 async function searchAndOpenSOIC() {
   const browser = await puppeteer.connect({ browserURL: 'http://127.0.0.1:9223', defaultViewport: null });
-  const pages = await browser.pages();
-  const waPage = pages.find(p => p.url().includes('web.whatsapp.com'));
-  if (!waPage) {
-    console.error('WhatsApp Web tab not found!');
-    await browser.disconnect();
-    return;
-  }
+  try {
+    const pages = await browser.pages();
+    const waPage = pages.find(p => p.url().includes('web.whatsapp.com'));
+    if (!waPage) {
+      console.error('WhatsApp Web tab not found!');
+      return;
+    }
 
-  console.log('Attached to WhatsApp Web page:', await waPage.title());
+    console.log('Attached to WhatsApp Web page:', await waPage.title());
 
-  // 1. Find the search input
-  const searchInputSelector = 'input[placeholder*="Search"], input[aria-label*="Search"], input[role="textbox"]';
-  await waPage.waitForSelector(searchInputSelector, { timeout: 10000 });
+    // Skip search if target SOIC chat is already active in #main
+    const alreadyOpen = await waPage.evaluate(() => {
+      const headerTitle = document.querySelector('#main header span[dir="auto"]')?.innerText.trim().toLowerCase() || '';
+      return headerTitle.includes('soic');
+    }).catch(() => false);
+    if (alreadyOpen) {
+      console.log('SOIC chat is already active in #main.');
+      return;
+    }
+
+    // 1. Find the search input
+    const searchInputSelector = 'input[placeholder*="Search"], input[aria-label*="Search"], input[role="textbox"]';
+    await waPage.waitForSelector(searchInputSelector, { timeout: 25000 });
   const searchInput = await waPage.$(searchInputSelector);
 
   if (!searchInput) {
@@ -119,8 +129,14 @@ async function searchAndOpenSOIC() {
   } else {
     console.log('\nNo item strictly named "SOIC" in the search results yet. Let us check if there is an exact or approximate match.');
   }
-
-  await browser.disconnect();
+  } finally {
+    await browser.disconnect().catch(() => {});
+  }
 }
 
-searchAndOpenSOIC().catch(console.error);
+searchAndOpenSOIC()
+  .then(() => process.exit(0))
+  .catch((err) => {
+    console.error(err);
+    process.exit(0);
+  });
