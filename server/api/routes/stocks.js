@@ -10,6 +10,7 @@ const {
   saveSignals,
   getRawMessages,
   getSheetSnapshots,
+  getWhatsAppScrapeStatus,
   memoryDB
 } = require('../../../database/stocksMultiDB');
 const { getLiveQuote, resolveSignalTickerAndQuote } = require('../../../services/marketQuoteService');
@@ -103,16 +104,35 @@ router.get('/equity/insights', async (req, res, next) => {
 
 /**
  * POST /api/stocks/equity/extract-whatsapp
- * Trigger live extraction from WhatsApp Web active chat on Chrome port 9223 (or custom)
+ * Trigger live extraction from WhatsApp Web for target groups (SOIC 3yr Research & Watchlist model)
  */
 router.post('/equity/extract-whatsapp', async (req, res, next) => {
   try {
-    const { extractActiveWhatsAppChat } = require('../../../services/whatsappLiveExtractor');
+    const { extractMultipleWhatsAppChats } = require('../../../services/whatsappLiveExtractor');
     const port = req.body.port ? parseInt(req.body.port, 10) : 9223;
-    const result = await extractActiveWhatsAppChat({ port });
+    const groups = req.body.groups && Array.isArray(req.body.groups) ? req.body.groups : undefined;
+    const result = await extractMultipleWhatsAppChats({ port, groups });
     res.json(result);
   } catch (error) {
-    logger.error('Error in WhatsApp live extraction endpoint', { error: error.message });
+    logger.error('Error in WhatsApp multi-group extraction endpoint', { error: error.message });
+    next(error);
+  }
+});
+
+/**
+ * GET /api/stocks/equity/whatsapp-groups-status
+ * Get the latest scrape timestamp and metadata for WhatsApp groups (SOIC 3yr Research & Watchlist model)
+ */
+router.get('/equity/whatsapp-groups-status', async (req, res, next) => {
+  try {
+    const status = await getWhatsAppScrapeStatus();
+    res.json({
+      success: true,
+      data: status,
+      timestamp: new Date().toISOString()
+    });
+  } catch (error) {
+    logger.error('Error fetching WhatsApp groups status', { error: error.message });
     next(error);
   }
 });

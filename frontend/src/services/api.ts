@@ -111,7 +111,8 @@ export const stocksAPI = {
   getEquitySignals: (params?: { action?: string; status?: string; source?: string }) =>
     api.get('/stocks/equity/signals', { params }),
   getEquityInsights: () => api.get('/stocks/equity/insights'),
-  extractWhatsApp: (port?: number) => api.post('/stocks/equity/extract-whatsapp', { port }),
+  extractWhatsApp: (port?: number, groups?: string[]) => api.post('/stocks/equity/extract-whatsapp', { port, groups }),
+  getWhatsAppGroupsStatus: () => api.get('/stocks/equity/whatsapp-groups-status'),
   extractSheets: (port?: number) => api.post('/stocks/equity/extract-sheets', { port }),
   parseText: (data: { text: string; source?: string; saveToDB?: boolean }) =>
     api.post('/stocks/equity/parse-text', data),

@@ -47,7 +47,11 @@ const schedulerState = {
     totalRuns: 0,
     signalsExtracted: 0,
     lastStatus: 'idle',
-    lastError: null
+    lastError: null,
+    groupsStatus: {
+      'SOIC 3yr Research': { status: 'idle', lastScrapedAt: null, totalMessagesScanned: 0, signalsFound: 0 },
+      'Watchlist model': { status: 'idle', lastScrapedAt: null, totalMessagesScanned: 0, signalsFound: 0 }
+    }
   },
   cmpRefresher: {
     enabled: true,
@@ -135,17 +139,24 @@ async function runWhatsAppScheduledJob() {
 
   try {
     // Lazy-loaded only on local PC so cloud never imports puppeteer
-    const { extractActiveWhatsAppChat } = require('./whatsappLiveExtractor');
-    const result = await extractActiveWhatsAppChat({ port: 9223 });
+    const { extractMultipleWhatsAppChats } = require('./whatsappLiveExtractor');
+    const result = await extractMultipleWhatsAppChats({ port: 9223 });
     if (result.success) {
       jobState.lastSuccessAt = new Date().toISOString();
-      jobState.signalsExtracted += (result.signalsFound || 0);
-      jobState.lastStatus = `success (${result.signalsFound || 0} signals from "${result.chatTitle}")`;
+      jobState.signalsExtracted += (result.totalSignalsFound || 0);
+      const groupsDesc = (result.groupsScraped || []).join(' & ');
+      jobState.lastStatus = `success (${result.totalSignalsFound || 0} signals from ${groupsDesc})`;
+      if (result.groupsStatus) {
+        jobState.groupsStatus = result.groupsStatus;
+      }
       jobState.lastError = null;
-      logger.info(`[Scheduler] ✅ WhatsApp poller finished: ${result.signalsFound} signals found in "${result.chatTitle}".`);
+      logger.info(`[Scheduler] ✅ WhatsApp poller finished: ${result.totalSignalsFound} signals across [${groupsDesc}].`);
     } else {
-      jobState.lastStatus = result.message || 'no_active_chat';
-      jobState.lastError = result.error || result.message;
+      jobState.lastStatus = result.error || 'extraction_failed';
+      jobState.lastError = result.error;
+      if (result.groupsStatus) {
+        jobState.groupsStatus = result.groupsStatus;
+      }
       logger.debug(`[Scheduler] WhatsApp poller note: ${jobState.lastStatus}`);
     }
   } catch (err) {

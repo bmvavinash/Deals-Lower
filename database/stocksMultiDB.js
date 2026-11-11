@@ -15,6 +15,24 @@ let memoryDB = {
   insights: [],
   notifications: [],
   sheetSnapshots: {},
+  whatsappScrapeStatus: {
+    'SOIC 3yr Research': {
+      groupName: 'SOIC 3yr Research',
+      lastScrapedAt: null,
+      status: 'idle',
+      totalMessagesScanned: 0,
+      signalsFound: 0,
+      lastError: null
+    },
+    'Watchlist model': {
+      groupName: 'Watchlist model',
+      lastScrapedAt: null,
+      status: 'idle',
+      totalMessagesScanned: 0,
+      signalsFound: 0,
+      lastError: null
+    }
+  },
   meta: {
     lastUpdated: new Date().toISOString(),
     primaryDB: 'firebase'
@@ -234,6 +252,75 @@ async function getSheetSnapshots() {
     }
   }
   return memoryDB.sheetSnapshots || {};
+}
+
+const DEFAULT_WHATSAPP_GROUPS_STATUS = {
+  'SOIC 3yr Research': {
+    groupName: 'SOIC 3yr Research',
+    lastScrapedAt: null,
+    status: 'idle',
+    totalMessagesScanned: 0,
+    signalsFound: 0,
+    lastError: null
+  },
+  'Watchlist model': {
+    groupName: 'Watchlist model',
+    lastScrapedAt: null,
+    status: 'idle',
+    totalMessagesScanned: 0,
+    signalsFound: 0,
+    lastError: null
+  }
+};
+
+/**
+ * Save per-group WhatsApp scrape status (e.g. 'SOIC 3yr Research', 'Watchlist model')
+ */
+async function saveWhatsAppScrapeStatus(statusMap = {}) {
+  if (!memoryDB.whatsappScrapeStatus) {
+    memoryDB.whatsappScrapeStatus = { ...DEFAULT_WHATSAPP_GROUPS_STATUS };
+  }
+  const updatedAt = new Date().toISOString();
+  const payload = {
+    ...DEFAULT_WHATSAPP_GROUPS_STATUS,
+    ...memoryDB.whatsappScrapeStatus,
+    ...statusMap,
+    updatedAt
+  };
+  memoryDB.whatsappScrapeStatus = payload;
+  persistLocalDB();
+
+  const fb = getFirebaseDB();
+  if (fb) {
+    try {
+      await fb.ref('stocks/whatsapp_groups_status').set(payload);
+    } catch (fbErr) {
+      logger.warn('Firebase whatsapp_groups_status write failed, saved to local fallback', { error: fbErr.message });
+    }
+  }
+  return payload;
+}
+
+/**
+ * Retrieve per-group WhatsApp scrape status
+ */
+async function getWhatsAppScrapeStatus() {
+  if (!memoryDB.whatsappScrapeStatus) {
+    memoryDB.whatsappScrapeStatus = { ...DEFAULT_WHATSAPP_GROUPS_STATUS };
+  }
+  const fb = getFirebaseDB();
+  if (fb) {
+    try {
+      const snap = await safeFirebaseRead(fb.ref('stocks/whatsapp_groups_status').once('value'), 2500);
+      const val = snap ? snap.val() : null;
+      if (val && typeof val === 'object') {
+        memoryDB.whatsappScrapeStatus = { ...DEFAULT_WHATSAPP_GROUPS_STATUS, ...memoryDB.whatsappScrapeStatus, ...val };
+      }
+    } catch (e) {
+      logger.warn('Could not read whatsapp_groups_status from Firebase, returning memory cache', { error: e.message });
+    }
+  }
+  return memoryDB.whatsappScrapeStatus || DEFAULT_WHATSAPP_GROUPS_STATUS;
 }
 
 /**
@@ -1082,6 +1169,8 @@ module.exports = {
   getRawMessages,
   saveSheetSnapshots,
   getSheetSnapshots,
+  saveWhatsAppScrapeStatus,
+  getWhatsAppScrapeStatus,
   saveSignals,
   getAllSignals,
   updateSignal,

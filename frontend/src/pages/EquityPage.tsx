@@ -49,6 +49,16 @@ interface SheetSnapshotItem {
   dataUrl: string;
 }
 
+interface WhatsAppGroupStatusItem {
+  groupName: string;
+  lastScrapedAt: string | null;
+  status: 'idle' | 'success' | 'error' | 'running' | string;
+  totalMessagesScanned?: number;
+  signalsFound?: number;
+  lastError?: string | null;
+  latestMessage?: string | null;
+}
+
 interface StockSignal {
   id: string;
   symbol: string;
@@ -183,6 +193,26 @@ const EquityPage: React.FC = () => {
   const [sheetSnapshots, setSheetSnapshots] = useState<Record<string, SheetSnapshotItem | any>>({});
   const [expandedSnapshot, setExpandedSnapshot] = useState<SheetSnapshotItem | null>(null);
 
+  // WhatsApp 2-Group scrape monitor state (SOIC 3yr Research & Watchlist model)
+  const [whatsappGroupsStatus, setWhatsappGroupsStatus] = useState<Record<string, WhatsAppGroupStatusItem>>({
+    'SOIC 3yr Research': {
+      groupName: 'SOIC 3yr Research',
+      lastScrapedAt: null,
+      status: 'idle',
+      totalMessagesScanned: 0,
+      signalsFound: 0
+    },
+    'Watchlist model': {
+      groupName: 'Watchlist model',
+      lastScrapedAt: null,
+      status: 'idle',
+      totalMessagesScanned: 0,
+      signalsFound: 0
+    }
+  });
+  const [showWhatsAppStatusModal, setShowWhatsAppStatusModal] = useState<boolean>(false);
+  const [whatsappGroupFilter, setWhatsappGroupFilter] = useState<'all' | 'soic' | 'watchlist_model'>('all');
+
   // Sub-filters & sorting state
   const [sortBy, setSortBy] = useState<string>('rating_desc');
   const [ratingFilter, setRatingFilter] = useState<'all' | '4plus' | '3plus' | 'sub3'>('all');
@@ -238,14 +268,15 @@ const EquityPage: React.FC = () => {
   const fetchDashboardData = async (silent = false) => {
     if (!silent) setIsLoading(true);
     try {
-      const [signalsRes, insightsRes, doubtsRes, notifsRes, schedRes, waFeedRes, snapRes] = await Promise.allSettled([
+      const [signalsRes, insightsRes, doubtsRes, notifsRes, schedRes, waFeedRes, snapRes, waGroupsRes] = await Promise.allSettled([
         stocksAPI.getEquitySignals(),
         stocksAPI.getEquityInsights(),
         stocksAPI.getClarifications(),
         stocksAPI.getNotifications(100),
         stocksAPI.getSchedulerStatus(),
         stocksAPI.getWhatsAppFeed(120),
-        stocksAPI.getSheetSnapshots()
+        stocksAPI.getSheetSnapshots(),
+        stocksAPI.getWhatsAppGroupsStatus()
       ]);
 
       let loadedSignals: StockSignal[] = [];
@@ -272,6 +303,9 @@ const EquityPage: React.FC = () => {
       }
       if (snapRes.status === 'fulfilled' && snapRes.value.data?.success) {
         loadedSnapshots = snapRes.value.data.data || {};
+      }
+      if (waGroupsRes.status === 'fulfilled' && waGroupsRes.value.data?.success && waGroupsRes.value.data.data) {
+        setWhatsappGroupsStatus(waGroupsRes.value.data.data);
       }
       if (schedRes.status === 'fulfilled' && schedRes.value.data?.success) {
         loadedScheduler = schedRes.value.data.data || null;
@@ -471,22 +505,26 @@ const EquityPage: React.FC = () => {
     }
   };
 
-  // 5. WhatsApp extraction trigger
-  const handleExtractWhatsApp = async () => {
+  // 5. WhatsApp extraction trigger (Multi-group via Lists: SOIC 3yr Research & Watchlist model)
+  const handleExtractWhatsApp = async (groups?: string[]) => {
     setIsExtractingWhatsApp(true);
     setBannerNotice(null);
     try {
-      const res = await stocksAPI.extractWhatsApp(9223);
+      const res = await stocksAPI.extractWhatsApp(9223, groups);
       if (res.data?.success) {
+        const groupsList = (res.data.groupsScraped || []).join(' & ');
         setBannerNotice({
           type: 'success',
-          text: `✅ Extracted ${res.data.signalsFound} stock signals from "${res.data.chatTitle}"!`
+          text: `✅ Extracted ${res.data.totalSignalsFound || 0} signals across WhatsApp groups [${groupsList}] (Scanned ${res.data.totalMessagesScanned || 0} messages)!`
         });
+        if (res.data.groupsStatus) {
+          setWhatsappGroupsStatus(res.data.groupsStatus);
+        }
         await fetchDashboardData();
       } else {
         setBannerNotice({
           type: 'error',
-          text: `⚠️ WhatsApp extraction notice: ${res.data?.message || res.data?.error || 'No chat active on port 9223'}`
+          text: `⚠️ WhatsApp extraction notice: ${res.data?.message || res.data?.error || 'No active chat or lists available on port 9223'}`
         });
       }
     } catch (err: any) {
@@ -858,7 +896,18 @@ const EquityPage: React.FC = () => {
 
   const sortedNotifications = sortByTimestampDesc(notifications);
 
+  const soicMessagesCount = whatsappFeed.filter(m => (m.chatTitle || m.source || '').toLowerCase().includes('soic')).length;
+  const watchlistModelMessagesCount = whatsappFeed.filter(m => (m.chatTitle || m.source || '').toLowerCase().includes('watchlist')).length;
+
   const filteredWhatsappFeed = whatsappFeed.filter((item) => {
+    if (whatsappGroupFilter === 'soic') {
+      const isSoic = (item.chatTitle || item.source || '').toLowerCase().includes('soic');
+      if (!isSoic) return false;
+    } else if (whatsappGroupFilter === 'watchlist_model') {
+      const isModel = (item.chatTitle || item.source || '').toLowerCase().includes('watchlist');
+      if (!isModel) return false;
+    }
+
     if (!searchQuery.trim()) return true;
     const q = searchQuery.toLowerCase();
     return (
@@ -916,6 +965,23 @@ const EquityPage: React.FC = () => {
             {isExtractingSheets ? '⏳ Extracting...' : '📊 Sheets (9223)'}
           </button>
 
+          {/* Priority 3b: WhatsApp 2-Groups Scrape Status & Trigger */}
+          <button 
+            className="btn-success"
+            style={{ backgroundColor: '#059669', display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 600 }}
+            onClick={() => setShowWhatsAppStatusModal(true)}
+            title="Inspect WhatsApp scrape status & last sync for both groups (SOIC 3yr Research & Watchlist model)"
+          >
+            <span>💬 WA (2 Groups)</span>
+            {isExtractingWhatsApp ? (
+              <span>⏳</span>
+            ) : (
+              <span style={{ fontSize: '10px', background: 'rgba(255,255,255,0.25)', padding: '1px 5px', borderRadius: '10px' }}>
+                Last Scrape
+              </span>
+            )}
+          </button>
+
           {/* Priority 4: Expandable More Tools */}
           <button 
             className="btn-outline"
@@ -938,11 +1004,18 @@ const EquityPage: React.FC = () => {
               </button>
               <button 
                 className="btn-success"
+                style={{ fontSize: '12px', padding: '8px 12px', backgroundColor: '#059669' }}
+                onClick={() => setShowWhatsAppStatusModal(true)}
+              >
+                💬 View WA 2-Group Scrape Status
+              </button>
+              <button 
+                className="btn-success"
                 style={{ fontSize: '12px', padding: '8px 12px' }}
-                onClick={handleExtractWhatsApp}
+                onClick={() => handleExtractWhatsApp()}
                 disabled={isExtractingWhatsApp}
               >
-                {isExtractingWhatsApp ? '⏳ Extracting...' : '⚡ WhatsApp (Port 9223)'}
+                {isExtractingWhatsApp ? '⏳ Extracting...' : '⚡ Sync Both WA Groups (Port 9223)'}
               </button>
               <button 
                 className="btn-primary"
@@ -1714,27 +1787,109 @@ const EquityPage: React.FC = () => {
         <div className="signals-container" style={{ padding: '16px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '8px' }}>
             <div>
-              <h3 style={{ margin: 0, fontSize: '16px' }}>💬 WhatsApp Messages &amp; Notifications (Latest First)</h3>
+              <h3 style={{ margin: 0, fontSize: '16px' }}>💬 WhatsApp Messages &amp; Multi-Group Feed (Latest First)</h3>
               <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>
-                All extracted WhatsApp notifications &amp; advisory messages ordered strictly descending by timestamp.
+                All extracted WhatsApp messages across 2 monitored groups (SOIC 3yr Research &amp; Watchlist model) ordered strictly descending by timestamp.
               </div>
             </div>
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+              <button
+                type="button"
+                className="btn-outline"
+                style={{ fontSize: '12px', padding: '5px 12px' }}
+                onClick={() => setShowWhatsAppStatusModal(true)}
+              >
+                📊 Scrape Status
+              </button>
+              <button
+                type="button"
+                className="btn-success"
+                style={{ fontSize: '12px', padding: '5px 12px', backgroundColor: '#059669' }}
+                onClick={() => handleExtractWhatsApp()}
+                disabled={isExtractingWhatsApp}
+              >
+                {isExtractingWhatsApp ? '⏳ Scraping Both Groups...' : '⚡ Sync Both Groups (Lists API)'}
+              </button>
+            </div>
+          </div>
+
+          {/* 2-Group Last Scrape Status Banner */}
+          <div className="wa-groups-status-banner">
+            <div className="wa-group-card">
+              <div className="wa-group-header">
+                <div className="wa-group-name-wrap">
+                  <span>📈</span>
+                  <span>SOIC 3yr Research</span>
+                </div>
+                <span className={`wa-status-badge ${whatsappGroupsStatus['SOIC 3yr Research']?.status || 'idle'}`}>
+                  {whatsappGroupsStatus['SOIC 3yr Research']?.status === 'success' ? '● Synced' : (whatsappGroupsStatus['SOIC 3yr Research']?.status || 'idle')}
+                </span>
+              </div>
+              <div className="wa-group-meta">
+                <span>🕒 Last Scraped: <strong>{whatsappGroupsStatus['SOIC 3yr Research']?.lastScrapedAt ? new Date(whatsappGroupsStatus['SOIC 3yr Research'].lastScrapedAt!).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true }) : 'Never'}</strong></span>
+                <span>• {whatsappGroupsStatus['SOIC 3yr Research']?.totalMessagesScanned || 0} msgs scanned</span>
+                <span>• {whatsappGroupsStatus['SOIC 3yr Research']?.signalsFound || 0} signals</span>
+              </div>
+              {whatsappGroupsStatus['SOIC 3yr Research']?.latestMessage && (
+                <div className="wa-group-latest" title={whatsappGroupsStatus['SOIC 3yr Research'].latestMessage || ''}>
+                  &quot;{whatsappGroupsStatus['SOIC 3yr Research'].latestMessage}&quot;
+                </div>
+              )}
+            </div>
+
+            <div className="wa-group-card">
+              <div className="wa-group-header">
+                <div className="wa-group-name-wrap">
+                  <span>📋</span>
+                  <span>Watchlist model</span>
+                </div>
+                <span className={`wa-status-badge ${whatsappGroupsStatus['Watchlist model']?.status || 'idle'}`}>
+                  {whatsappGroupsStatus['Watchlist model']?.status === 'success' ? '● Synced' : (whatsappGroupsStatus['Watchlist model']?.status || 'idle')}
+                </span>
+              </div>
+              <div className="wa-group-meta">
+                <span>🕒 Last Scraped: <strong>{whatsappGroupsStatus['Watchlist model']?.lastScrapedAt ? new Date(whatsappGroupsStatus['Watchlist model'].lastScrapedAt!).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true }) : 'Never'}</strong></span>
+                <span>• {whatsappGroupsStatus['Watchlist model']?.totalMessagesScanned || 0} msgs scanned</span>
+                <span>• {whatsappGroupsStatus['Watchlist model']?.signalsFound || 0} signals</span>
+              </div>
+              {whatsappGroupsStatus['Watchlist model']?.latestMessage && (
+                <div className="wa-group-latest" title={whatsappGroupsStatus['Watchlist model'].latestMessage || ''}>
+                  &quot;{whatsappGroupsStatus['Watchlist model'].latestMessage}&quot;
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Group Filter Chips */}
+          <div className="wa-filter-chips">
             <button
               type="button"
-              className="btn-outline"
-              style={{ fontSize: '12px', padding: '5px 10px' }}
-              onClick={() => handleExtractWhatsApp()}
-              disabled={isExtractingWhatsApp}
+              className={`wa-filter-chip ${whatsappGroupFilter === 'all' ? 'active' : ''}`}
+              onClick={() => setWhatsappGroupFilter('all')}
             >
-              {isExtractingWhatsApp ? '⏳ Scanning WA...' : '🔄 Refresh WA Feed'}
+              All Groups ({whatsappFeed.length})
+            </button>
+            <button
+              type="button"
+              className={`wa-filter-chip ${whatsappGroupFilter === 'soic' ? 'active' : ''}`}
+              onClick={() => setWhatsappGroupFilter('soic')}
+            >
+              📈 SOIC 3yr Research ({soicMessagesCount})
+            </button>
+            <button
+              type="button"
+              className={`wa-filter-chip ${whatsappGroupFilter === 'watchlist_model' ? 'active' : ''}`}
+              onClick={() => setWhatsappGroupFilter('watchlist_model')}
+            >
+              📋 Watchlist model ({watchlistModelMessagesCount})
             </button>
           </div>
 
           {filteredWhatsappFeed.length === 0 ? (
             <div style={{ padding: '40px 20px', textAlign: 'center', color: '#9ca3af' }}>
               <div style={{ fontSize: '26px', marginBottom: '8px' }}>💬</div>
-              <div>No WhatsApp messages recorded yet{searchQuery ? ` matching "${searchQuery}"` : ''}.</div>
-              <div style={{ fontSize: '12px', marginTop: '4px' }}>Click &quot;🔄 Refresh WA Feed&quot; when Chrome 9223 has WhatsApp Web open.</div>
+              <div>No WhatsApp messages found{whatsappGroupFilter !== 'all' ? ` for selected group` : ''}{searchQuery ? ` matching "${searchQuery}"` : ''}.</div>
+              <div style={{ fontSize: '12px', marginTop: '4px' }}>Click &quot;⚡ Sync Both Groups&quot; when Chrome 9223 has WhatsApp Web open.</div>
             </div>
           ) : (
             <div className="wa-feed-list">
@@ -2337,6 +2492,107 @@ const EquityPage: React.FC = () => {
                 alt={`Google Sheet ${expandedSnapshot.tab}`}
                 style={{ maxWidth: '100%', height: 'auto', borderRadius: '6px', border: '1px solid #334155' }}
               />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 9c. WhatsApp 2-Group Scrape Monitor Modal */}
+      {showWhatsAppStatusModal && (
+        <div className="modal-overlay" style={{ zIndex: 1200 }} onClick={() => setShowWhatsAppStatusModal(false)}>
+          <div className="wa-status-modal-content" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div>
+                <h3 style={{ margin: 0, fontSize: '16px' }}>
+                  💬 WhatsApp 2-Group Scrape Monitor (Chrome Port 9223)
+                </h3>
+                <div style={{ fontSize: '12px', color: '#64748b' }}>
+                  Tracking SOIC 3yr Research &amp; Watchlist model via WhatsApp Web Lists filter pills (&quot;Stock&quot;).
+                </div>
+              </div>
+              <button className="modal-close" onClick={() => setShowWhatsAppStatusModal(false)}>✕</button>
+            </div>
+
+            <div style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '14px', overflowY: 'auto' }}>
+              <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: '10px 14px', borderRadius: '8px', fontSize: '12px', color: '#166534' }}>
+                💡 <strong>Zero-Typing Lists Navigation:</strong> The scraper switches directly to the <strong>&quot;Stock&quot;</strong> list pill below the search bar on WhatsApp Web and clicks the group natively, avoiding search glitches.
+              </div>
+
+              {/* Group 1: SOIC 3yr Research */}
+              <div className="wa-group-card" style={{ border: '1px solid #cbd5e1' }}>
+                <div className="wa-group-header">
+                  <div className="wa-group-name-wrap">
+                    <span style={{ fontSize: '18px' }}>📈</span>
+                    <div>
+                      <span style={{ fontSize: '15px', fontWeight: 700 }}>SOIC 3yr Research</span>
+                      <div style={{ fontSize: '11px', color: '#64748b' }}>Primary trade advisories &amp; exit recommendations</div>
+                    </div>
+                  </div>
+                  <span className={`wa-status-badge ${whatsappGroupsStatus['SOIC 3yr Research']?.status || 'idle'}`}>
+                    {whatsappGroupsStatus['SOIC 3yr Research']?.status === 'success' ? '● Synced' : (whatsappGroupsStatus['SOIC 3yr Research']?.status || 'idle')}
+                  </span>
+                </div>
+                <div className="wa-group-meta" style={{ marginTop: '4px' }}>
+                  <span>🕒 Last Scraped: <strong>{whatsappGroupsStatus['SOIC 3yr Research']?.lastScrapedAt ? new Date(whatsappGroupsStatus['SOIC 3yr Research'].lastScrapedAt!).toLocaleString('en-IN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true }) : 'Never'}</strong></span>
+                  <span>• <strong>{whatsappGroupsStatus['SOIC 3yr Research']?.totalMessagesScanned || 0}</strong> msgs scanned</span>
+                  <span>• <strong>{whatsappGroupsStatus['SOIC 3yr Research']?.signalsFound || 0}</strong> trade signals</span>
+                </div>
+                {whatsappGroupsStatus['SOIC 3yr Research']?.latestMessage && (
+                  <div className="wa-group-latest" style={{ whiteSpace: 'normal', marginTop: '6px' }}>
+                    <strong>Latest Message:</strong> &quot;{whatsappGroupsStatus['SOIC 3yr Research'].latestMessage}&quot;
+                  </div>
+                )}
+                {whatsappGroupsStatus['SOIC 3yr Research']?.lastError && (
+                  <div style={{ color: '#dc2626', fontSize: '12px' }}>
+                    ⚠️ {whatsappGroupsStatus['SOIC 3yr Research'].lastError}
+                  </div>
+                )}
+              </div>
+
+              {/* Group 2: Watchlist model */}
+              <div className="wa-group-card" style={{ border: '1px solid #cbd5e1' }}>
+                <div className="wa-group-header">
+                  <div className="wa-group-name-wrap">
+                    <span style={{ fontSize: '18px' }}>📋</span>
+                    <div>
+                      <span style={{ fontSize: '15px', fontWeight: 700 }}>Watchlist model</span>
+                      <div style={{ fontSize: '11px', color: '#64748b' }}>Global watchlist updates, additions/removals &amp; Google Sheet links</div>
+                    </div>
+                  </div>
+                  <span className={`wa-status-badge ${whatsappGroupsStatus['Watchlist model']?.status || 'idle'}`}>
+                    {whatsappGroupsStatus['Watchlist model']?.status === 'success' ? '● Synced' : (whatsappGroupsStatus['Watchlist model']?.status || 'idle')}
+                  </span>
+                </div>
+                <div className="wa-group-meta" style={{ marginTop: '4px' }}>
+                  <span>🕒 Last Scraped: <strong>{whatsappGroupsStatus['Watchlist model']?.lastScrapedAt ? new Date(whatsappGroupsStatus['Watchlist model'].lastScrapedAt!).toLocaleString('en-IN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true }) : 'Never'}</strong></span>
+                  <span>• <strong>{whatsappGroupsStatus['Watchlist model']?.totalMessagesScanned || 0}</strong> msgs scanned</span>
+                  <span>• <strong>{whatsappGroupsStatus['Watchlist model']?.signalsFound || 0}</strong> trade signals</span>
+                </div>
+                {whatsappGroupsStatus['Watchlist model']?.latestMessage && (
+                  <div className="wa-group-latest" style={{ whiteSpace: 'normal', marginTop: '6px' }}>
+                    <strong>Latest Message:</strong> &quot;{whatsappGroupsStatus['Watchlist model'].latestMessage}&quot;
+                  </div>
+                )}
+                {whatsappGroupsStatus['Watchlist model']?.lastError && (
+                  <div style={{ color: '#dc2626', fontSize: '12px' }}>
+                    ⚠️ {whatsappGroupsStatus['Watchlist model'].lastError}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="modal-footer" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <button
+                className="btn-success"
+                style={{ backgroundColor: '#059669', fontSize: '13px', padding: '7px 14px' }}
+                onClick={() => handleExtractWhatsApp()}
+                disabled={isExtractingWhatsApp}
+              >
+                {isExtractingWhatsApp ? '⏳ Scraping Both Groups...' : '⚡ Scrape Both Groups Now'}
+              </button>
+              <button className="btn-secondary" onClick={() => setShowWhatsAppStatusModal(false)}>
+                Close
+              </button>
             </div>
           </div>
         </div>

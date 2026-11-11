@@ -2,12 +2,21 @@ const crypto = require('crypto');
 const { listChromeTargets, connectCdpSocket } = require('./chromeCdpHelper');
 const { parseStockMessage, generateSignalId } = require('./stockSignalParser');
 const { resolveSignalTickerAndQuote } = require('./marketQuoteService');
-const { saveRawMessage, saveSignals, saveNotification, memoryDB } = require('../database/stocksMultiDB');
+const {
+  saveRawMessage,
+  saveSignals,
+  saveNotification,
+  saveWhatsAppScrapeStatus,
+  getWhatsAppScrapeStatus,
+  memoryDB
+} = require('../database/stocksMultiDB');
 const { dispatchWhatsAppAdvisoryAlert } = require('./genericTelegramDispatcher');
 const { generateBestInsights } = require('./stockInsightsAggregator');
 const { getModuleLogger } = require('../logger/logger');
 
 const logger = getModuleLogger('whatsappLiveExtractor');
+
+const DEFAULT_WHATSAPP_TARGET_GROUPS = ['SOIC 3yr Research', 'Watchlist model'];
 
 /**
  * Parse WhatsApp Web `data-pre-plain-text` header (e.g. "[10:30 am, 10/11/2026] SOIC Research: ")
@@ -87,7 +96,104 @@ function parseWhatsAppHeader(headerStr, domIndex = 0, existingTimestamp = null, 
 }
 
 /**
- * Helper to auto-search and open a specific WhatsApp chat/group (e.g. "SOIC Research")
+ * Helper to select chat/group via WhatsApp Web Lists filter pills (at top below search bar on Left).
+ * Avoids disruptive typing into the search input.
+ */
+async function selectChatViaListOrClick(waCdp, targetChatName) {
+  if (!targetChatName) return false;
+
+  try {
+    // 1. Check if target chat is already open in #main
+    const isAlreadyOpen = await waCdp.evaluate((q) => {
+      const headerTitle = document.querySelector('#main header span[dir="auto"]')?.innerText.toLowerCase() || '';
+      return headerTitle.includes(q.toLowerCase());
+    }, targetChatName);
+
+    if (isAlreadyOpen) {
+      logger.info(`Target chat "${targetChatName}" is already active in #main.`);
+      return true;
+    }
+
+    // 2. Ensure "Stock" list tab (or custom list) is active in top list filter bar
+    await waCdp.evaluate(() => {
+      const tabs = Array.from(document.querySelectorAll('#side button[role="tab"], #side div[role="tab"]'));
+      const stockTab = tabs.find(t => (t.innerText || '').trim().toLowerCase() === 'stock');
+      if (stockTab && stockTab.getAttribute('aria-selected') !== 'true') {
+        stockTab.click();
+      }
+    });
+    await new Promise(r => setTimeout(r, 600));
+
+    // 3. Look for target chat in #pane-side
+    let clickTarget = await waCdp.evaluate((q) => {
+      const pane = document.querySelector('#pane-side');
+      if (!pane) return null;
+      const spans = Array.from(pane.querySelectorAll('span[title]'));
+      const match = spans.find(s => (s.getAttribute('title') || '').toLowerCase().includes(q.toLowerCase()));
+      if (match) {
+        const r = match.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2, title: match.getAttribute('title') };
+        }
+      }
+      return null;
+    }, targetChatName);
+
+    // 4. If not found under Stock list, try "All" list tab
+    if (!clickTarget) {
+      await waCdp.evaluate(() => {
+        const tabs = Array.from(document.querySelectorAll('#side button[role="tab"], #side div[role="tab"]'));
+        const allTab = tabs.find(t => (t.innerText || '').trim().toLowerCase() === 'all');
+        if (allTab && allTab.getAttribute('aria-selected') !== 'true') {
+          allTab.click();
+        }
+      });
+      await new Promise(r => setTimeout(r, 600));
+
+      clickTarget = await waCdp.evaluate((q) => {
+        const pane = document.querySelector('#pane-side');
+        if (!pane) return null;
+        const spans = Array.from(pane.querySelectorAll('span[title]'));
+        const match = spans.find(s => (s.getAttribute('title') || '').toLowerCase().includes(q.toLowerCase()));
+        if (match) {
+          const r = match.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0) {
+            return { x: r.left + r.width / 2, y: r.top + r.height / 2, title: match.getAttribute('title') };
+          }
+        }
+        return null;
+      }, targetChatName);
+    }
+
+    // 5. If found via list item, click directly
+    if (clickTarget) {
+      logger.info(`Found chat "${clickTarget.title}" via WhatsApp List. Clicking point (${Math.round(clickTarget.x)}, ${Math.round(clickTarget.y)})...`);
+      await waCdp.clickPoint(clickTarget.x, clickTarget.y);
+      await new Promise(r => setTimeout(r, 2000));
+
+      const isConfirmed = await waCdp.evaluate((q) => {
+        const headerTitle = document.querySelector('#main header span[dir="auto"]')?.innerText.toLowerCase() || '';
+        return headerTitle.includes(q.toLowerCase());
+      }, targetChatName);
+
+      if (isConfirmed) {
+        logger.info(`Successfully switched to "${targetChatName}" using Lists.`);
+        return true;
+      }
+    }
+
+    // 6. Resilient fallback: search bar
+    logger.info(`Chat "${targetChatName}" not immediately clickable in Lists; falling back to search.`);
+    return await searchAndSelectChat(waCdp, targetChatName);
+
+  } catch (err) {
+    logger.warn(`selectChatViaListOrClick failed for "${targetChatName}":`, { error: err.message });
+    return false;
+  }
+}
+
+/**
+ * Fallback helper to auto-search and open a specific WhatsApp chat/group
  */
 async function searchAndSelectChat(waCdp, searchQuery) {
   if (!searchQuery) return false;
@@ -151,18 +257,237 @@ async function searchAndSelectChat(waCdp, searchQuery) {
 }
 
 /**
- * Connect to active Chrome session on debugger port and extract current chat messages
- * @param {object} options - { port: 9223, limit: 50, chatQuery: 'SOIC Research' }
+ * Extract rows & parse signals from the currently active chat in #main
  */
-async function extractActiveWhatsAppChat(options = {}) {
+async function extractChatMessagesFromCdp(waCdp, defaultChatTitle = 'WhatsApp Chat') {
+  const chatData = await waCdp.evaluate(() => {
+    const mainEl = document.querySelector('#main');
+    if (!mainEl) {
+      return {
+        hasMain: false,
+        error: 'No active chat open. Please click a group or chat in WhatsApp Web.'
+      };
+    }
+
+    // Chat Title
+    const headerEl = mainEl.querySelector('header');
+    let chatTitle = 'Active WhatsApp Chat';
+    if (headerEl) {
+      const titleSpan = headerEl.querySelector('span[dir="auto"]');
+      if (titleSpan && titleSpan.innerText.trim()) {
+        chatTitle = titleSpan.innerText.trim();
+      }
+    }
+
+    // Extract rows from #main
+    const rows = mainEl.querySelectorAll('div[role="row"]');
+    const messages = [];
+
+    rows.forEach((r, idx) => {
+      const copyable = r.querySelector('[data-pre-plain-text]') || r.querySelector('.copyable-text');
+      const timeHeader = copyable ? copyable.getAttribute('data-pre-plain-text') : null;
+      const textSpan = r.querySelector('span.selectable-text');
+      const text = textSpan ? textSpan.innerText : (copyable ? copyable.innerText : '');
+      const authorHintEl = r.querySelector('span[dir="auto"][aria-label]') || r.querySelector('span._ahx_');
+      const authorHint = authorHintEl ? authorHintEl.innerText?.trim() : null;
+
+      if (text && text.trim().length > 0) {
+        messages.push({
+          header: timeHeader,
+          text: text.trim(),
+          authorHint,
+          domIndex: idx
+        });
+      }
+    });
+
+    return {
+      hasMain: true,
+      chatTitle,
+      messages
+    };
+  });
+
+  if (!chatData || !chatData.hasMain) {
+    logger.warn(chatData?.error || 'Failed to read chat #main');
+    return { success: false, message: chatData?.error, extractedSignals: [] };
+  }
+
+  const effectiveChatTitle = chatData.chatTitle || defaultChatTitle;
+  logger.info(`Extracted ${chatData.messages.length} messages from "${effectiveChatTitle}"`);
+
+  const rawSaved = [];
+  const totalMsgs = chatData.messages.length;
+  const candidateSignals = [];
+
+  for (let i = 0; i < totalMsgs; i++) {
+    const msg = chatData.messages[i];
+    const msgHashId = 'WA_MSG_' + crypto
+      .createHash('sha1')
+      .update(`${effectiveChatTitle}|${msg.header || ''}|${msg.text.trim()}`)
+      .digest('hex')
+      .slice(0, 16);
+
+    const prevRaw = memoryDB.rawMessages ? memoryDB.rawMessages[msgHashId] : null;
+    const { timestamp: realTimestamp, sender } = parseWhatsAppHeader(
+      msg.header,
+      msg.domIndex ?? i,
+      prevRaw?.timestamp,
+      totalMsgs
+    );
+    const effectiveSender = sender || msg.authorHint || effectiveChatTitle;
+
+    const parseResult = parseStockMessage(msg.text, {
+      source: `WhatsApp: ${effectiveChatTitle}`,
+      sender: effectiveSender,
+      rawHeader: msg.header,
+      timestamp: realTimestamp
+    });
+
+    const matchedSymbols = [...new Set(
+      (parseResult.signals || []).map(s => s.symbol).filter(Boolean)
+    )];
+
+    const rawRecord = await saveRawMessage({
+      id: msgHashId,
+      source: `WhatsApp: ${effectiveChatTitle}`,
+      sourceType: 'whatsapp',
+      chatTitle: effectiveChatTitle,
+      header: msg.header,
+      sender: effectiveSender,
+      text: msg.text,
+      timestamp: realTimestamp,
+      domIndex: msg.domIndex ?? i,
+      matchedSymbols,
+      isTradeSignal: Boolean(parseResult.isTradeSignal)
+    });
+    rawSaved.push(rawRecord);
+
+    if (parseResult.isTradeSignal && parseResult.signals.length > 0) {
+      for (const sig of parseResult.signals) {
+        const resolvedSig = sig.requiresClarification
+          ? await resolveSignalTickerAndQuote(sig)
+          : sig;
+        candidateSignals.push({
+          ...resolvedSig,
+          sender: effectiveSender,
+          rawHeader: msg.header || resolvedSig.rawHeader || null,
+          timestamp: realTimestamp
+        });
+      }
+    }
+  }
+
+  // Deduplicate: retain only the latest advisory per symbol in this chat
+  const latestBySymbol = new Map();
+  for (const sig of candidateSignals) {
+    latestBySymbol.set(sig.symbol.toUpperCase(), sig);
+  }
+
+  // Enrich with CMP & notify on genuine updates
+  const extractedSignals = [];
+  for (const [sym, sig] of latestBySymbol.entries()) {
+    const id = generateSignalId(sig.symbol, sig.action, sig.entryPrice, sig.timestamp, sig.source || `WhatsApp: ${effectiveChatTitle}`);
+    const truthSig = {
+      ...sig,
+      id,
+      sourcePriority: 1,
+      isSourceOfTruth: true,
+      sourceLabel: `WhatsApp: ${effectiveChatTitle} (Source of Truth)`
+    };
+
+    const evaluated = await resolveSignalTickerAndQuote(truthSig);
+    const existing = memoryDB.signals ? memoryDB.signals[id] : null;
+    const msgHash = `${truthSig.symbol}_${truthSig.action}_${truthSig.entryPrice || truthSig.entryMax}_${truthSig.rating || 0}_${(truthSig.rawText || '').trim()}`;
+
+    const isNewOrUpdatedWA = !existing ||
+      !existing.lastNotifiedMsgHash ||
+      (existing.lastNotifiedMsgHash !== msgHash && (
+        existing.action !== truthSig.action ||
+        existing.entryPrice !== truthSig.entryPrice ||
+        existing.rating !== truthSig.rating ||
+        existing.rawText !== truthSig.rawText
+      ));
+
+    if (isNewOrUpdatedWA) {
+      evaluated.lastNotifiedMsgHash = msgHash;
+      evaluated.lastNotifiedStatus = evaluated.status;
+      evaluated.lastNotifiedAt = new Date().toISOString();
+
+      logger.info(`📢 New/Updated WhatsApp advisory detected for ${evaluated.symbol} from "${effectiveChatTitle}". Dispatching alert...`);
+      dispatchWhatsAppAdvisoryAlert(evaluated).catch(err => {
+        logger.warn('Failed to dispatch WhatsApp advisory alert:', { error: err.message });
+      });
+
+      const isExitCall = ['SELL', 'EXIT', 'COMPLETE_EXIT', 'PARTIAL_EXIT'].includes((evaluated.action || '').toUpperCase());
+      await saveNotification({
+        id: `NOTIF_WA_${evaluated.symbol}_${crypto.createHash('sha1').update(msgHash).digest('hex').slice(0, 8)}`,
+        signalId: id,
+        symbol: evaluated.symbol,
+        companyName: evaluated.companyName || evaluated.symbol,
+        type: isExitCall ? 'TARGET_EXIT' : 'WHATSAPP_ADVISORY',
+        action: evaluated.action,
+        status: evaluated.status,
+        currentCMP: evaluated.currentCMP,
+        entryMax: evaluated.entryMax || evaluated.entryPrice,
+        targetLevel: evaluated.target1 || evaluated.entryMax || evaluated.entryPrice,
+        sender: evaluated.sender,
+        rawHeader: evaluated.rawHeader || null,
+        rawText: evaluated.rawText,
+        source: evaluated.source,
+        message: `WhatsApp (${evaluated.sender || 'Advisor'}): ${evaluated.action} ${evaluated.symbol}${evaluated.entryMax || evaluated.entryPrice ? ' @ ₹' + (evaluated.entryMax || evaluated.entryPrice) : ''}`,
+        timestamp: evaluated.timestamp || new Date().toISOString()
+      });
+    } else if (existing) {
+      evaluated.lastNotifiedMsgHash = existing.lastNotifiedMsgHash;
+      evaluated.lastNotifiedStatus = existing.lastNotifiedStatus;
+      evaluated.lastNotifiedAt = existing.lastNotifiedAt;
+    }
+
+    extractedSignals.push(evaluated);
+  }
+
+  if (extractedSignals.length > 0) {
+    await saveSignals(extractedSignals);
+    logger.info(`Saved ${extractedSignals.length} stock signals from "${effectiveChatTitle}" to database.`);
+  }
+
+  const latestMessageText = chatData.messages.length > 0
+    ? chatData.messages[chatData.messages.length - 1].text
+    : null;
+
+  return {
+    success: true,
+    chatTitle: effectiveChatTitle,
+    totalMessagesScanned: chatData.messages.length,
+    signalsFound: extractedSignals.length,
+    extractedSignals,
+    latestMessageText
+  };
+}
+
+/**
+ * Scrape multiple WhatsApp groups (e.g. ['SOIC 3yr Research', 'Watchlist model'])
+ * in a single connected session, updating the per-group scrape status in stocksMultiDB.
+ */
+async function extractMultipleWhatsAppChats(options = {}) {
   const port = options.port || parseInt(process.env.STOCKS_CHROME_PORT || process.env.CHROME_DEBUGGER_PORT || '9223', 10);
-  logger.info(`Connecting via CDP to Chrome port ${port} for WhatsApp extraction...`);
+  const targetGroups = options.groups && options.groups.length > 0
+    ? options.groups
+    : DEFAULT_WHATSAPP_TARGET_GROUPS;
+
+  logger.info(`Connecting via CDP to Chrome port ${port} for multi-group WhatsApp extraction (${targetGroups.join(', ')})...`);
 
   let waCdp;
+  const groupResults = {};
+  const allExtractedSignals = [];
+
   try {
     const targets = await listChromeTargets(port);
     const pageTargets = targets.filter(t => t.type === 'page');
-    const waTarget = pageTargets.find(t => (t.url || '').includes('web.whatsapp.com'));
+    const waTarget = pageTargets.find(t => (t.url || '').includes('web.whatsapp.com') && t.title && t.title.toLowerCase().includes('whatsapp')) ||
+                     pageTargets.find(t => (t.url || '').includes('web.whatsapp.com') && t.title && t.title.trim().length > 0) ||
+                     pageTargets.find(t => (t.url || '').includes('web.whatsapp.com'));
 
     if (!waTarget?.webSocketDebuggerUrl) {
       throw new Error(`WhatsApp Web tab not found among ${pageTargets.length} Chrome page tab(s) on port ${port}.`);
@@ -170,234 +495,122 @@ async function extractActiveWhatsAppChat(options = {}) {
 
     waCdp = await connectCdpSocket(waTarget.webSocketDebuggerUrl, 20000);
     const pageTitle = await waCdp.evaluate(() => document.title).catch(() => 'WhatsApp');
-    logger.info(`Attached to WhatsApp Web page: "${pageTitle}"`);
+    logger.info(`Attached to WhatsApp Web page: "${pageTitle}" for ${targetGroups.length} groups.`);
 
-    // Auto-search and select target group (default: SOIC Research)
-    const targetChat = options.chatQuery || process.env.WHATSAPP_TARGET_CHAT || 'SOIC';
-    await searchAndSelectChat(waCdp, targetChat);
+    for (const groupName of targetGroups) {
+      try {
+        logger.info(`--- Scraping WhatsApp group: "${groupName}" ---`);
+        const isSelected = await selectChatViaListOrClick(waCdp, groupName);
+        if (!isSelected) {
+          groupResults[groupName] = {
+            groupName,
+            lastScrapedAt: new Date().toISOString(),
+            status: 'chat_not_found',
+            totalMessagesScanned: 0,
+            signalsFound: 0,
+            lastError: `Could not open chat "${groupName}" via Lists or Search`
+          };
+          continue;
+        }
 
-    // Extract active chat info & messages from #main
-    const chatData = await waCdp.evaluate(() => {
-      const mainEl = document.querySelector('#main');
-      if (!mainEl) {
-        return {
-          hasMain: false,
-          error: 'No active chat open. Please click a group or chat in WhatsApp Web.'
+        // Wait 1.5s for DOM to settle
+        await new Promise(r => setTimeout(r, 1500));
+
+        // Extract messages from #main
+        const chatExtract = await extractChatMessagesFromCdp(waCdp, groupName);
+        if (chatExtract.success) {
+          groupResults[groupName] = {
+            groupName: chatExtract.chatTitle || groupName,
+            lastScrapedAt: new Date().toISOString(),
+            status: 'success',
+            totalMessagesScanned: chatExtract.totalMessagesScanned || 0,
+            signalsFound: chatExtract.signalsFound || 0,
+            lastError: null,
+            latestMessage: chatExtract.latestMessageText ? chatExtract.latestMessageText.slice(0, 80) : null
+          };
+          if (chatExtract.extractedSignals?.length > 0) {
+            allExtractedSignals.push(...chatExtract.extractedSignals);
+          }
+        } else {
+          groupResults[groupName] = {
+            groupName,
+            lastScrapedAt: new Date().toISOString(),
+            status: 'error',
+            totalMessagesScanned: 0,
+            signalsFound: 0,
+            lastError: chatExtract.error || chatExtract.message || 'Failed to extract messages'
+          };
+        }
+
+        // Small delay between switching groups
+        await new Promise(r => setTimeout(r, 1200));
+
+      } catch (groupErr) {
+        logger.error(`Error scraping group "${groupName}":`, { error: groupErr.message });
+        groupResults[groupName] = {
+          groupName,
+          lastScrapedAt: new Date().toISOString(),
+          status: 'error',
+          totalMessagesScanned: 0,
+          signalsFound: 0,
+          lastError: groupErr.message
         };
       }
-
-      // Chat Title
-      const headerEl = mainEl.querySelector('header');
-      let chatTitle = 'Active WhatsApp Chat';
-      if (headerEl) {
-        const titleSpan = headerEl.querySelector('span[dir="auto"]');
-        if (titleSpan && titleSpan.innerText.trim()) {
-          chatTitle = titleSpan.innerText.trim();
-        }
-      }
-
-      // Extract rows from #main
-      const rows = mainEl.querySelectorAll('div[role="row"]');
-      const messages = [];
-
-      rows.forEach((r, idx) => {
-        const copyable = r.querySelector('[data-pre-plain-text]') || r.querySelector('.copyable-text');
-        const timeHeader = copyable ? copyable.getAttribute('data-pre-plain-text') : null;
-        const textSpan = r.querySelector('span.selectable-text');
-        const text = textSpan ? textSpan.innerText : (copyable ? copyable.innerText : '');
-        const authorHintEl = r.querySelector('span[dir="auto"][aria-label]') || r.querySelector('span._ahx_');
-        const authorHint = authorHintEl ? authorHintEl.innerText?.trim() : null;
-
-        if (text && text.trim().length > 0) {
-          messages.push({
-            header: timeHeader,
-            text: text.trim(),
-            authorHint,
-            domIndex: idx
-          });
-        }
-      });
-
-      return {
-        hasMain: true,
-        chatTitle,
-        messages
-      };
-    });
+    }
 
     await waCdp.close();
     waCdp = null;
 
-    if (!chatData || !chatData.hasMain) {
-      logger.warn(chatData.error);
-      return { success: false, message: chatData.error, extractedSignals: [] };
-    }
+    // Persist per-group scrape status
+    await saveWhatsAppScrapeStatus(groupResults);
 
-    logger.info(`Extracted ${chatData.messages.length} messages from "${chatData.chatTitle}"`);
-
-    const rawSaved = [];
-    const totalMsgs = chatData.messages.length;
-
-    // 2. Parse all messages from chat chronologically with real timestamps
-    const candidateSignals = [];
-    for (let i = 0; i < totalMsgs; i++) {
-      const msg = chatData.messages[i];
-      const msgHashId = 'WA_MSG_' + crypto
-        .createHash('sha1')
-        .update(`${chatData.chatTitle}|${msg.header || ''}|${msg.text.trim()}`)
-        .digest('hex')
-        .slice(0, 16);
-
-      const prevRaw = memoryDB.rawMessages ? memoryDB.rawMessages[msgHashId] : null;
-      const { timestamp: realTimestamp, sender } = parseWhatsAppHeader(
-        msg.header,
-        msg.domIndex ?? i,
-        prevRaw?.timestamp,
-        totalMsgs
-      );
-      const effectiveSender = sender || msg.authorHint || chatData.chatTitle;
-
-      const parseResult = parseStockMessage(msg.text, {
-        source: `WhatsApp: ${chatData.chatTitle}`,
-        sender: effectiveSender,
-        rawHeader: msg.header,
-        timestamp: realTimestamp
-      });
-
-      const matchedSymbols = [...new Set(
-        (parseResult.signals || []).map(s => s.symbol).filter(Boolean)
-      )];
-
-      const rawRecord = await saveRawMessage({
-        id: msgHashId,
-        source: `WhatsApp: ${chatData.chatTitle}`,
-        sourceType: 'whatsapp',
-        chatTitle: chatData.chatTitle,
-        header: msg.header,
-        sender: effectiveSender,
-        text: msg.text,
-        timestamp: realTimestamp,
-        domIndex: msg.domIndex ?? i,
-        matchedSymbols,
-        isTradeSignal: Boolean(parseResult.isTradeSignal)
-      });
-      rawSaved.push(rawRecord);
-
-      if (parseResult.isTradeSignal && parseResult.signals.length > 0) {
-        for (const sig of parseResult.signals) {
-          const resolvedSig = sig.requiresClarification
-            ? await resolveSignalTickerAndQuote(sig)
-            : sig;
-          candidateSignals.push({
-            ...resolvedSig,
-            sender: effectiveSender,
-            rawHeader: msg.header || resolvedSig.rawHeader || null,
-            timestamp: realTimestamp
-          });
-        }
-      }
-    }
-
-    // 3. For any stock mentioned multiple times in the chat history, retain only the LATEST advisory
-    const latestBySymbol = new Map();
-    for (const sig of candidateSignals) {
-      latestBySymbol.set(sig.symbol.toUpperCase(), sig);
-    }
-
-    // 4. Enrich latest signals with CMP, compare hashes, and notify only on genuine changes
-    const extractedSignals = [];
-    for (const [sym, sig] of latestBySymbol.entries()) {
-      const id = generateSignalId(sig.symbol, sig.action, sig.entryPrice, sig.timestamp, sig.source || 'WhatsApp');
-      const truthSig = {
-        ...sig,
-        id,
-        sourcePriority: 1,
-        isSourceOfTruth: true,
-        sourceLabel: 'WhatsApp (Source of Truth)'
-      };
-
-      const evaluated = await resolveSignalTickerAndQuote(truthSig);
-      const existing = memoryDB.signals ? memoryDB.signals[id] : null;
-      const msgHash = `${truthSig.symbol}_${truthSig.action}_${truthSig.entryPrice || truthSig.entryMax}_${truthSig.rating || 0}_${(truthSig.rawText || '').trim()}`;
-
-      const isNewOrUpdatedWA = !existing ||
-        !existing.lastNotifiedMsgHash ||
-        (existing.lastNotifiedMsgHash !== msgHash && (
-          existing.action !== truthSig.action ||
-          existing.entryPrice !== truthSig.entryPrice ||
-          existing.rating !== truthSig.rating ||
-          existing.rawText !== truthSig.rawText
-        ));
-
-      if (isNewOrUpdatedWA) {
-        evaluated.lastNotifiedMsgHash = msgHash;
-        evaluated.lastNotifiedStatus = evaluated.status;
-        evaluated.lastNotifiedAt = new Date().toISOString();
-
-        logger.info(`📢 New/Updated WhatsApp advisory detected for ${evaluated.symbol}. Dispatching alert...`);
-        dispatchWhatsAppAdvisoryAlert(evaluated).catch(err => {
-          logger.warn('Failed to dispatch WhatsApp advisory alert:', { error: err.message });
-        });
-
-        const isExitCall = ['SELL', 'EXIT', 'COMPLETE_EXIT', 'PARTIAL_EXIT'].includes((evaluated.action || '').toUpperCase());
-        await saveNotification({
-          id: `NOTIF_WA_${evaluated.symbol}_${crypto.createHash('sha1').update(msgHash).digest('hex').slice(0, 8)}`,
-          signalId: id,
-          symbol: evaluated.symbol,
-          companyName: evaluated.companyName || evaluated.symbol,
-          type: isExitCall ? 'TARGET_EXIT' : 'WHATSAPP_ADVISORY',
-          action: evaluated.action,
-          status: evaluated.status,
-          currentCMP: evaluated.currentCMP,
-          entryMax: evaluated.entryMax || evaluated.entryPrice,
-          targetLevel: evaluated.target1 || evaluated.entryMax || evaluated.entryPrice,
-          sender: evaluated.sender,
-          rawHeader: evaluated.rawHeader || null,
-          rawText: evaluated.rawText,
-          source: evaluated.source,
-          message: `WhatsApp (${evaluated.sender || 'Advisor'}): ${evaluated.action} ${evaluated.symbol}${evaluated.entryMax || evaluated.entryPrice ? ' @ ₹' + (evaluated.entryMax || evaluated.entryPrice) : ''}`,
-          timestamp: evaluated.timestamp || new Date().toISOString()
-        });
-      } else if (existing) {
-        evaluated.lastNotifiedMsgHash = existing.lastNotifiedMsgHash;
-        evaluated.lastNotifiedStatus = existing.lastNotifiedStatus;
-        evaluated.lastNotifiedAt = existing.lastNotifiedAt;
-      }
-
-      extractedSignals.push(evaluated);
-    }
-
-    // 5. Save parsed signals to Multi-DB & regenerate insights
-    if (extractedSignals.length > 0) {
-      await saveSignals(extractedSignals);
-      logger.info(`Saved ${extractedSignals.length} stock signals to database.`);
+    // If new signals found across groups, regenerate insights
+    if (allExtractedSignals.length > 0) {
       generateBestInsights().catch(err => {
-        logger.warn('Failed to regenerate insights after WhatsApp sync:', { error: err.message });
+        logger.warn('Failed to regenerate insights after multi-group WhatsApp sync:', { error: err.message });
       });
     }
+
+    const totalScanned = Object.values(groupResults).reduce((sum, g) => sum + (g.totalMessagesScanned || 0), 0);
+    const totalSignals = Object.values(groupResults).reduce((sum, g) => sum + (g.signalsFound || 0), 0);
 
     return {
       success: true,
-      chatTitle: chatData.chatTitle,
-      totalMessagesScanned: chatData.messages.length,
-      signalsFound: extractedSignals.length,
-      extractedSignals
+      groupsScraped: Object.keys(groupResults),
+      groupsStatus: groupResults,
+      totalMessagesScanned: totalScanned,
+      totalSignalsFound: totalSignals,
+      extractedSignals: allExtractedSignals
     };
 
   } catch (err) {
     if (waCdp) {
       try { await waCdp.close(); } catch (_) {}
     }
-    logger.error('WhatsApp extraction failed:', { error: err.message });
+    logger.error('Multi-group WhatsApp extraction failed:', { error: err.message });
     return {
       success: false,
       error: err.message,
+      groupsStatus: groupResults,
       extractedSignals: []
     };
   }
 }
 
+/**
+ * Backwards-compatible single-chat or multi-chat extraction wrapper
+ */
+async function extractActiveWhatsAppChat(options = {}) {
+  if (options.chatQuery && !['SOIC', 'SOIC Research', 'SOIC 3yr Research'].includes(options.chatQuery)) {
+    return extractMultipleWhatsAppChats({ ...options, groups: [options.chatQuery] });
+  }
+  return extractMultipleWhatsAppChats(options);
+}
+
 module.exports = {
   extractActiveWhatsAppChat,
-  searchAndSelectChat
+  extractMultipleWhatsAppChats,
+  selectChatViaListOrClick,
+  searchAndSelectChat,
+  DEFAULT_WHATSAPP_TARGET_GROUPS
 };
