@@ -5,27 +5,40 @@ const path = require('path');
 const router = express.Router();
 const { productDealsDB } = require('../../../database/firebaseDB/productDealsDB');
 const { notificationTrackingDB } = require('../../../database/firebaseDB/notificationTrackingDB');
-const { runBulkUpdateAll } = require('../../../scripts/bulkUpdateAllPlatforms');
+// Lazy-load runBulkUpdateAll to prevent loading batchProductExtractor/puppeteer on server boot
+let _runBulkUpdateAll = null;
+function runBulkUpdateAll() {
+  if (!_runBulkUpdateAll) {
+    _runBulkUpdateAll = require('../../../scripts/bulkUpdateAllPlatforms').runBulkUpdateAll;
+  }
+  return _runBulkUpdateAll(...arguments);
+}
 const { getModuleLogger } = require('../../../logger/logger');
 const cacheService = require('../../../services/cacheService');
 const { getformattedDate, getISTTimestamp, getCode } = require('../../../utils/commonUtils');
 const { resolvePlatformFromUrl } = require('../../../utils/platformUtils');
-const { Builder } = require('selenium-webdriver');
-const chrome = require('selenium-webdriver/chrome');
+// selenium Builder removed (unused)
+// selenium chrome removed (unused)
 // require('chromedriver');
-const { getProductDetails } = require('../../../scheduler');
+// scheduler lazy-loaded on demand
 const { productStatus } = require('../../../config/const');
 const constants = require('../../../config/constants');
+const config = require('../../../config/config.js');
 const { getAccessToken } = require('../../../database/getAccessToken');
 const { firebaseget } = require('../../../database/firebaseget');
 const { firebasepost } = require('../../../database/firebasepost');
-const handleProductProcessingModule = require('../../../dataSources/handleProductProcessing');
-const processProduct = handleProductProcessingModule.processProduct || (async (driver, link, text, len, accessToken, jsonData, todayJsonData, postProduct, username, generateLink, shortUrl) => {
-  // Fallback: use getProductDetails directly if processProduct is not exported
-  const { getProductDetails } = require('../../../scheduler');
-  return await getProductDetails(driver, link, text, len, accessToken, jsonData, todayJsonData, postProduct, username, generateLink, shortUrl);
-});
-const { executionTracker } = require('../../../services/executionTracker');
+// Lazy-load processProduct to prevent loading scheduler & puppeteer on boot
+let _processProduct = null;
+async function processProduct() {
+  if (!_processProduct) {
+    const handleProductProcessingModule = require('../../../dataSources/handleProductProcessing');
+    _processProduct = handleProductProcessingModule.processProduct || (async (driver, link, text, len, accessToken, jsonData, todayJsonData, postProduct, username, generateLink, shortUrl) => {
+      const { getProductDetails } = require('../../../scheduler');
+      return await getProductDetails(driver, link, text, len, accessToken, jsonData, todayJsonData, postProduct, username, generateLink, shortUrl);
+    });
+  }
+  return await _processProduct(...arguments);
+}
 const { spawn } = require('child_process');
 const net = require('net');
 const { authenticateRequest } = require('./auth');
@@ -36,6 +49,42 @@ const TELEGRAM_LOCK_FILE = path.join(__dirname, '../../../.telegram-bot.lock');
 // Lightweight In-Memory Search Index Cache
 let searchIndexCache = {};
 let isCacheLoaded = false;
+
+// Regex for blocked titles (access denied, bot verification, error pages)
+const BLOCKED_TITLE_REGEX = /^(access denied|oops!|something went wrong|robot check|page not found|blocked|challenge|403 forbidden|404 not found|amazon\.in)/i;
+
+/**
+ * Validates that a deal has a valid, non-placeholder image
+ */
+function hasValidDealImage(deal) {
+  if (!deal) return false;
+  let photo = deal.photo || deal.image || deal.img || '';
+  if (Array.isArray(photo) && photo.length > 0) photo = photo[0] || '';
+  if (!photo && Array.isArray(deal.images) && deal.images.length > 0) photo = deal.images[0] || '';
+  if (typeof photo !== 'string') return false;
+  photo = photo.trim();
+  return /^(https?:)?\/\//i.test(photo) && 
+         !photo.includes('no-image') && 
+         !photo.includes('placeholder') && 
+         !photo.startsWith('data:image');
+}
+
+/**
+ * Validates that a deal is eligible to be displayed across the platform
+ * Requires:
+ * 1. Valid title (not empty, not blocked/bot error)
+ * 2. Valid image URL (strictly required in all places)
+ * 3. Price present or marked out of stock
+ */
+function isValidDealForDisplay(deal) {
+  if (!deal) return false;
+  const title = (deal.title || deal.shortText || deal.productText || '').trim();
+  if (!title || title.length < 3) return false;
+  if (BLOCKED_TITLE_REGEX.test(title)) return false;
+  if (!hasValidDealImage(deal)) return false;
+  if (!deal.price && !deal.outOfStock && !deal.isOutOfStock) return false;
+  return true;
+}
 
 function initSearchIndexCache() {
   logger.info('🧠 [CACHE] Initializing in-memory search index cache...');
@@ -61,10 +110,8 @@ function initSearchIndexCache() {
   });
 }
 
-// Pre-warm the cache, but skip on Render to prevent OOM
-if (!process.env.RENDER) {
-  setTimeout(initSearchIndexCache, 2000);
-}
+// Search index cache pre-warm disabled on boot to prevent OOM
+// Cached on demand during search queries
 
 function isProcessRunning(pid) {
   if (!pid || Number.isNaN(pid)) return false;
@@ -77,7 +124,14 @@ function isProcessRunning(pid) {
 }
 
 let globalDriver = null;
-const { createChromeDriver } = require('../../../utils/seleniumDriver');
+// Lazy-loaded seleniumDriver
+let _createChromeDriver = null;
+function createChromeDriver() {
+  if (!_createChromeDriver) {
+    _createChromeDriver = require('../../../utils/seleniumDriver').createChromeDriver;
+  }
+  return _createChromeDriver(...arguments);
+}
 
 async function getOrCreateDriver() {
   if (process.env.RENDER) {
@@ -114,60 +168,6 @@ async function processProductUrlOnCloud(targetUrl, { postProduct = false, saleNa
   const { extractProductOnServer, extractProductCode } = require('../../../services/headlessProductExtractor');
   const { resolvePlatformFromUrl } = require('../../../utils/platformUtils');
 
-  // 1. Attempt crash-free server-side headless automation
-  try {
-    const serverResult = await extractProductOnServer(targetUrl, { postProduct, saleName });
-    if (serverResult && serverResult.success) {
-      const pCode = serverResult.productCode;
-      const lowerdealUrl = serverResult.lowerdealUrl || `https://lowerdeal.com/p/${pCode}`;
-      const affiliateUrl = serverResult.affiliateUrl || serverResult.data?.links?.avinashbmv || serverResult.data?.links?.avinashbmvINR || targetUrl;
-      return {
-        originalUrl: targetUrl,
-        success: true,
-        status: 'success',
-        processedOn: 'server',
-        productCode: pCode,
-        lowerdealUrl,
-        affiliateUrl,
-        platform: serverResult.data?.storeType || 'unknown',
-        title: serverResult.data?.title || '',
-        price: serverResult.data?.price || null,
-        mrp: serverResult.data?.mrp || null,
-        discount: serverResult.data?.discount || '',
-        photo: serverResult.data?.photo || '',
-        outOfStock: Boolean(serverResult.outOfStock),
-        inStock: serverResult.inStock !== undefined ? serverResult.inStock : !serverResult.outOfStock,
-        availability: serverResult.availability || (serverResult.outOfStock ? 'OutOfStock' : 'InStock'),
-        data: serverResult.data,
-        isCuelinks: serverResult.isCuelinks,
-        message: serverResult.message || `Product [${pCode}] processed successfully on server!`
-      };
-    } else if (serverResult && (!serverResult.success || serverResult.status === 'error')) {
-      return {
-        originalUrl: targetUrl,
-        success: false,
-        status: 'error',
-        productCode: serverResult.productCode || null,
-        platform: serverResult.platform || 'unknown',
-        outOfStock: Boolean(serverResult.outOfStock),
-        error: serverResult.error || serverResult.message || 'Unable to get product details from merchant.',
-        message: serverResult.message || serverResult.error || 'Unable to get product details from merchant.'
-      };
-    }
-  } catch (extractErr) {
-    logger.warn('Server headless extraction failed', { url: targetUrl, error: extractErr.message });
-    return {
-      originalUrl: targetUrl,
-      success: false,
-      status: 'error',
-      productCode: null,
-      error: `Server extraction failed: ${extractErr.message}`,
-      message: `Unable to extract product details: ${extractErr.message}`
-    };
-  }
-
-  // 2. Fallback to Firebase Queue if server extraction yielded insufficient data
-  let isDaemonAlive = false;
   let detectedPlatform = null;
   let productCode = null;
   try {
@@ -177,19 +177,97 @@ async function processProductUrlOnCloud(targetUrl, { postProduct = false, saleNa
     // ignore
   }
 
+  const isDynamicSite = detectedPlatform === 'flipkart' || detectedPlatform === 'ajio' || detectedPlatform === 'jiomart' || detectedPlatform === 'reliance';
+
+  // 1. For static/server-parseable sites (Amazon, Myntra, etc.), attempt crash-free server-side extraction
+  if (!isDynamicSite) {
+    try {
+      const serverResult = await extractProductOnServer(targetUrl, { postProduct, saleName });
+      if (serverResult && serverResult.success) {
+        const pCode = serverResult.productCode;
+        const lowerdealUrl = serverResult.lowerdealUrl || `https://lowerdeal.com/p/${pCode}`;
+        const affiliateUrl = serverResult.affiliateUrl || serverResult.data?.links?.avinashbmv || serverResult.data?.links?.avinashbmvINR || targetUrl;
+        return {
+          originalUrl: targetUrl,
+          success: true,
+          status: 'success',
+          processedOn: 'server',
+          productCode: pCode,
+          productNumber: serverResult.productNumber || serverResult.data?.productNumber || null,
+          lowerdealUrl,
+          affiliateUrl,
+          platform: serverResult.data?.storeType || 'unknown',
+          title: serverResult.data?.title || '',
+          price: serverResult.data?.price || null,
+          mrp: serverResult.data?.mrp || null,
+          discount: serverResult.data?.discount || '',
+          photo: serverResult.data?.photo || '',
+          outOfStock: Boolean(serverResult.outOfStock),
+          inStock: serverResult.inStock !== undefined ? serverResult.inStock : !serverResult.outOfStock,
+          availability: serverResult.availability || (serverResult.outOfStock ? 'OutOfStock' : 'InStock'),
+          data: serverResult.data,
+          isCuelinks: serverResult.isCuelinks,
+          message: serverResult.message || `Product [${pCode}] processed successfully on server!`
+        };
+      }
+    } catch (extractErr) {
+      logger.warn('Server headless extraction failed with error, falling back to Daemons check', { 
+        url: targetUrl, 
+        error: extractErr.message 
+      });
+    }
+  } else {
+    logger.info(`Platform is ${detectedPlatform} (requires full browser automation). Skipping static HTML fetch on Render and offloading directly to daemons.`);
+  }
+
+  // 2. Check heartbeats of Daemons with strict 800ms timeout to guarantee instant sub-second response
+  let isLocalAlive = true;
+  let isOracleAlive = true;
+  let anyDaemonAlive = true;
+
+  const withTimeout = (promise, ms, fallback) =>
+    Promise.race([
+      promise,
+      new Promise(resolve => setTimeout(() => resolve(fallback), ms))
+    ]);
+
   try {
     if (admin.apps.length) {
       const db = admin.database();
-      const heartbeatRef = db.ref('daemonHeartbeat');
-      const snapshot = await heartbeatRef.once('value');
-      const heartbeat = snapshot.val();
-      if (heartbeat && heartbeat.timestamp) {
-        const lastTime = new Date(heartbeat.timestamp).getTime();
-        isDaemonAlive = (Date.now() - lastTime) < 120000;
+      const now = Date.now();
+      const hbPromise = Promise.all([
+        db.ref('daemons/local').once('value').catch(() => null),
+        db.ref('daemons/oracle').once('value').catch(() => null),
+        db.ref('daemonHeartbeat').once('value').catch(() => null)
+      ]);
+
+      const snaps = await withTimeout(hbPromise, 800, [null, null, null]);
+      const [localSnap, oracleSnap, legacySnap] = snaps || [];
+
+      const localVal = localSnap ? (typeof localSnap.val === 'function' ? localSnap.val() : localSnap) : null;
+      const oracleVal = oracleSnap ? (typeof oracleSnap.val === 'function' ? oracleSnap.val() : oracleSnap) : null;
+      const legacyVal = legacySnap ? (typeof legacySnap.val === 'function' ? legacySnap.val() : legacySnap) : null;
+
+      if (localVal && localVal.timestamp) {
+        isLocalAlive = (now - new Date(localVal.timestamp).getTime()) < 60000;
       }
+      if (oracleVal && oracleVal.timestamp) {
+        isOracleAlive = (now - new Date(oracleVal.timestamp).getTime()) < 60000;
+      }
+      if (legacyVal && legacyVal.timestamp) {
+        const legacyActive = (now - new Date(legacyVal.timestamp).getTime()) < 60000;
+        if (legacyActive) {
+          if (legacyVal.type === 'oracle' || legacyVal.platform === 'linux' || (legacyVal.hostname && legacyVal.hostname.includes('deals-backend'))) {
+            isOracleAlive = true;
+          } else {
+            isLocalAlive = true;
+          }
+        }
+      }
+      anyDaemonAlive = isLocalAlive || isOracleAlive;
     }
   } catch (hbErr) {
-    logger.warn('Failed to check daemon heartbeat', { error: hbErr.message });
+    logger.warn('Failed to check daemon heartbeats', { error: hbErr.message });
   }
 
   if (admin.apps.length) {
@@ -197,35 +275,69 @@ async function processProductUrlOnCloud(targetUrl, { postProduct = false, saleNa
     const queueRef = db.ref('commandsQueue');
     const newCommandRef = queueRef.push();
     
+    // Priority routing: Local daemon preferred if online (residential IP); fallback to Oracle Cloud VM (24/7 cloud runner)
+    let initialTarget = isLocalAlive ? 'local' : (isOracleAlive ? 'oracle' : 'all');
+
     const safeUrl = targetUrl.replace(/"/g, '\\"');
-    const safeSaleName = saleName ? `"${safeSaleName.replace(/"/g, '\\"')}"` : 'null';
+    const safeSaleName = saleName ? `"${saleName.replace(/"/g, '\\"')}"` : 'null';
     const cliCommand = `node scripts/processSingleProduct.js "${safeUrl}" ${postProduct ? 'true' : 'false'} ${safeSaleName}`;
 
-    await newCommandRef.set({
+    let productNumber = null;
+    if (productCode) {
+      try {
+        const { getOrCreateProductNumber } = require("../../../services/productNumberService");
+        productNumber = await getOrCreateProductNumber(productCode, {
+          storeType: detectedPlatform,
+          dealUrl: `https://lowerdeal.com/p/${productCode}`
+        });
+      } catch (_) {}
+    }
+
+    const commandPayload = {
       id: `process-product-${Date.now()}`,
       command: cliCommand,
       name: `Process Product (${targetUrl.substring(0, 50)}...)`,
+      productCode: productCode || null,
+      productNumber: productNumber || null,
+      targetDaemon: initialTarget,
       role: 'all',
       status: 'pending',
+      priority: 1,
+      isSingleProduct: true,
+      targetUrl,
       createdAt: new Date().toISOString(),
       triggeredBy: 'api'
-    });
+    };
+
+    // Write to Firebase commandsQueue with 1.5s timeout; never block client HTTP connection
+    await withTimeout(newCommandRef.set(commandPayload), 1500, null);
 
     const lowerdealUrl = productCode ? `https://lowerdeal.com/p/${productCode}` : null;
+    let currentTarget = initialTarget;
+    let daemonResult = null;
 
+    // Return queued response immediately (<150ms) to prevent HTTP connection timeouts and network errors.
+    // The frontend Dashboard polls checkQueueStatus(queuedId) in background for real-time extraction progress.
     return {
       originalUrl: targetUrl,
-      success: true,
-      status: 'queued',
+      success: anyDaemonAlive,
+      status: anyDaemonAlive ? 'queued' : 'error',
       queued: true,
       queuedId: newCommandRef.key,
-      isDaemonAlive,
+      targetDaemon: currentTarget,
+      isDaemonAlive: anyDaemonAlive,
+      isLocalAlive,
+      isOracleAlive,
       productCode,
+      productNumber: productNumber || null,
       lowerdealUrl,
       processedOn: 'queue',
-      message: isDaemonAlive 
-        ? 'Product processing queued successfully! Your active Local Daemon is executing it.'
-        : 'Product processing queued in Firebase. Please ensure Local Daemon is running locally to process it.'
+      reason: anyDaemonAlive 
+        ? `Server extraction was unable to extract product. Task queued and dispatched to active ${currentTarget === 'oracle' ? 'Oracle Cloud VM' : 'Local Daemon'}.`
+        : 'Server extraction failed and both Local Daemon and Oracle Cloud VM are offline. Please ensure a daemon is running.',
+      message: anyDaemonAlive 
+        ? `Product processing queued in Firebase. Processing by ${currentTarget === 'oracle' ? 'Oracle Cloud VM' : 'Local Daemon'} in progress.`
+        : 'Unable to process on server and daemons are currently offline.'
     };
   }
 
@@ -242,6 +354,51 @@ async function processProductUrlOnCloud(targetUrl, { postProduct = false, saleNa
  * Process one or multiple product URLs and save to database
  * Body: { url?: string, urls?: string | string[], postProduct?: boolean, saleName?: string }
  */
+
+async function autoCreateBundleIfNeeded(results, validUrls, options = {}) {
+  const { saleName, force = false } = options;
+  if (!force && (!validUrls || validUrls.length <= 1)) return null;
+  try {
+    const { createBundle } = require('../../../services/bundleService');
+    const bundleProductCodes = (results || []).map(r => r.productCode).filter(Boolean);
+    const bundleProductNumbers = (results || []).map(r => r.productNumber).filter(Boolean);
+    const bundleItems = (results || []).map(r => {
+      const d = r.data || {};
+      const livePrice = Number(d.dealPrice || d.price || d.discountedPrice || 0);
+      const regPrice = Number(d.originalPrice || d.regularPrice || d.mrp || livePrice);
+      const disc = regPrice > livePrice ? Math.round(((regPrice - livePrice) / regPrice) * 100) : Number(d.discountPercent || 0);
+      return {
+        productCode: r.productCode || d.productCode || null,
+        productNumber: r.productNumber || null,
+        lowerdealUrl: r.lowerdealUrl || (r.productCode ? `https://lowerdeal.com/p/${r.productCode}` : null),
+        title: d.title || d.productTitle || (r.productCode ? `Deal [${r.productCode}]` : 'Special Deal'),
+        price: livePrice || null,
+        originalPrice: regPrice || null,
+        discountPercent: disc || 0,
+        imageUrl: d.imageUrl || d.image || d.thumbnail || null,
+        storeType: d.storeType || d.store || null,
+        dealUrl: r.originalUrl || d.dealUrl || null,
+        inStock: d.inStock !== false && !d.isOutOfStock
+      };
+    });
+
+    return await createBundle({
+      title: saleName || 'YouTube Deals Collection',
+      productCodes: bundleProductCodes,
+      productNumbers: bundleProductNumbers,
+      items: bundleItems,
+      metadata: {
+        source: 'process-product',
+        urls: validUrls,
+        createdAt: new Date().toISOString()
+      }
+    });
+  } catch (err) {
+    logger.warn('Failed to auto-create collection bundle for multi-product request', { error: err.message });
+    return null;
+  }
+}
+
 router.post('/process-product', async (req, res) => {
   let driver = null;
   try {
@@ -303,29 +460,35 @@ router.post('/process-product', async (req, res) => {
     logger.info('Processing product URLs', { count: validUrls.length, postProduct, saleName });
 
     // Cloud environment detection (Render free tier has 512MB RAM and no Chrome)
-    const isCloudEnv = Boolean(process.env.RENDER || process.env.HYBRID_EXECUTION === 'true' || process.env.FIREBASE_SERVICE_ACCOUNT_JSON);
+    const isCloudEnv = Boolean(
+      process.env.RENDER || 
+      process.env.HYBRID_EXECUTION === 'true' || 
+      process.env.FIREBASE_SERVICE_ACCOUNT_JSON ||
+      process.env.NODE_ENV === 'production' ||
+      process.env.IS_API_SERVER === 'true' ||
+      !process.env.ENABLE_LOCAL_BROWSER
+    );
     if (isCloudEnv) {
       logger.info('Cloud environment detected (Render/Hybrid). Running server-side headless extraction with Cuelinks API.', { count: validUrls.length, postProduct, saleName });
 
-      // Process up to 3 URLs concurrently
-      const CHUNK_SIZE = 3;
+      // Process URLs in strict sequence to guarantee chronological push IDs in Firebase RTDB (FIFO order)
       const results = [];
-      for (let i = 0; i < validUrls.length; i += CHUNK_SIZE) {
-        const chunk = validUrls.slice(i, i + CHUNK_SIZE);
-        const chunkResults = await Promise.all(
-          chunk.map(u => processProductUrlOnCloud(u, { postProduct, saleName }))
-        );
-        results.push(...chunkResults);
+      for (const singleUrl of validUrls) {
+        const r = await processProductUrlOnCloud(singleUrl, { postProduct, saleName });
+        results.push(r);
       }
 
       const lowerdealUrls = results.map(r => r.lowerdealUrl).filter(Boolean);
       const successful = results.filter(r => r.success);
       const failed = results.filter(r => !r.success);
       const firstResult = results[0] || {};
+      const queuedCount = results.filter(r => r.queued || r.status === 'queued').length;
+      const queuedItems = results.filter(r => r.queued || r.status === 'queued');
+      const queuedIds = queuedItems.map(r => r.queuedId).filter(Boolean);
 
       let overallStatus = 'success';
       if (successful.length === 0) {
-        overallStatus = 'error';
+        overallStatus = queuedCount > 0 ? 'queued' : 'error';
       } else if (failed.length > 0) {
         overallStatus = 'partial';
       }
@@ -334,19 +497,37 @@ router.post('/process-product', async (req, res) => {
       if (failed.length > 0) {
         const errorDetails = failed.map(f => {
           const code = f.productCode ? `[${f.productCode}]` : '';
-          return `${code} ${f.error || f.message || 'Failed'}`.trim();
+          return `${code} ${f.error || f.message || f.reason || 'Failed'}`.trim();
         }).join('; ');
-        summaryMessage = `Processed ${successful.length}/${results.length} product(s). ${failed.length} product(s) failed: ${errorDetails}`;
+        summaryMessage = `Processed ${successful.length}/${results.length} product(s). ${failed.length} product(s) failed or queued: ${errorDetails}`;
       }
 
+      const productNumbers = results.map(r => r.productNumber).filter(Boolean);
+      const autoBundle = await autoCreateBundleIfNeeded(results, validUrls, {
+        saleName,
+        force: Boolean(req.body && req.body.createBundle)
+      });
+
       const responsePayload = {
-        success: successful.length > 0,
+        success: successful.length > 0 || queuedCount > 0,
         status: overallStatus,
         total: results.length,
         successfulCount: successful.length,
         failedCount: failed.length,
+        queuedCount,
+        queued: queuedCount > 0,
+        queuedId: queuedIds[0] || null,
+        queuedIds,
+        queuedItems,
+        targetDaemon: queuedItems[0]?.targetDaemon || firstResult.targetDaemon || (firstResult.isLocalAlive ? 'local' : 'oracle') || 'local',
         lowerdealUrl: lowerdealUrls[0] || null,
         lowerdealUrls,
+        bundleId: autoBundle ? autoBundle.bundleId : null,
+        bundleUrl: autoBundle ? autoBundle.bundleUrl : null,
+        bundle: autoBundle || null,
+        productCode: firstResult.productCode || null,
+        productNumber: firstResult.productNumber || productNumbers[0] || null,
+        productNumbers,
         results,
         message: summaryMessage
       };
@@ -359,17 +540,24 @@ router.post('/process-product', async (req, res) => {
 
       // Top-level backward compatibility if single URL was passed
       if (results.length === 1) {
+        responsePayload.success = Boolean(firstResult.success || firstResult.queued);
+        responsePayload.status = firstResult.status || overallStatus;
         responsePayload.productCode = firstResult.productCode;
+        responsePayload.productNumber = firstResult.productNumber || productNumbers[0] || null;
         responsePayload.data = firstResult.data;
         responsePayload.processedOn = firstResult.processedOn;
         responsePayload.isCuelinks = firstResult.isCuelinks;
-        responsePayload.queued = firstResult.queued;
+        responsePayload.queued = Boolean(firstResult.queued);
         responsePayload.queuedId = firstResult.queuedId;
+        responsePayload.targetDaemon = firstResult.targetDaemon;
         responsePayload.isDaemonAlive = firstResult.isDaemonAlive;
+        responsePayload.isLocalAlive = Boolean(firstResult.isLocalAlive);
+        responsePayload.isOracleAlive = Boolean(firstResult.isOracleAlive);
         responsePayload.outOfStock = Boolean(firstResult.outOfStock);
         responsePayload.inStock = firstResult.inStock !== undefined ? firstResult.inStock : !firstResult.outOfStock;
         responsePayload.availability = firstResult.availability || (firstResult.outOfStock ? 'OutOfStock' : 'InStock');
-        if (!firstResult.success) {
+        if (!firstResult.success && !firstResult.queued) {
+          responsePayload.reason = firstResult.reason || firstResult.error || firstResult.message;
           responsePayload.error = firstResult.error || firstResult.message;
         }
         responsePayload.message = firstResult.message || responsePayload.message;
@@ -388,10 +576,13 @@ router.post('/process-product', async (req, res) => {
       const lowerdealUrls = results.map(r => r.lowerdealUrl).filter(Boolean);
       const successful = results.filter(r => r.success);
       const failed = results.filter(r => !r.success);
+      const queuedCount = results.filter(r => r.queued || r.status === 'queued').length;
+      const queuedItems = results.filter(r => r.queued || r.status === 'queued');
+      const queuedIds = queuedItems.map(r => r.queuedId).filter(Boolean);
 
       let overallStatus = 'success';
       if (successful.length === 0) {
-        overallStatus = 'error';
+        overallStatus = queuedCount > 0 ? 'queued' : 'error';
       } else if (failed.length > 0) {
         overallStatus = 'partial';
       }
@@ -402,17 +593,31 @@ router.post('/process-product', async (req, res) => {
           const code = f.productCode ? `[${f.productCode}]` : '';
           return `${code} ${f.error || f.message || 'Failed'}`.trim();
         }).join('; ');
-        summaryMessage = `Processed ${successful.length}/${results.length} product(s). ${failed.length} product(s) failed: ${errorDetails}`;
+        summaryMessage = `Processed ${successful.length}/${results.length} product(s). ${failed.length} product(s) failed or queued: ${errorDetails}`;
       }
 
+      const firstResult = results[0] || {};
+      const localAutoBundle = await autoCreateBundleIfNeeded(results, validUrls, {
+        saleName,
+        force: Boolean(req.body && req.body.createBundle)
+      });
+
       const responsePayload = {
-        success: successful.length > 0,
+        success: successful.length > 0 || queuedCount > 0,
         status: overallStatus,
         total: results.length,
         successfulCount: successful.length,
         failedCount: failed.length,
+        queuedCount,
+        queued: queuedCount > 0,
+        queuedId: queuedIds[0] || null,
+        queuedIds,
+        queuedItems,
         lowerdealUrl: lowerdealUrls[0] || null,
         lowerdealUrls,
+        bundleId: localAutoBundle ? localAutoBundle.bundleId : null,
+        bundleUrl: localAutoBundle ? localAutoBundle.bundleUrl : null,
+        bundle: localAutoBundle || null,
         results,
         message: summaryMessage
       };
@@ -461,6 +666,10 @@ router.post('/process-product', async (req, res) => {
           name: `Process Product (${url.substring(0, 50)}...)`,
           role: 'all',
           status: 'pending',
+          priority: 1,
+          isSingleProduct: true,
+          targetDaemon: 'all',
+          targetUrl: url,
           createdAt: new Date().toISOString(),
           triggeredBy: 'dashboard'
         });
@@ -636,6 +845,223 @@ router.post('/process-product', async (req, res) => {
 });
 
 /**
+ * GET /api/deals/queue-status/:commandId
+ * Poll the processing status of a queued product command from Firebase RTDB
+ */
+router.get('/queue-status/:commandId', async (req, res) => {
+  try {
+    const { commandId } = req.params;
+    if (!commandId) {
+      return res.status(400).json({ success: false, error: 'Command ID is required' });
+    }
+
+    if (!admin.apps.length) {
+      return res.status(503).json({ success: false, error: 'Database service not available' });
+    }
+
+    const db = admin.database();
+    const snap = await db.ref(`commandsQueue/${commandId}`).once('value');
+    const cmd = snap.val();
+
+    if (!cmd) {
+      return res.status(404).json({ success: false, error: 'Command not found in queue' });
+    }
+
+    // Dynamic failover check during client polling if local daemon stalled or failed
+    if (cmd.targetDaemon === 'local' && (cmd.status === 'pending' || cmd.status === 'failed')) {
+      const createdAt = new Date(cmd.createdAt || 0).getTime();
+      const isStale = (Date.now() - createdAt) > 25000;
+      if (cmd.status === 'failed' || isStale) {
+        try {
+          const oracleSnap = await db.ref('daemons/oracle').once('value');
+          const oracleVal = oracleSnap.val();
+          const isOracleAlive = oracleVal && (Date.now() - new Date(oracleVal.timestamp).getTime() < 60000);
+          if (isOracleAlive) {
+            logger.info(`[POLLING FAILOVER] Reassigning stalled/failed local command ${commandId} to Oracle Cloud.`);
+            await db.ref(`commandsQueue/${commandId}`).update({
+              targetDaemon: 'oracle',
+              status: 'pending',
+              failedOverFrom: 'local',
+              reassignedAt: new Date().toISOString()
+            });
+            cmd.targetDaemon = 'oracle';
+            cmd.status = 'pending';
+          }
+        } catch (_) {}
+      }
+    }
+
+    // Dynamic failover from oracle to local if oracle daemon stalled or failed
+    if (cmd.targetDaemon === 'oracle' && (cmd.status === 'pending' || cmd.status === 'failed')) {
+      const createdAt = new Date(cmd.createdAt || 0).getTime();
+      const isStale = (Date.now() - createdAt) > 25000;
+      if (cmd.status === 'failed' || isStale) {
+        try {
+          const localSnap = await db.ref('daemons/local').once('value');
+          const localVal = localSnap.val();
+          const isLocalAlive = localVal && (Date.now() - new Date(localVal.timestamp).getTime() < 60000);
+          if (isLocalAlive) {
+            logger.info(`[POLLING FAILOVER] Reassigning stalled/failed Oracle command ${commandId} to Local Daemon.`);
+            await db.ref(`commandsQueue/${commandId}`).update({
+              targetDaemon: 'local',
+              status: 'pending',
+              failedOverFrom: 'oracle',
+              reassignedAt: new Date().toISOString()
+            });
+            cmd.targetDaemon = 'local';
+            cmd.status = 'pending';
+          }
+        } catch (_) {}
+      }
+    }
+
+    let productData = null;
+    const pCode = cmd.productCode;
+    if (cmd.status === 'completed' && pCode) {
+      try {
+        const safeKey = String(pCode).replace(/[.#$/\[\]]/g, '_');
+        const [dealsSnap, prodDealsSnap] = await Promise.all([
+          db.ref(`deals/${safeKey}`).once('value'),
+          db.ref(`productdeals/${safeKey}`).once('value')
+        ]);
+        productData = dealsSnap.val() || prodDealsSnap.val();
+      } catch (_) {}
+    }
+
+    const productNumber = productData?.productNumber || cmd.productNumber || null;
+    return res.json({
+      success: true,
+      status: cmd.status, // 'pending' | 'running' | 'completed' | 'failed' | 'expired'
+      targetDaemon: cmd.targetDaemon || 'all',
+      executorId: cmd.executorId || null,
+      executorType: cmd.executorType || null,
+      productCode: pCode || null,
+      productNumber,
+      lowerdealUrl: pCode ? `https://lowerdeal.com/p/${pCode}` : null,
+      product: productData,
+      completedAt: cmd.completedAt || null,
+      error: cmd.error || null
+    });
+  } catch (err) {
+    logger.error('Error checking queue status', { error: err.message });
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * GET /api/deals/by-number/:productNumber
+ * Fetch product details by its unique numeric productNumber
+ * Perfect for YouTube / social video viewers looking up by ID
+ */
+
+/**
+ * GET /api/deals/bundle/:bundleId
+ * Returns collection bundle with all member products and real-time live prices
+ * Designed for YouTube viewers and multi-deal video landing pages
+ */
+router.get(['/bundle/:bundleId', '/by-bundle/:bundleId'], async (req, res) => {
+  try {
+    const { bundleId } = req.params;
+    if (!bundleId) {
+      return res.status(400).json({ success: false, error: 'Bundle ID is required' });
+    }
+    const { getBundleById } = require('../../../services/bundleService');
+    const bundle = await getBundleById(bundleId);
+    if (!bundle) {
+      return res.status(404).json({
+        success: false,
+        error: `Collection #${bundleId.toUpperCase()} not found`,
+        message: `No deal collection found for code #${bundleId.toUpperCase()}. Please check the link from the video description.`
+      });
+    }
+    return res.json({
+      success: true,
+      bundleId: bundle.bundleId,
+      bundleUrl: bundle.bundleUrl || `https://lowerdeal.com/b/${bundle.bundleId}`,
+      title: bundle.title || 'Featured Deals Collection',
+      itemCount: bundle.itemCount || (bundle.items ? bundle.items.length : 0),
+      productCodes: bundle.productCodes || [],
+      productNumbers: bundle.productNumbers || [],
+      items: bundle.items || [],
+      data: bundle
+    });
+  } catch (err) {
+    logger.error('Error in /bundle/:bundleId', { error: err.message });
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * POST /api/deals/bundle
+ * Manually create a collection bundle of products
+ * Body: { title?: string, productCodes?: string[], productNumbers?: number[], items?: Array }
+ */
+router.post('/bundle', async (req, res) => {
+  try {
+    const authResult = authenticateRequest(req);
+    if (!authResult.authenticated) {
+      return res.status(401).json({ success: false, error: 'Administrator authentication required.' });
+    }
+
+    const { title, productCodes = [], productNumbers = [], items = [], metadata = {} } = req.body || {};
+    if ((!productCodes || productCodes.length === 0) && (!productNumbers || productNumbers.length === 0) && (!items || items.length === 0)) {
+      return res.status(400).json({ success: false, error: 'At least one product code, product number, or item is required to form a bundle.' });
+    }
+
+    const { createBundle } = require('../../../services/bundleService');
+    const bundle = await createBundle({
+      title: title || 'Featured Deals Collection',
+      productCodes,
+      productNumbers,
+      items,
+      metadata: {
+        ...metadata,
+        createdBy: authResult.user.email,
+        createdAt: new Date().toISOString()
+      }
+    });
+
+    return res.json({
+      success: true,
+      bundleId: bundle.bundleId,
+      bundleUrl: bundle.bundleUrl,
+      bundle
+    });
+  } catch (err) {
+    logger.error('Error in POST /bundle', { error: err.message });
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.get('/by-number/:productNumber', async (req, res) => {
+  try {
+    const { productNumber } = req.params;
+    if (!productNumber) {
+      return res.status(400).json({ success: false, error: 'Product number is required' });
+    }
+    const { getProductByNumber } = require('../../../services/productNumberService');
+    const product = await getProductByNumber(productNumber);
+    if (!product) {
+      return res.status(404).json({
+        success: false,
+        error: `Product #${productNumber} not found`,
+        message: `No product found for Product Number #${productNumber}. Please check the number from the video.`
+      });
+    }
+    return res.json({
+      success: true,
+      productNumber: Number(product.productNumber || productNumber),
+      productCode: product.productCode || product.id,
+      lowerdealUrl: product.lowerdealUrl || `https://lowerdeal.com/p/${product.productCode || product.id}`,
+      data: product
+    });
+  } catch (err) {
+    logger.error('Error in /by-number/:productNumber', { error: err.message });
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
  * POST /api/deals/link
  * Manually link two products by assigning them the same matchId
  * Body: { sourceProductCode: string, targetProductCode: string }
@@ -707,7 +1133,7 @@ router.get('/matches', async (req, res) => {
     logger.info('Registry cache cold. Performing full database scan for matched products...');
     
     // 1. Fetch all deals (since only ~92 have competitorMatches, we must scan the database)
-    const recentDealsSnapshot = await productDealsDB.dealsRef.once('value');
+    const recentDealsSnapshot = await productDealsDB.dealsRef.limitToLast(200).once('value');
     const recentDeals = recentDealsSnapshot.val() || {};
     
     // 2. Fetch latest date productdeals from raw deals cache if available, otherwise fetch recent ones
@@ -720,8 +1146,8 @@ router.get('/matches', async (req, res) => {
     }
     
     if (Object.keys(pDeals).length === 0) {
-      logger.info('Cache cold for productdeals matches, scanning recent 1000 productdeals...');
-      const pDealsSnapshot = await productDealsDB.productdealsRef.orderByChild('datetime').limitToLast(1000).once('value');
+      logger.info('Cache cold for productdeals matches, scanning recent 200 productdeals...');
+      const pDealsSnapshot = await productDealsDB.productdealsRef.limitToLast(200).once('value');
       pDeals = pDealsSnapshot.val() || {};
     }
     
@@ -1088,6 +1514,29 @@ router.get('/test-connection', async (req, res) => {
 });
 
 /**
+ * GET/POST /api/deals/test-abnormal-alert
+ * Trigger abnormal price anomaly detection and dispatch test alert to @notifyavi
+ */
+router.all('/test-abnormal-alert', async (req, res) => {
+  try {
+    const { triggerDummyAlert, checkAndAlertAbnormalPrice } = require('../../../services/abnormalPriceAlertService');
+    let result;
+    if (req.body && (req.body.price || req.body.title)) {
+      result = await checkAndAlertAbnormalPrice(req.body);
+    } else {
+      result = await triggerDummyAlert();
+    }
+    res.json({
+      success: true,
+      data: result
+    });
+  } catch (error) {
+    logger.error('Error in test-abnormal-alert endpoint:', { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
  * GET /api/deals/comparison/:matchId
  * Retrieve products matching the same matchId for price comparison
  */
@@ -1199,6 +1648,40 @@ router.post('/trigger-telegram-bot', async (req, res) => {
  * List all deals with optional filters
  * Query params: dealType (hotDeal|productDeal), platform, limit, offset
  */
+/**
+ * Safely fetches recent deals from Firebase without downloading the entire 70,000-item table.
+ * For 'productdeals', uses shallow=true REST API to get only the last N keys and child reads.
+ * For 'deals', uses limitToLast(poolSize) directly.
+ */
+async function fetchSafeBoundedDeals(ref, targetDb, poolSize = 50) {
+  try {
+    if (targetDb === 'productdeals') {
+      const dbName = constants.postingTypesConfig?.[constants.type]?.DB || 'DB1';
+      const DB_Name = config.DATABASE_CONFIG?.[`${dbName}_NAME`] || 'lowerdealhub';
+      const url = `https://${DB_Name}-default-rtdb.asia-southeast1.firebasedatabase.app/productdeals.json?shallow=true`;
+      const shallowRes = await fetch(url, { signal: AbortSignal.timeout(5000) });
+      const allKeysObj = await shallowRes.json();
+      const allKeys = Object.keys(allKeysObj || {});
+      const targetKeys = allKeys.slice(-poolSize);
+      const snaps = await Promise.all(targetKeys.map(k => ref.child(k).once('value')));
+      const result = {};
+      for (const s of snaps) {
+        if (s && s.exists()) result[s.key] = s.val();
+      }
+      return result;
+    } else {
+      const snap = await Promise.race([
+        ref.limitToLast(poolSize).once('value'),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Firebase timeout')), 4000))
+      ]);
+      return snap.val() || {};
+    }
+  } catch (err) {
+    logger.warn('fetchSafeBoundedDeals warning:', { error: err.message, targetDb });
+    return {};
+  }
+}
+
 router.get('/', async (req, res, next) => {
   try {
     const { dealType, platform, date, categoryGroup, staticSubcategory, limit = 100, offset = 0, sortBy, order, nocache } = req.query;
@@ -1229,21 +1712,10 @@ router.get('/', async (req, res, next) => {
       queryDate = !isNoCache ? cacheService.get(latestDateCacheKey) : null;
       
       if (!queryDate) {
-        logger.info('No date specified, finding most recent date with deals...');
-        try {
-          const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('Firebase Admin SDK timeout')), 6000));
-          const latestSnapshot = await Promise.race([ref.orderByChild('datetime').limitToLast(1).once('value'), timeoutPromise]);
-          const latestVal = latestSnapshot.val() || {};
-          const latestKey = Object.keys(latestVal)[0];
-          
-          if (latestKey && latestVal[latestKey]) {
-            queryDate = latestVal[latestKey].date;
-            logger.info(`Found latest date: ${queryDate}.`);
-            cacheService.set(latestDateCacheKey, queryDate, 2 * 60 * 1000); // cache for 2 minutes
-          }
-        } catch (findErr) {
-          logger.warn('Finding latest date timed out, continuing without date', { error: findErr.message });
-        }
+        // Fast & safe default: use today's formatted date (avoids unindexed full-table DB scans that crash memory)
+        queryDate = getformattedDate();
+        cacheService.set(latestDateCacheKey, queryDate, 2 * 60 * 1000);
+        logger.info(`Defaulting query date to today: ${queryDate}`);
       } else {
         logger.info(`Using cached latest date: ${queryDate}`);
       }
@@ -1255,63 +1727,42 @@ router.get('/', async (req, res, next) => {
       deals = !isNoCache ? cacheService.get(rawDealsCacheKey) : null;
       
       if (!deals) {
-        logger.info(`Fetching raw deals from Firebase for date ${queryDate}...`);
-        try {
-          const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('Firebase Admin SDK timeout')), 8000));
-          const snapshotPromise = ref.orderByChild('date').equalTo(queryDate).once('value');
-          const snapshot = await Promise.race([snapshotPromise, timeoutPromise]);
-          deals = snapshot.val() || {};
-          cacheService.set(rawDealsCacheKey, deals, 10 * 60 * 1000); // Cache raw data for 10 minutes
-        } catch (fetchErr) {
-          logger.warn('Firebase query failed or timed out, trying REST API fallback', { error: fetchErr.message });
-          const config = require('../../../config/config');
-          const constants = require('../../../config/constants');
-          const dbname = constants.postingTypesConfig[constants.type].DB;
-          let DB_Name = config.DATABASE_CONFIG[`${dbname}_NAME`];
-          const baseUrl = DB_Name === 'lowerdealhub' 
-            ? `https://${DB_Name}-default-rtdb.asia-southeast1.firebasedatabase.app/${targetDb}.json`
-            : `https://${DB_Name}-default-rtdb.firebaseio.com/${targetDb}.json`;
-          const apiUrl = `${baseUrl}?orderBy="date"&equalTo="${queryDate}"`;
-          const controller = new AbortController();
-          const fetchTimeout = setTimeout(() => controller.abort(), 8000);
-          try {
-            const response = await fetch(apiUrl, { signal: controller.signal });
-            clearTimeout(fetchTimeout);
-            if (!response.ok) throw new Error(`REST API failed: ${response.statusText}`);
-            deals = await response.json() || {};
-            cacheService.set(rawDealsCacheKey, deals, 10 * 60 * 1000);
-          } catch (restErr) {
-            clearTimeout(fetchTimeout);
-            logger.error('REST API fallback failed', { error: restErr.message });
-            deals = {};
+        const poolSize = Math.min(Math.max((parseInt(offset || 0) + parseInt(limit || 50)), 50), 100);
+        logger.info(`Fetching recent deals (target: ${targetDb}, poolSize: ${poolSize})...`);
+        deals = await fetchSafeBoundedDeals(ref, targetDb, poolSize);
+        if (deals && Object.keys(deals).length > 0) {
+          if (date) {
+            const filtered = {};
+            for (const [k, v] of Object.entries(deals)) {
+              if (v && v.date === queryDate) {
+                filtered[k] = v;
+              }
+            }
+            if (Object.keys(filtered).length > 0) {
+              deals = filtered;
+            }
           }
+          cacheService.set(rawDealsCacheKey, deals, 10 * 60 * 1000);
         }
       } else {
         logger.info(`Using cached raw deals for date ${queryDate}`);
       }
     } else {
-      // Fallback if no deals at all in the DB (query last 300 items)
-      logger.info('No deals found to determine latest date, querying default pool.');
-      const poolSize = Math.max((parseInt(offset || 0) + parseInt(limit || 100)) * 1.5, 300);
-      try {
-        const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('Firebase Admin SDK timeout')), 8000));
-        const snapshot = await Promise.race([ref.orderByChild('datetime').limitToLast(poolSize).once('value'), timeoutPromise]);
-        deals = snapshot.val() || {};
-      } catch (poolErr) {
-        deals = {};
-      }
+      const poolSize = Math.min(Math.max((parseInt(offset || 0) + parseInt(limit || 50)), 50), 100);
+      deals = await fetchSafeBoundedDeals(ref, targetDb, poolSize);
     }
     
-    // Convert to array and filter out completely empty items
+    // Fast safety fallback: if no deals found for queryDate, grab recent items safely
+    if (!deals || Object.keys(deals).length === 0) {
+      const poolSize = Math.min(Math.max((parseInt(offset || 0) + parseInt(limit || 50)), 50), 100);
+      deals = await fetchSafeBoundedDeals(ref, targetDb, poolSize);
+    }
+
+    // Convert to array and filter for display eligibility (valid title, valid image, valid price/stock)
     let dealsArray = Object.entries(deals).map(([key, value]) => ({
       productCode: key,
       ...value
-    })).filter(deal => {
-      const hasAnyTitle = (deal.title && deal.title.trim() !== '') || 
-                          (deal.shortText && deal.shortText.trim() !== '') || 
-                          (deal.productText && deal.productText.trim() !== '');
-      return hasAnyTitle && deal.price;
-    });
+    })).filter(isValidDealForDisplay);
 
     // Filter by platform if specified
     if (platform) {
@@ -1610,7 +2061,8 @@ router.post('/bulk-refresh-timestamps', async (req, res) => {
       const targetDb = src === 'deals' ? 'deals' : 'productdeals';
       const ref = targetDb === 'deals' ? productDealsDB.dealsRef : productDealsDB.productdealsRef;
 
-      const snapshot = await ref.once('value');
+      const fetchLimit = Math.min(Number(limit) || 100, 200);
+      const snapshot = await ref.limitToLast(fetchLimit).once('value');
       const data = snapshot.val() || {};
       let items = Object.entries(data).map(([key, value]) => ({
         key,
@@ -1706,7 +2158,7 @@ router.get('/search', async (req, res, next) => {
     };
     
     const fullDeals = await Promise.all(paginatedKeys.map(fetchDeal));
-    const validDeals = fullDeals.filter(d => d !== null);
+    const validDeals = fullDeals.filter(isValidDealForDisplay);
 
     res.json({
       success: true,
@@ -1749,10 +2201,14 @@ router.get('/sale/:saleName', async (req, res, next) => {
 
     let products = [];
     if (dealsSnap.exists()) {
-      Object.values(dealsSnap.val()).forEach(p => products.push(p));
+      Object.values(dealsSnap.val()).forEach(p => {
+        if (isValidDealForDisplay(p)) products.push(p);
+      });
     }
     if (staticSnap.exists()) {
-      Object.values(staticSnap.val()).forEach(p => products.push(p));
+      Object.values(staticSnap.val()).forEach(p => {
+        if (isValidDealForDisplay(p)) products.push(p);
+      });
     }
 
     // Sort descending by datetime if available
@@ -1836,10 +2292,10 @@ router.get('/:productCode', async (req, res, next) => {
       productKey = result?.key;
     }
 
-    if (!product) {
+    if (!product || !isValidDealForDisplay(product)) {
       return res.status(404).json({
         success: false,
-        error: 'Product not found',
+        error: !product ? 'Product not found' : 'Product unavailable or missing valid image',
         productCode
       });
     }
@@ -2165,38 +2621,6 @@ router.post('/retrigger-today', async (req, res) => {
     res.status(500).json({ success: false, error: error.message });
   }
 });
-
-// Pre-warm cache on startup
-setTimeout(async () => {
-  if (process.env.DISABLE_CACHE_PREWARM === 'true' || process.env.RENDER === 'true') {
-    logger.info('Startup cache pre-warming skipped (running on Render or pre-warm disabled).');
-    return;
-  }
-  try {
-    logger.info('Pre-warming deals cache on startup...');
-    const targetDbs = ['deals', 'productdeals'];
-    for (const targetDb of targetDbs) {
-      const ref = targetDb === 'deals' ? productDealsDB.dealsRef : productDealsDB.productdealsRef;
-      const latestSnapshot = await ref.orderByChild('datetime').limitToLast(1).once('value');
-      const latestVal = latestSnapshot.val() || {};
-      const latestKey = Object.keys(latestVal)[0];
-      if (latestKey && latestVal[latestKey]) {
-        const queryDate = latestVal[latestKey].date;
-        const latestDateCacheKey = `latest_date_${targetDb}`;
-        cacheService.set(latestDateCacheKey, queryDate, 2 * 60 * 1000);
-        
-        logger.info(`Pre-fetching raw deals for ${targetDb} on date ${queryDate}...`);
-        const snapshot = await ref.orderByChild('date').equalTo(queryDate).once('value');
-        const deals = snapshot.val() || {};
-        const rawDealsCacheKey = `raw_deals_${targetDb}_${queryDate}`;
-        cacheService.set(rawDealsCacheKey, deals, 10 * 60 * 1000);
-        logger.info(`Deals cache pre-warmed for ${targetDb} (Count: ${Object.keys(deals).length}).`);
-      }
-    }
-  } catch (err) {
-    logger.warn('Failed to pre-warm deals cache:', { error: err.message });
-  }
-}, 5000);
 
 module.exports = router;
 
