@@ -185,8 +185,55 @@ const EquityPage: React.FC = () => {
   const [lastRefreshedAt, setLastRefreshedAt] = useState<Date>(new Date());
 
   // Navigation tab & search
-  const [activeTab, setActiveTab] = useState<'all' | 'buy' | 'sell' | 'actionable' | 'alerts' | 'whatsapp' | 'clarifications'>('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'buy' | 'sell' | 'actionable' | 'alerts' | 'whatsapp' | 'clarifications' | 'portfolio'>('all');
   const [searchQuery, setSearchQuery] = useState('');
+
+  // User Portfolio & Strategy Alerts state
+  const [currentUserId, setCurrentUserId] = useState<string>(() => {
+    try {
+      return localStorage.getItem('stocks_portfolio_user_id') || 'default_user';
+    } catch {
+      return 'default_user';
+    }
+  });
+  const [portfolioData, setPortfolioData] = useState<any>(null);
+  const [portfolioInsights, setPortfolioInsights] = useState<any>(null);
+  const [selectedDematAccount, setSelectedDematAccount] = useState<string>('ALL');
+  const [isPortfolioLoading, setIsPortfolioLoading] = useState<boolean>(false);
+  const [isEvaluatingAlerts, setIsEvaluatingAlerts] = useState<boolean>(false);
+
+  // Holding Modal State
+  const [showHoldingModal, setShowHoldingModal] = useState<boolean>(false);
+  const [editingHoldingId, setEditingHoldingId] = useState<string | null>(null);
+  const [holdingForm, setHoldingForm] = useState({
+    symbol: '',
+    dematAccount: 'Zerodha',
+    quantity: '',
+    avgBuyPrice: '',
+    notes: ''
+  });
+
+  // Bulk Import Modal State
+  const [showBulkImportModal, setShowBulkImportModal] = useState<boolean>(false);
+  const [bulkImportText, setBulkImportText] = useState<string>('');
+  const [bulkReplaceExisting, setBulkReplaceExisting] = useState<boolean>(false);
+
+  // Strategy Modal State
+  const [showStrategyModal, setShowStrategyModal] = useState<boolean>(false);
+  const [strategyForm, setStrategyForm] = useState({
+    telegramUsername: '',
+    telegramChatId: '',
+    star5: 100000,
+    star4: 80000,
+    star3: 50000,
+    star2: 30000,
+    star1: 10000,
+    unrated: 25000,
+    buyDipThresholdPercent: 10,
+    sellProfitThresholdPercent: 20,
+    sellOnAdvisoryExit: true,
+    enableTelegram: true
+  });
 
   // WhatsApp descending chronological feed & Google Sheet captured visual snapshots
   const [whatsappFeed, setWhatsappFeed] = useState<WhatsAppFeedItem[]>([]);
@@ -471,7 +518,246 @@ const EquityPage: React.FC = () => {
   useEffect(() => {
     fetchDashboardData();
     loadTelegramConfig();
+    fetchPortfolioData(true);
   }, []);
+
+  // ─── USER PORTFOLIO & STRATEGY ALERTS HANDLERS ───
+  const fetchPortfolioData = async (silent = false) => {
+    if (!silent) setIsPortfolioLoading(true);
+    try {
+      const [portRes, insRes] = await Promise.allSettled([
+        stocksAPI.getPortfolio(currentUserId),
+        stocksAPI.getPortfolioInsights(currentUserId)
+      ]);
+      if (portRes.status === 'fulfilled' && portRes.value.data?.success) {
+        const p = portRes.value.data.data;
+        setPortfolioData(p);
+        const settings = p.strategySettings || {};
+        const capping = settings.starCapping || {};
+        setStrategyForm({
+          telegramUsername: p.telegram?.username || '',
+          telegramChatId: p.telegram?.chatId || '',
+          star5: capping.star5 ?? 100000,
+          star4: capping.star4 ?? 80000,
+          star3: capping.star3 ?? 50000,
+          star2: capping.star2 ?? 30000,
+          star1: capping.star1 ?? 10000,
+          unrated: capping.unrated ?? 25000,
+          buyDipThresholdPercent: settings.buyDipThresholdPercent ?? 10,
+          sellProfitThresholdPercent: settings.sellProfitThresholdPercent ?? 20,
+          sellOnAdvisoryExit: settings.sellOnAdvisoryExit ?? true,
+          enableTelegram: settings.enableTelegram ?? true
+        });
+      }
+      if (insRes.status === 'fulfilled' && insRes.value.data?.success) {
+        setPortfolioInsights(insRes.value.data.data);
+      }
+    } catch (err: any) {
+      console.warn('Error loading portfolio:', err.message);
+    } finally {
+      setIsPortfolioLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchPortfolioData(true);
+  }, [currentUserId]);
+
+  const handleOpenAddHolding = () => {
+    setEditingHoldingId(null);
+    setHoldingForm({
+      symbol: '',
+      dematAccount: portfolioData?.dematAccounts?.[0] || 'Zerodha',
+      quantity: '',
+      avgBuyPrice: '',
+      notes: ''
+    });
+    setShowHoldingModal(true);
+  };
+
+  const handleOpenEditHolding = (h: any) => {
+    setEditingHoldingId(h.id);
+    setHoldingForm({
+      symbol: h.symbol,
+      dematAccount: h.dematAccount,
+      quantity: String(h.quantity),
+      avgBuyPrice: String(h.avgBuyPrice),
+      notes: h.notes || ''
+    });
+    setShowHoldingModal(true);
+  };
+
+  const handleSaveHolding = async () => {
+    if (!holdingForm.symbol.trim()) {
+      alert('Stock symbol is required');
+      return;
+    }
+    const qty = Number(holdingForm.quantity);
+    const price = Number(holdingForm.avgBuyPrice);
+    if (!qty || qty <= 0) {
+      alert('Please enter a valid quantity');
+      return;
+    }
+    if (!price || price <= 0) {
+      alert('Please enter a valid average buy price');
+      return;
+    }
+
+    try {
+      await stocksAPI.saveHolding({
+        userId: currentUserId,
+        holding: {
+          id: editingHoldingId || undefined,
+          symbol: holdingForm.symbol.toUpperCase().trim(),
+          dematAccount: holdingForm.dematAccount,
+          quantity: qty,
+          avgBuyPrice: price,
+          notes: holdingForm.notes
+        }
+      });
+      setShowHoldingModal(false);
+      setBannerNotice({ type: 'success', text: `Saved holding for ${holdingForm.symbol.toUpperCase()} successfully!` });
+      await fetchPortfolioData(true);
+    } catch (err: any) {
+      alert(`Failed to save holding: ${err.message}`);
+    }
+  };
+
+  const handleDeleteHolding = async (holdingId: string) => {
+    if (!window.confirm('Are you sure you want to remove this stock holding?')) return;
+    try {
+      await stocksAPI.deleteHolding(holdingId, currentUserId);
+      setBannerNotice({ type: 'success', text: 'Holding removed from portfolio.' });
+      await fetchPortfolioData(true);
+    } catch (err: any) {
+      alert(`Failed to delete holding: ${err.message}`);
+    }
+  };
+
+  const handleConfirmBulkImport = async () => {
+    if (!bulkImportText.trim()) {
+      alert('Please paste stock holding data.');
+      return;
+    }
+
+    const lines = bulkImportText.trim().split(/[\r\n]+/);
+    const parsed: any[] = [];
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith('#') || line.toLowerCase().startsWith('symbol')) continue;
+      // Split by tab, comma, or multiple spaces
+      const parts = line.split(/[,\t]+/).map(p => p.trim());
+      if (parts.length >= 3) {
+        const symbol = parts[0].toUpperCase();
+        let dematAccount = 'Zerodha';
+        let qty = 0;
+        let avgPrice = 0;
+
+        if (parts.length === 3) {
+          // Format: Symbol, Quantity, AvgBuyPrice
+          qty = Number(parts[1]);
+          avgPrice = Number(parts[2]);
+        } else {
+          // Format: Symbol, DematAccount, Quantity, AvgBuyPrice
+          dematAccount = parts[1] || 'Zerodha';
+          qty = Number(parts[2]);
+          avgPrice = Number(parts[3]);
+        }
+
+        if (symbol && qty > 0 && avgPrice > 0) {
+          parsed.push({ symbol, dematAccount, quantity: qty, avgBuyPrice: avgPrice });
+        }
+      }
+    }
+
+    if (parsed.length === 0) {
+      alert('No valid stock records found. Please ensure format is: Symbol, DematAccount, Quantity, AvgBuyPrice');
+      return;
+    }
+
+    try {
+      const res = await stocksAPI.bulkImportHoldings({
+        userId: currentUserId,
+        holdings: parsed,
+        replaceExisting: bulkReplaceExisting
+      });
+      setShowBulkImportModal(false);
+      setBulkImportText('');
+      setBannerNotice({ type: 'success', text: `Imported ${res.data?.importedCount || parsed.length} holdings into your portfolio!` });
+      await fetchPortfolioData(true);
+    } catch (err: any) {
+      alert(`Bulk import error: ${err.message}`);
+    }
+  };
+
+  const handleSaveStrategySettings = async () => {
+    try {
+      await stocksAPI.savePortfolioSettings({
+        userId: currentUserId,
+        telegram: {
+          username: strategyForm.telegramUsername.trim(),
+          chatId: strategyForm.telegramChatId.trim()
+        },
+        strategySettings: {
+          starCapping: {
+            star5: Number(strategyForm.star5) || 100000,
+            star4: Number(strategyForm.star4) || 80000,
+            star3: Number(strategyForm.star3) || 50000,
+            star2: Number(strategyForm.star2) || 30000,
+            star1: Number(strategyForm.star1) || 10000,
+            unrated: Number(strategyForm.unrated) || 25000
+          },
+          buyDipThresholdPercent: Number(strategyForm.buyDipThresholdPercent) || 10,
+          sellProfitThresholdPercent: Number(strategyForm.sellProfitThresholdPercent) || 20,
+          sellOnAdvisoryExit: strategyForm.sellOnAdvisoryExit,
+          enableTelegram: strategyForm.enableTelegram
+        }
+      });
+      setShowStrategyModal(false);
+      setBannerNotice({ type: 'success', text: 'Strategy capping rules and Telegram settings updated!' });
+      await fetchPortfolioData(true);
+    } catch (err: any) {
+      alert(`Failed to save settings: ${err.message}`);
+    }
+  };
+
+  const handleTriggerPersonalAlerts = async () => {
+    setIsEvaluatingAlerts(true);
+    try {
+      const res = await stocksAPI.evaluatePortfolioAlerts({ userId: currentUserId, forceCheck: true });
+      if (res.data?.success) {
+        const count = res.data.data?.triggeredAlerts?.length || 0;
+        setBannerNotice({
+          type: 'success',
+          text: `⚡ Evaluated portfolio! ${count} notification(s) dispatched to Telegram (@${strategyForm.telegramUsername || currentUserId}).`
+        });
+        await fetchPortfolioData(true);
+      }
+    } catch (err: any) {
+      setBannerNotice({ type: 'error', text: `Failed to trigger alerts: ${err.message}` });
+    } finally {
+      setIsEvaluatingAlerts(false);
+    }
+  };
+
+  const handleAddNewDematAccount = () => {
+    const name = prompt('Enter new Demat Account name (e.g. Fortify Demat 1, AngelOne, Upstox):');
+    if (!name || !name.trim()) return;
+    const cleanName = name.trim();
+    const existing = portfolioData?.dematAccounts || [];
+    if (existing.includes(cleanName)) {
+      alert('This Demat account name already exists.');
+      return;
+    }
+    const updated = [...existing, cleanName];
+    stocksAPI.savePortfolioSettings({
+      userId: currentUserId,
+      dematAccounts: updated
+    }).then(() => {
+      fetchPortfolioData(true);
+      setBannerNotice({ type: 'success', text: `Added Demat Account "${cleanName}"` });
+    });
+  };
 
   // 3. Periodic Auto-Refresh for Quotes & Signals
   useEffect(() => {
@@ -1568,6 +1854,16 @@ const EquityPage: React.FC = () => {
               Needs Resolution ({clarifications.length})
             </button>
           )}
+          <button 
+            className={`tab-btn ${activeTab === 'portfolio' ? 'active' : ''}`}
+            onClick={() => {
+              setActiveTab('portfolio');
+              fetchPortfolioData(true);
+            }}
+            style={{ color: '#4f46e5', fontWeight: 700 }}
+          >
+            💼 My Portfolio &amp; Alerts ({portfolioData?.holdings?.length || 0})
+          </button>
         </div>
 
         <input 
@@ -1934,6 +2230,328 @@ const EquityPage: React.FC = () => {
               ))}
             </div>
           )}
+        </div>
+      ) : activeTab === 'portfolio' ? (
+        /* 12c. User Portfolio & Personalized Strategy Alerts View */
+        <div className="portfolio-container">
+          {/* Header Bar */}
+          <div className="portfolio-header-bar">
+            <div className="portfolio-user-info">
+              <div className="portfolio-user-badge">
+                👤 User: <strong>{currentUserId}</strong>
+              </div>
+              {portfolioData?.telegram?.username ? (
+                <a
+                  href="https://t.me/dealsequity"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="portfolio-telegram-badge active"
+                  title="Direct 1-to-1 and topic alerts active"
+                >
+                  📱 Telegram: @{portfolioData.telegram.username.replace(/^@/, '')} (Active)
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  className="portfolio-telegram-badge inactive"
+                  onClick={() => setShowStrategyModal(true)}
+                  title="Click to configure Telegram username for automated trade alerts"
+                >
+                  ⚠️ Telegram Not Configured (Click to set @username)
+                </button>
+              )}
+            </div>
+
+            <div className="portfolio-action-btns">
+              <button
+                type="button"
+                className="btn-outline"
+                style={{ borderColor: '#4f46e5', color: '#4f46e5', fontWeight: 600 }}
+                onClick={() => setShowStrategyModal(true)}
+              >
+                ⚙️ Strategy &amp; Capping Rules
+              </button>
+              <button
+                type="button"
+                className="btn-outline"
+                style={{ borderColor: '#059669', color: '#059669', fontWeight: 600 }}
+                onClick={() => setShowBulkImportModal(true)}
+              >
+                📤 Import Excel / CSV
+              </button>
+              <button
+                type="button"
+                className="btn-primary"
+                style={{ background: '#4f46e5', color: '#fff', fontWeight: 600 }}
+                onClick={handleOpenAddHolding}
+              >
+                ➕ Add Stock Holding
+              </button>
+              <button
+                type="button"
+                className="btn-outline"
+                style={{ borderColor: '#dc2626', color: '#dc2626', fontWeight: 600 }}
+                onClick={handleTriggerPersonalAlerts}
+                disabled={isEvaluatingAlerts}
+              >
+                {isEvaluatingAlerts ? '⏳ Evaluating...' : '⚡ Check & Dispatch Alerts Now'}
+              </button>
+            </div>
+          </div>
+
+          {/* Portfolio Metrics Grid */}
+          <div className="portfolio-metrics-grid">
+            <div className="portfolio-metric-card">
+              <span className="portfolio-metric-label">Total Invested</span>
+              <span className="portfolio-metric-value">
+                ₹{(portfolioInsights?.portfolioSummary?.totalInvested || 0).toLocaleString('en-IN')}
+              </span>
+              <span className="portfolio-metric-sub">Across all Demat accounts</span>
+            </div>
+
+            <div className="portfolio-metric-card">
+              <span className="portfolio-metric-label">Current Market Value</span>
+              <span className="portfolio-metric-value">
+                ₹{(portfolioInsights?.portfolioSummary?.totalCurrentValue || 0).toLocaleString('en-IN')}
+              </span>
+              <span className="portfolio-metric-sub">Live CMP Valuation</span>
+            </div>
+
+            <div className="portfolio-metric-card">
+              <span className="portfolio-metric-label">Overall Unrealized P&amp;L</span>
+              <span
+                className="portfolio-metric-value"
+                style={{
+                  color: (portfolioInsights?.portfolioSummary?.totalPnlAmount || 0) >= 0 ? '#16a34a' : '#dc2626'
+                }}
+              >
+                {(portfolioInsights?.portfolioSummary?.totalPnlPercent || 0) >= 0 ? '+' : ''}
+                {portfolioInsights?.portfolioSummary?.totalPnlPercent || 0}%
+              </span>
+              <span className="portfolio-metric-sub" style={{ color: (portfolioInsights?.portfolioSummary?.totalPnlAmount || 0) >= 0 ? '#16a34a' : '#dc2626' }}>
+                ₹{(portfolioInsights?.portfolioSummary?.totalPnlAmount || 0).toLocaleString('en-IN')}
+              </span>
+            </div>
+
+            <div className="portfolio-metric-card">
+              <span className="portfolio-metric-label">Total Holdings</span>
+              <span className="portfolio-metric-value">
+                {portfolioData?.holdings?.length || 0}
+              </span>
+              <span className="portfolio-metric-sub">
+                {portfolioInsights?.portfolioSummary?.uniqueStocksCount || 0} Unique Stocks
+              </span>
+            </div>
+
+            <div className="portfolio-metric-card">
+              <span className="portfolio-metric-label">Strategy Action Triggers</span>
+              <span className="portfolio-metric-value" style={{ color: '#4f46e5' }}>
+                {(portfolioInsights?.aggregatedPositions || []).filter((p: any) => p.strategyStatus === 'BUY_DIP' || p.strategyStatus === 'SELL_PROFIT').length}
+              </span>
+              <span className="portfolio-metric-sub">
+                {(portfolioInsights?.aggregatedPositions || []).filter((p: any) => p.strategyStatus === 'BUY_DIP').length} Buy Dips • {(portfolioInsights?.aggregatedPositions || []).filter((p: any) => p.strategyStatus === 'SELL_PROFIT').length} Profit Targets
+              </span>
+            </div>
+          </div>
+
+          {/* Demat Account Filter Chips */}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+            <div className="portfolio-demat-bar">
+              <button
+                type="button"
+                className={`portfolio-demat-chip ${selectedDematAccount === 'ALL' ? 'active' : ''}`}
+                onClick={() => setSelectedDematAccount('ALL')}
+              >
+                All Demat Accounts ({portfolioData?.holdings?.length || 0})
+              </button>
+              {(portfolioData?.dematAccounts || []).map((acc: string) => {
+                const count = (portfolioData?.holdings || []).filter((h: any) => h.dematAccount === acc).length;
+                return (
+                  <button
+                    key={acc}
+                    type="button"
+                    className={`portfolio-demat-chip ${selectedDematAccount === acc ? 'active' : ''}`}
+                    onClick={() => setSelectedDematAccount(acc)}
+                  >
+                    🏢 {acc} ({count})
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                className="portfolio-demat-chip"
+                style={{ borderStyle: 'dashed', borderColor: '#4f46e5', color: '#4f46e5' }}
+                onClick={handleAddNewDematAccount}
+              >
+                + Add Demat Account
+              </button>
+            </div>
+
+            <div style={{ fontSize: '12px', color: '#64748b' }}>
+              Conviction Caps: 5★ ₹{(strategyForm.star5 / 1000).toFixed(0)}k | 4★ ₹{(strategyForm.star4 / 1000).toFixed(0)}k | Dip: {strategyForm.buyDipThresholdPercent}% | Profit: +{strategyForm.sellProfitThresholdPercent}%
+            </div>
+          </div>
+
+          {/* Holdings & Strategy Alert Table */}
+          <div className="portfolio-table-wrapper">
+            {isPortfolioLoading && !portfolioData ? (
+              <div style={{ padding: '40px', textAlign: 'center', color: '#64748b' }}>
+                ⏳ Loading your portfolio holdings and evaluating CMP insights...
+              </div>
+            ) : (portfolioData?.holdings || []).length === 0 ? (
+              <div style={{ padding: '40px 20px', textAlign: 'center', color: '#64748b' }}>
+                <div style={{ fontSize: '32px', marginBottom: '8px' }}>💼</div>
+                <div style={{ fontWeight: 700, fontSize: '16px', color: '#0f172a' }}>Your Portfolio is Empty</div>
+                <div style={{ fontSize: '13px', marginTop: '4px', maxWidth: '420px', margin: '6px auto 16px' }}>
+                  Add your stock holdings from Fortify, Zerodha, Groww, or other Demat accounts to track conviction allocation caps and get personal Telegram dip/profit alerts.
+                </div>
+                <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
+                  <button type="button" className="btn-primary" onClick={handleOpenAddHolding}>
+                    ➕ Add Stock Holding
+                  </button>
+                  <button type="button" className="btn-outline" onClick={() => setShowBulkImportModal(true)}>
+                    📤 Import Excel / CSV
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <table className="portfolio-table">
+                <thead>
+                  <tr>
+                    <th>Stock / Symbol</th>
+                    <th>Demat Account</th>
+                    <th>Qty &amp; Avg Buy</th>
+                    <th>Invested</th>
+                    <th>Live CMP</th>
+                    <th>P&amp;L (%)</th>
+                    <th>Conviction Cap</th>
+                    <th>Strategy Status</th>
+                    <th style={{ textAlign: 'center' }}>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(portfolioData.holdings || [])
+                    .filter((h: any) => selectedDematAccount === 'ALL' || h.dematAccount === selectedDematAccount)
+                    .map((h: any) => {
+                      const pos = (portfolioInsights?.aggregatedPositions || []).find((p: any) => p.symbol === h.symbol) || null;
+                      const cmp = pos?.cmp || 0;
+                      const pnlPercent = h.avgBuyPrice > 0 && cmp > 0 ? (((cmp - h.avgBuyPrice) / h.avgBuyPrice) * 100) : 0;
+                      const pnlAmount = cmp > 0 ? ((cmp - h.avgBuyPrice) * h.quantity) : 0;
+                      const starRating = pos?.starRating || 0;
+                      const maxCap = pos?.maxCap || 25000;
+                      const totalInvestedInStock = pos?.totalInvested || h.investedAmount;
+                      const capFillPercent = Math.min(100, Math.round((totalInvestedInStock / maxCap) * 100));
+                      const isCapReached = totalInvestedInStock >= maxCap;
+
+                      // Strategy Status
+                      const buyDipThreshold = Number(strategyForm.buyDipThresholdPercent || 10);
+                      const isDip = pnlPercent <= -buyDipThreshold && !isCapReached && cmp > 0;
+                      const isProfitMet = pnlPercent >= Number(strategyForm.sellProfitThresholdPercent || 20) && cmp > 0;
+                      const isAdvisoryExit = pos?.advisoryStatus === 'TRIGGERED' || (pos?.advisoryAction || '').includes('SELL');
+
+                      return (
+                        <tr key={h.id}>
+                          <td>
+                            <div className="portfolio-stock-name">{h.symbol}</div>
+                            <div className="portfolio-stock-company">
+                              {starRating > 0 ? `⭐ ${starRating}★ Conviction` : 'Unrated'}
+                              {pos?.companyName ? ` • ${pos.companyName}` : ''}
+                            </div>
+                          </td>
+                          <td>
+                            <span style={{ background: '#f1f5f9', padding: '3px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 600, color: '#334155' }}>
+                              {h.dematAccount}
+                            </span>
+                          </td>
+                          <td>
+                            <div style={{ fontWeight: 600 }}>{h.quantity} shares</div>
+                            <div style={{ fontSize: '11px', color: '#64748b' }}>@ ₹{h.avgBuyPrice.toLocaleString('en-IN')}</div>
+                          </td>
+                          <td style={{ fontWeight: 700 }}>
+                            ₹{h.investedAmount.toLocaleString('en-IN')}
+                          </td>
+                          <td>
+                            <div style={{ fontWeight: 700, color: '#0f172a' }}>
+                              {cmp > 0 ? `₹${cmp.toLocaleString('en-IN')}` : 'Fetching...'}
+                            </div>
+                          </td>
+                          <td>
+                            <div style={{ fontWeight: 700, color: pnlPercent >= 0 ? '#16a34a' : '#dc2626' }}>
+                              {pnlPercent >= 0 ? '+' : ''}{pnlPercent.toFixed(1)}%
+                            </div>
+                            <div style={{ fontSize: '11px', color: pnlAmount >= 0 ? '#16a34a' : '#dc2626' }}>
+                              {pnlAmount >= 0 ? '+' : ''}₹{Math.round(pnlAmount).toLocaleString('en-IN')}
+                            </div>
+                          </td>
+                          <td>
+                            <div className="portfolio-cap-container">
+                              <div className="portfolio-cap-bar">
+                                <div
+                                  className="portfolio-cap-fill"
+                                  style={{
+                                    width: `${capFillPercent}%`,
+                                    background: isCapReached ? '#94a3b8' : '#4f46e5'
+                                  }}
+                                />
+                              </div>
+                              <div className="portfolio-cap-text">
+                                <span>₹{(totalInvestedInStock / 1000).toFixed(0)}k / ₹{(maxCap / 1000).toFixed(0)}k</span>
+                                <span>{capFillPercent}%</span>
+                              </div>
+                            </div>
+                          </td>
+                          <td>
+                            {isDip ? (
+                              <span className="portfolio-strategy-badge buy_dip" title={`CMP down ${Math.abs(pnlPercent).toFixed(1)}% and cap has room. Recommend accumulating next tranche!`}>
+                                🟢 Dip Buy Eligible
+                              </span>
+                            ) : isAdvisoryExit ? (
+                              <span className="portfolio-strategy-badge sell_profit" title="WhatsApp / Advisory issued SELL/EXIT call for this stock">
+                                🚨 Advisory Exit
+                              </span>
+                            ) : isProfitMet ? (
+                              <span className="portfolio-strategy-badge sell_profit" title={`Profit target of +${strategyForm.sellProfitThresholdPercent}% met. Consider booking profit!`}>
+                                🎯 Profit Target Met
+                              </span>
+                            ) : isCapReached ? (
+                              <span className="portfolio-strategy-badge cap_reached" title="Star rating capital cap reached. Buy alerts paused.">
+                                ⚪ Cap Reached
+                              </span>
+                            ) : (
+                              <span className="portfolio-strategy-badge hold" title="Within normal fluctuation range.">
+                                🟡 Holding
+                              </span>
+                            )}
+                          </td>
+                          <td style={{ textAlign: 'center' }}>
+                            <div style={{ display: 'inline-flex', gap: '4px' }}>
+                              <button
+                                type="button"
+                                className="btn-outline"
+                                style={{ padding: '3px 8px', fontSize: '11px' }}
+                                onClick={() => handleOpenEditHolding(h)}
+                                title="Edit holding quantity or buy price"
+                              >
+                                ✏️
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-outline"
+                                style={{ padding: '3px 8px', fontSize: '11px', color: '#dc2626', borderColor: '#fca5a5' }}
+                                onClick={() => handleDeleteHolding(h.id)}
+                                title="Delete holding"
+                              >
+                                🗑️
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                </tbody>
+              </table>
+            )}
+          </div>
         </div>
       ) : (
         /* 13. Signals Container: Supports both Touch Cards & Full Table */
@@ -2592,6 +3210,358 @@ const EquityPage: React.FC = () => {
               </button>
               <button className="btn-secondary" onClick={() => setShowWhatsAppStatusModal(false)}>
                 Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 1: Add / Edit Holding */}
+      {showHoldingModal && (
+        <div className="modal-overlay" onClick={() => setShowHoldingModal(false)}>
+          <div className="portfolio-modal-content" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>{editingHoldingId ? '✏️ Edit Stock Holding' : '➕ Add Stock Holding'}</h3>
+              <button className="modal-close-btn" onClick={() => setShowHoldingModal(false)}>✕</button>
+            </div>
+            <div className="portfolio-modal-body">
+              <div className="portfolio-form-row">
+                <div className="portfolio-form-group">
+                  <label className="portfolio-form-label">Stock Symbol / Ticker *</label>
+                  <input
+                    type="text"
+                    className="portfolio-form-input"
+                    placeholder="e.g. LLOYDSME, ACUTAAS, HDFCLIFE"
+                    value={holdingForm.symbol}
+                    onChange={(e) => setHoldingForm({ ...holdingForm, symbol: e.target.value.toUpperCase() })}
+                    disabled={Boolean(editingHoldingId)}
+                  />
+                  <span style={{ fontSize: '11px', color: '#64748b' }}>NSE/BSE recognized symbol</span>
+                </div>
+
+                <div className="portfolio-form-group">
+                  <label className="portfolio-form-label">Demat Account *</label>
+                  <select
+                    className="portfolio-form-input"
+                    value={holdingForm.dematAccount}
+                    onChange={(e) => setHoldingForm({ ...holdingForm, dematAccount: e.target.value })}
+                  >
+                    {(portfolioData?.dematAccounts || ['Zerodha', 'Groww', 'Fortify Demat 1', 'Fortify Demat 2']).map((acc: string) => (
+                      <option key={acc} value={acc}>{acc}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="portfolio-form-row">
+                <div className="portfolio-form-group">
+                  <label className="portfolio-form-label">Quantity (Shares) *</label>
+                  <input
+                    type="number"
+                    className="portfolio-form-input"
+                    placeholder="e.g. 20"
+                    value={holdingForm.quantity}
+                    onChange={(e) => setHoldingForm({ ...holdingForm, quantity: e.target.value })}
+                  />
+                </div>
+
+                <div className="portfolio-form-group">
+                  <label className="portfolio-form-label">Average Buy Price (₹) *</label>
+                  <input
+                    type="number"
+                    step="0.05"
+                    className="portfolio-form-input"
+                    placeholder="e.g. 1800"
+                    value={holdingForm.avgBuyPrice}
+                    onChange={(e) => setHoldingForm({ ...holdingForm, avgBuyPrice: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              {Number(holdingForm.quantity) > 0 && Number(holdingForm.avgBuyPrice) > 0 && (
+                <div style={{ background: '#f8fafc', padding: '10px 14px', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '13px' }}>
+                  💰 Total Invested: <strong>₹{(Number(holdingForm.quantity) * Number(holdingForm.avgBuyPrice)).toLocaleString('en-IN')}</strong>
+                </div>
+              )}
+
+              <div className="portfolio-form-group">
+                <label className="portfolio-form-label">Notes (Optional)</label>
+                <input
+                  type="text"
+                  className="portfolio-form-input"
+                  placeholder="e.g. Long term tranche 1, SIP, etc."
+                  value={holdingForm.notes}
+                  onChange={(e) => setHoldingForm({ ...holdingForm, notes: e.target.value })}
+                />
+              </div>
+            </div>
+
+            <div className="modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+              <button className="btn-secondary" onClick={() => setShowHoldingModal(false)}>
+                Cancel
+              </button>
+              <button className="btn-primary" style={{ background: '#4f46e5' }} onClick={handleSaveHolding}>
+                {editingHoldingId ? 'Update Holding' : 'Save to Portfolio'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 2: Bulk Import Excel / CSV */}
+      {showBulkImportModal && (
+        <div className="modal-overlay" onClick={() => setShowBulkImportModal(false)}>
+          <div className="portfolio-modal-content" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>📤 Bulk Import Holdings from Excel / CSV</h3>
+              <button className="modal-close-btn" onClick={() => setShowBulkImportModal(false)}>✕</button>
+            </div>
+            <div className="portfolio-modal-body">
+              <div style={{ fontSize: '13px', color: '#475569', lineHeight: 1.5 }}>
+                Paste tabular data directly from <strong>Excel</strong> or <strong>CSV</strong>.
+                <div style={{ marginTop: '6px', fontSize: '12px', background: '#f8fafc', padding: '8px 12px', borderRadius: '6px', fontFamily: 'monospace' }}>
+                  Symbol, DematAccount, Quantity, AvgBuyPrice<br />
+                  LLOYDSME, Zerodha, 20, 1800<br />
+                  ACUTAAS, Groww, 5, 3940<br />
+                  HDFCLIFE, Fortify Demat 1, 50, 565
+                </div>
+              </div>
+
+              <div className="portfolio-form-group">
+                <label className="portfolio-form-label">Paste Table or CSV Data:</label>
+                <textarea
+                  className="portfolio-form-input"
+                  style={{ minHeight: '140px', fontFamily: 'monospace', fontSize: '12px' }}
+                  placeholder={`Symbol, DematAccount, Quantity, AvgBuyPrice\nLLOYDSME, Zerodha, 20, 1800\nACUTAAS, Groww, 5, 3940`}
+                  value={bulkImportText}
+                  onChange={(e) => setBulkImportText(e.target.value)}
+                />
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <input
+                  type="checkbox"
+                  id="replaceHoldings"
+                  checked={bulkReplaceExisting}
+                  onChange={(e) => setBulkReplaceExisting(e.target.checked)}
+                />
+                <label htmlFor="replaceHoldings" style={{ fontSize: '13px', color: '#334155', cursor: 'pointer' }}>
+                  Replace all existing holdings (uncheck to append or update)
+                </label>
+              </div>
+            </div>
+
+            <div className="modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+              <button className="btn-secondary" onClick={() => setShowBulkImportModal(false)}>
+                Cancel
+              </button>
+              <button className="btn-success" style={{ background: '#059669' }} onClick={handleConfirmBulkImport}>
+                Parse &amp; Import Holdings
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 3: Strategy & Capping Settings */}
+      {showStrategyModal && (
+        <div className="modal-overlay" onClick={() => setShowStrategyModal(false)}>
+          <div className="portfolio-modal-content" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>⚙️ Configurable Strategy &amp; Capping Rules</h3>
+              <button className="modal-close-btn" onClick={() => setShowStrategyModal(false)}>✕</button>
+            </div>
+            <div className="portfolio-modal-body">
+              {/* Telegram User Section */}
+              <div style={{ background: '#eff6ff', padding: '12px 16px', borderRadius: '8px', border: '1px solid #bfdbfe' }}>
+                <div style={{ fontWeight: 700, fontSize: '13px', color: '#1e40af', marginBottom: '8px' }}>
+                  📱 Personalized Telegram Alerts Routing
+                </div>
+                <div className="portfolio-form-row">
+                  <div className="portfolio-form-group">
+                    <label className="portfolio-form-label">Telegram Username *</label>
+                    <input
+                      type="text"
+                      className="portfolio-form-input"
+                      placeholder="@your_username"
+                      value={strategyForm.telegramUsername}
+                      onChange={(e) => setStrategyForm({ ...strategyForm, telegramUsername: e.target.value })}
+                    />
+                  </div>
+                  <div className="portfolio-form-group">
+                    <label className="portfolio-form-label">Telegram Chat ID (Optional)</label>
+                    <input
+                      type="text"
+                      className="portfolio-form-input"
+                      placeholder="Auto-detected on /start"
+                      value={strategyForm.telegramChatId}
+                      onChange={(e) => setStrategyForm({ ...strategyForm, telegramChatId: e.target.value })}
+                    />
+                  </div>
+                </div>
+                <div style={{ fontSize: '11px', color: '#3b82f6', marginTop: '6px' }}>
+                  💡 <strong>Tip:</strong> Send <code>/start</code> to our Telegram Bot to automatically link your 1-to-1 chat ID for direct alerts! Fallback tags <code>@{strategyForm.telegramUsername || 'username'}</code> in the Stocks group.
+                </div>
+              </div>
+
+              {/* Star-Rating Capital Allocation Caps */}
+              <div>
+                <div style={{ fontWeight: 700, fontSize: '13px', color: '#0f172a', marginBottom: '4px' }}>
+                  ⭐ Conviction Allocation Capping (Budget per Stock)
+                </div>
+                <div style={{ fontSize: '12px', color: '#64748b', marginBottom: '10px' }}>
+                  Star ratings are parsed automatically from WhatsApp &amp; Sheets scraping across all users. Configure your maximum capital ceiling per stock conviction rating:
+                </div>
+
+                <div className="portfolio-form-row" style={{ marginBottom: '10px' }}>
+                  <div className="portfolio-form-group">
+                    <label className="portfolio-form-label">5★ Stocks Max Cap (₹)</label>
+                    <input
+                      type="number"
+                      step="5000"
+                      className="portfolio-form-input"
+                      value={strategyForm.star5}
+                      onChange={(e) => setStrategyForm({ ...strategyForm, star5: Number(e.target.value) })}
+                    />
+                    <span style={{ fontSize: '11px', color: '#64748b' }}>e.g. ₹1,00,000 (1 Lakh)</span>
+                  </div>
+
+                  <div className="portfolio-form-group">
+                    <label className="portfolio-form-label">4★ Stocks Max Cap (₹)</label>
+                    <input
+                      type="number"
+                      step="5000"
+                      className="portfolio-form-input"
+                      value={strategyForm.star4}
+                      onChange={(e) => setStrategyForm({ ...strategyForm, star4: Number(e.target.value) })}
+                    />
+                    <span style={{ fontSize: '11px', color: '#64748b' }}>e.g. ₹80,000 (80k)</span>
+                  </div>
+                </div>
+
+                <div className="portfolio-form-row" style={{ marginBottom: '10px' }}>
+                  <div className="portfolio-form-group">
+                    <label className="portfolio-form-label">3★ Stocks Max Cap (₹)</label>
+                    <input
+                      type="number"
+                      step="5000"
+                      className="portfolio-form-input"
+                      value={strategyForm.star3}
+                      onChange={(e) => setStrategyForm({ ...strategyForm, star3: Number(e.target.value) })}
+                    />
+                    <span style={{ fontSize: '11px', color: '#64748b' }}>e.g. ₹50,000 (50k)</span>
+                  </div>
+
+                  <div className="portfolio-form-group">
+                    <label className="portfolio-form-label">2★ Stocks Max Cap (₹)</label>
+                    <input
+                      type="number"
+                      step="5000"
+                      className="portfolio-form-input"
+                      value={strategyForm.star2}
+                      onChange={(e) => setStrategyForm({ ...strategyForm, star2: Number(e.target.value) })}
+                    />
+                    <span style={{ fontSize: '11px', color: '#64748b' }}>e.g. ₹30,000</span>
+                  </div>
+                </div>
+
+                <div className="portfolio-form-row">
+                  <div className="portfolio-form-group">
+                    <label className="portfolio-form-label">1★ Stocks Max Cap (₹)</label>
+                    <input
+                      type="number"
+                      step="2000"
+                      className="portfolio-form-input"
+                      value={strategyForm.star1}
+                      onChange={(e) => setStrategyForm({ ...strategyForm, star1: Number(e.target.value) })}
+                    />
+                    <span style={{ fontSize: '11px', color: '#64748b' }}>e.g. ₹10,000</span>
+                  </div>
+
+                  <div className="portfolio-form-group">
+                    <label className="portfolio-form-label">Unrated Stocks Max Cap (₹)</label>
+                    <input
+                      type="number"
+                      step="5000"
+                      className="portfolio-form-input"
+                      value={strategyForm.unrated}
+                      onChange={(e) => setStrategyForm({ ...strategyForm, unrated: Number(e.target.value) })}
+                    />
+                    <span style={{ fontSize: '11px', color: '#64748b' }}>e.g. ₹25,000</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Thresholds */}
+              <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: '14px' }}>
+                <div style={{ fontWeight: 700, fontSize: '13px', color: '#0f172a', marginBottom: '8px' }}>
+                  🎯 Buy Dip &amp; Sell Profit Thresholds
+                </div>
+
+                <div className="portfolio-form-row">
+                  <div className="portfolio-form-group">
+                    <label className="portfolio-form-label">Buy Dip Threshold (%)</label>
+                    <input
+                      type="number"
+                      step="1"
+                      className="portfolio-form-input"
+                      value={strategyForm.buyDipThresholdPercent}
+                      onChange={(e) => setStrategyForm({ ...strategyForm, buyDipThresholdPercent: Number(e.target.value) })}
+                    />
+                    <span style={{ fontSize: '11px', color: '#64748b' }}>
+                      Alert if price drops <strong>{strategyForm.buyDipThresholdPercent}%</strong> below your avg buy price &amp; cap has room
+                    </span>
+                  </div>
+
+                  <div className="portfolio-form-group">
+                    <label className="portfolio-form-label">Sell Profit Booking Threshold (%)</label>
+                    <input
+                      type="number"
+                      step="1"
+                      className="portfolio-form-input"
+                      value={strategyForm.sellProfitThresholdPercent}
+                      onChange={(e) => setStrategyForm({ ...strategyForm, sellProfitThresholdPercent: Number(e.target.value) })}
+                    />
+                    <span style={{ fontSize: '11px', color: '#64748b' }}>
+                      Alert to book profit when price rises <strong>+{strategyForm.sellProfitThresholdPercent}%</strong> above your avg buy price
+                    </span>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '12px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <input
+                      type="checkbox"
+                      id="sellAdvisory"
+                      checked={strategyForm.sellOnAdvisoryExit}
+                      onChange={(e) => setStrategyForm({ ...strategyForm, sellOnAdvisoryExit: e.target.checked })}
+                    />
+                    <label htmlFor="sellAdvisory" style={{ fontSize: '13px', color: '#334155', cursor: 'pointer' }}>
+                      Also alert sell when WhatsApp/Advisory issues SELL / EXIT for stocks in your portfolio
+                    </label>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <input
+                      type="checkbox"
+                      id="enableTg"
+                      checked={strategyForm.enableTelegram}
+                      onChange={(e) => setStrategyForm({ ...strategyForm, enableTelegram: e.target.checked })}
+                    />
+                    <label htmlFor="enableTg" style={{ fontSize: '13px', color: '#334155', cursor: 'pointer' }}>
+                      Enable automated Telegram notifications
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+              <button className="btn-secondary" onClick={() => setShowStrategyModal(false)}>
+                Cancel
+              </button>
+              <button className="btn-primary" style={{ background: '#4f46e5' }} onClick={handleSaveStrategySettings}>
+                Save Strategy Settings
               </button>
             </div>
           </div>

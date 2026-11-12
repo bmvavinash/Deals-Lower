@@ -10,6 +10,7 @@ const {
   resolveClarification, 
   getBestInsights 
 } = require('../database/stocksMultiDB');
+const { saveTelegramUserLink } = require('../database/userPortfolioDB');
 const { generateBestInsights, formatTelegramInsightsMessage } = require('./stockInsightsAggregator');
 const { getModuleLogger } = require('../logger/logger');
 
@@ -46,14 +47,60 @@ function initStockTelegramBot(token = null) {
     // Command: /start
     botInstance.onText(/\/start/, (msg) => {
       const chatId = msg.chat.id;
-      const welcome = `📈 *Welcome to Equity Stock Insights Hub Bot*!\n\n` +
+      const username = msg.from?.username || '';
+      if (username) {
+        saveTelegramUserLink(username, chatId, msg.from || {});
+      }
+
+      let welcome = `📈 *Welcome to Equity Stock Insights Hub Bot*!\n\n` +
         `• *Forward Stock Calls*: Forward any trade advisory message from WhatsApp or other channels here.\n` +
         `• */insights*: View top aggregated high-conviction insights.\n` +
         `• */signals*: View recent active stock signals with live CMP.\n` +
+        `• */myportfolio*: View your personal portfolio holdings, P&L & strategy alerts.\n` +
         `• */doubts*: View pending questions/unclear stock names.\n` +
         `• */resolve [ID] [SYMBOL]*: Resolve unmapped company ticker.\n` +
         `• */status*: Check database and scraper metrics.`;
+
+      if (username) {
+        welcome += `\n\n✅ *Personal Alerts Activated*: Linked to @${username}. You will receive direct notifications for *Buy Dips* and *Profit Targets* according to your conviction star-capping rules!`;
+      }
       botInstance.sendMessage(chatId, welcome, { parse_mode: 'Markdown' });
+    });
+
+    // Command: /myportfolio
+    botInstance.onText(/\/myportfolio/, async (msg) => {
+      const chatId = msg.chat.id;
+      const username = msg.from?.username || '';
+      try {
+        const { evaluateUserPortfolio } = require('./userPortfolioAlertService');
+        const evalResult = await evaluateUserPortfolio(username ? `@${username}` : 'default_user', { dispatchTelegram: false, forceCheck: true });
+        
+        if (!evalResult.aggregatedPositions || evalResult.aggregatedPositions.length === 0) {
+          return botInstance.sendMessage(chatId, `💼 *Portfolio is empty*.\nAdd your stock holdings on the web dashboard to start tracking and receive automated dip & profit alerts!`, { parse_mode: 'Markdown' });
+        }
+
+        const summary = evalResult.portfolioSummary;
+        let text = `💼 *Personal Portfolio Overview* (@${username || 'default_user'}):\n` +
+          `━━━━━━━━━━━━━━━━━━━━\n` +
+          `• *Invested*: ₹${summary.totalInvested.toLocaleString('en-IN')}\n` +
+          `• *Current Value*: ₹${summary.totalCurrentValue.toLocaleString('en-IN')}\n` +
+          `• *Overall P&L*: ${summary.totalPnlPercent >= 0 ? '+' : ''}${summary.totalPnlPercent}% (₹${summary.totalPnlAmount.toLocaleString('en-IN')})\n` +
+          `• *Stocks Tracked*: ${summary.uniqueStocksCount}\n\n` +
+          `📊 *Holdings Breakdown:*\n`;
+
+        evalResult.aggregatedPositions.slice(0, 10).forEach((pos, idx) => {
+          const pnlStr = pos.pnlPercent >= 0 ? `+${pos.pnlPercent}%` : `${pos.pnlPercent}%`;
+          const starIcon = pos.starRating > 0 ? `${pos.starRating}★` : 'Unrated';
+          const badge = pos.strategyStatus === 'BUY_DIP' ? '🟢 BUY DIP' : (pos.strategyStatus === 'SELL_PROFIT' ? '🔴 PROFIT TARGET' : (pos.isCapReached ? '⚪ CAP REACHED' : '🟡 HOLD'));
+          text += `${idx + 1}. *${pos.symbol}* (${starIcon}) — ${badge}\n`;
+          text += `   CMP: ₹${pos.cmp} | Avg: ₹${pos.weightedAvgBuyPrice} | P&L: *${pnlStr}*\n`;
+          text += `   Invested: ₹${pos.totalInvested.toLocaleString('en-IN')} / ₹${pos.maxCap.toLocaleString('en-IN')} Cap\n\n`;
+        });
+
+        botInstance.sendMessage(chatId, text, { parse_mode: 'Markdown' });
+      } catch (err) {
+        botInstance.sendMessage(chatId, `❌ Error fetching portfolio: ${err.message}`);
+      }
     });
 
     // Command: /insights

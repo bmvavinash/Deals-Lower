@@ -1,0 +1,419 @@
+const fs = require('fs');
+const path = require('path');
+const { getModuleLogger } = require('../logger/logger');
+
+const logger = getModuleLogger('userPortfolioDB');
+
+const BACKUP_DIR = path.join(__dirname, 'backups');
+const BACKUP_FILE = path.join(BACKUP_DIR, 'user_portfolios.json');
+const TELEGRAM_USERS_FILE = path.join(BACKUP_DIR, 'telegram_users.json');
+
+// In-memory cache for fast, sub-5ms responses
+const memoryPortfolios = new Map();
+const telegramUserMap = new Map(); // username (lowercase) -> { chatId, username, firstName, linkedAt }
+
+// Ensure backup directory exists
+if (!fs.existsSync(BACKUP_DIR)) {
+  fs.mkdirSync(BACKUP_DIR, { recursive: true });
+}
+
+// Default strategy settings per user
+const DEFAULT_STRATEGY_SETTINGS = {
+  starCapping: {
+    star5: 100000, // ₹1,00,000 for 5-star
+    star4: 80000,  // ₹80,000 for 4-star
+    star3: 50000,  // ₹50,000 for 3-star
+    star2: 30000,  // ₹30,000 for 2-star
+    star1: 10000,  // ₹10,000 for 1-star
+    unrated: 25000 // ₹25,000 for unrated
+  },
+  buyDipThresholdPercent: 10,   // Alert buy if price drops 10% below avg buy price
+  sellProfitThresholdPercent: 20, // Alert sell if price gains 20% above avg buy price
+  sellOnAdvisoryExit: true,     // Alert sell if WhatsApp/Advisory triggers EXIT/SELL for held stock
+  enableTelegram: true,
+  cooldownHours: 12
+};
+
+const DEFAULT_DEMAT_ACCOUNTS = ['Zerodha', 'Groww', 'Fortify Demat 1', 'Fortify Demat 2'];
+
+/**
+ * Load local backup into memory on startup
+ */
+function loadLocalData() {
+  try {
+    if (fs.existsSync(BACKUP_FILE)) {
+      const raw = fs.readFileSync(BACKUP_FILE, 'utf8');
+      const data = JSON.parse(raw);
+      if (typeof data === 'object' && data !== null) {
+        Object.entries(data).forEach(([userId, portfolio]) => {
+          memoryPortfolios.set(userId, portfolio);
+        });
+        logger.info(`Loaded ${memoryPortfolios.size} user portfolios from local backup.`);
+      }
+    }
+  } catch (err) {
+    logger.warn('Failed to load user portfolios local backup:', { error: err.message });
+  }
+
+  try {
+    if (fs.existsSync(TELEGRAM_USERS_FILE)) {
+      const raw = fs.readFileSync(TELEGRAM_USERS_FILE, 'utf8');
+      const data = JSON.parse(raw);
+      if (typeof data === 'object' && data !== null) {
+        Object.entries(data).forEach(([username, info]) => {
+          telegramUserMap.set(username.toLowerCase().replace(/^@/, ''), info);
+        });
+        logger.info(`Loaded ${telegramUserMap.size} telegram user mappings from local backup.`);
+      }
+    }
+  } catch (err) {
+    logger.warn('Failed to load telegram users backup:', { error: err.message });
+  }
+}
+
+// Initial load
+loadLocalData();
+
+/**
+ * Persist in-memory state to disk
+ */
+function persistToDisk() {
+  try {
+    const portfoliosObj = {};
+    for (const [userId, portfolio] of memoryPortfolios.entries()) {
+      portfoliosObj[userId] = portfolio;
+    }
+    fs.writeFileSync(BACKUP_FILE, JSON.stringify(portfoliosObj, null, 2), 'utf8');
+
+    const telegramObj = {};
+    for (const [username, info] of telegramUserMap.entries()) {
+      telegramObj[username] = info;
+    }
+    fs.writeFileSync(TELEGRAM_USERS_FILE, JSON.stringify(telegramObj, null, 2), 'utf8');
+  } catch (err) {
+    logger.error('Failed to persist user portfolios to disk:', { error: err.message });
+  }
+}
+
+/**
+ * Lazy get Firebase DB reference
+ */
+function getFirebaseRef(pathStr) {
+  try {
+    const admin = require('firebase-admin');
+    if (admin.apps && admin.apps.length > 0) {
+      return admin.database().ref(pathStr);
+    }
+  } catch (_) {}
+  return null;
+}
+
+/**
+ * Clean user ID for safe database path keys
+ */
+function cleanKey(raw) {
+  return String(raw || 'default_user').replace(/[.#$[\]]/g, '_').toLowerCase();
+}
+
+/**
+ * Get or initialize user portfolio
+ */
+async function getUserPortfolio(userId = 'default_user') {
+  const key = cleanKey(userId);
+  let portfolio = memoryPortfolios.get(key);
+
+  if (!portfolio) {
+    // Try fetching from Firebase RTDB with short timeout
+    const ref = getFirebaseRef(`stocks/user_portfolios/${key}`);
+    if (ref) {
+      try {
+        const snap = await Promise.race([
+          ref.once('value'),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('Firebase timeout')), 2000))
+        ]);
+        if (snap && snap.exists()) {
+          portfolio = snap.val();
+        }
+      } catch (err) {
+        logger.debug('Firebase read timed out for portfolio, using default template');
+      }
+    }
+  }
+
+  if (!portfolio) {
+    portfolio = {
+      userId: key,
+      email: key.includes('@') ? key : `${key}@lowerdeal.com`,
+      telegram: {
+        username: '',
+        chatId: ''
+      },
+      dematAccounts: [...DEFAULT_DEMAT_ACCOUNTS],
+      strategySettings: { ...DEFAULT_STRATEGY_SETTINGS },
+      holdings: [],
+      alertsHistory: [],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+    memoryPortfolios.set(key, portfolio);
+    persistToDisk();
+  }
+
+  // Ensure fields are properly structured with defaults
+  if (!portfolio.strategySettings) {
+    portfolio.strategySettings = { ...DEFAULT_STRATEGY_SETTINGS };
+  } else {
+    portfolio.strategySettings.starCapping = {
+      ...DEFAULT_STRATEGY_SETTINGS.starCapping,
+      ...(portfolio.strategySettings.starCapping || {})
+    };
+  }
+
+  if (!Array.isArray(portfolio.dematAccounts) || portfolio.dematAccounts.length === 0) {
+    portfolio.dematAccounts = [...DEFAULT_DEMAT_ACCOUNTS];
+  }
+
+  if (!Array.isArray(portfolio.holdings)) {
+    portfolio.holdings = [];
+  }
+
+  if (!Array.isArray(portfolio.alertsHistory)) {
+    portfolio.alertsHistory = [];
+  }
+
+  return portfolio;
+}
+
+/**
+ * Save user portfolio
+ */
+async function saveUserPortfolio(userId = 'default_user', updates = {}) {
+  const key = cleanKey(userId);
+  const existing = await getUserPortfolio(key);
+
+  const updated = {
+    ...existing,
+    ...updates,
+    updatedAt: new Date().toISOString()
+  };
+
+  memoryPortfolios.set(key, updated);
+  persistToDisk();
+
+  // Async sync to Firebase RTDB
+  const ref = getFirebaseRef(`stocks/user_portfolios/${key}`);
+  if (ref) {
+    ref.set(updated).catch(err => {
+      logger.warn('Failed to sync user portfolio to Firebase:', { error: err.message });
+    });
+  }
+
+  return updated;
+}
+
+/**
+ * Update strategy settings for a user
+ */
+async function updateStrategySettings(userId = 'default_user', settings = {}) {
+  const portfolio = await getUserPortfolio(userId);
+  portfolio.strategySettings = {
+    ...portfolio.strategySettings,
+    ...settings,
+    starCapping: {
+      ...(portfolio.strategySettings?.starCapping || DEFAULT_STRATEGY_SETTINGS.starCapping),
+      ...(settings.starCapping || {})
+    }
+  };
+  return saveUserPortfolio(userId, portfolio);
+}
+
+/**
+ * Add or update single holding
+ */
+async function addOrUpdateHolding(userId = 'default_user', holding = {}) {
+  const portfolio = await getUserPortfolio(userId);
+  const holdings = portfolio.holdings || [];
+
+  const symbol = String(holding.symbol || '').toUpperCase().trim();
+  if (!symbol) {
+    throw new Error('Stock symbol is required');
+  }
+
+  const quantity = Math.max(0, Number(holding.quantity) || 0);
+  const avgBuyPrice = Math.max(0, Number(holding.avgBuyPrice) || 0);
+  const investedAmount = quantity * avgBuyPrice;
+  const dematAccount = String(holding.dematAccount || 'Zerodha').trim();
+
+  const holdingId = holding.id || `h_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
+  const existingIndex = holdings.findIndex(h => h.id === holdingId || (h.symbol === symbol && h.dematAccount === dematAccount));
+
+  const holdingRecord = {
+    id: holdingId,
+    symbol,
+    dematAccount,
+    quantity,
+    avgBuyPrice,
+    investedAmount,
+    notes: holding.notes || '',
+    updatedAt: new Date().toISOString()
+  };
+
+  if (existingIndex >= 0) {
+    holdings[existingIndex] = {
+      ...holdings[existingIndex],
+      ...holdingRecord
+    };
+  } else {
+    holdings.push({
+      ...holdingRecord,
+      createdAt: new Date().toISOString()
+    });
+  }
+
+  portfolio.holdings = holdings;
+  return saveUserPortfolio(userId, portfolio);
+}
+
+/**
+ * Delete a holding
+ */
+async function deleteHolding(userId = 'default_user', holdingId) {
+  const portfolio = await getUserPortfolio(userId);
+  portfolio.holdings = (portfolio.holdings || []).filter(h => h.id !== holdingId);
+  return saveUserPortfolio(userId, portfolio);
+}
+
+/**
+ * Bulk import holdings (from CSV/Excel parsed array)
+ */
+async function bulkImportHoldings(userId = 'default_user', newHoldings = [], replaceExisting = false) {
+  const portfolio = await getUserPortfolio(userId);
+  const existingHoldings = replaceExisting ? [] : (portfolio.holdings || []);
+
+  const importedList = [];
+  for (const item of newHoldings) {
+    const symbol = String(item.symbol || item.Symbol || item.ticker || '').toUpperCase().trim();
+    if (!symbol) continue;
+
+    const quantity = Math.max(0, Number(item.quantity || item.Qty || item.Quantity || 0));
+    const avgBuyPrice = Math.max(0, Number(item.avgBuyPrice || item.AvgPrice || item.Price || item.BuyPrice || 0));
+    const dematAccount = String(item.dematAccount || item.Account || item.Demat || 'Zerodha').trim();
+    const notes = item.notes || item.Notes || '';
+
+    const holdingId = `h_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
+    const record = {
+      id: holdingId,
+      symbol,
+      dematAccount,
+      quantity,
+      avgBuyPrice,
+      investedAmount: quantity * avgBuyPrice,
+      notes,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+
+    // Replace if same symbol & dematAccount already exists
+    const idx = existingHoldings.findIndex(h => h.symbol === symbol && h.dematAccount === dematAccount);
+    if (idx >= 0) {
+      existingHoldings[idx] = { ...existingHoldings[idx], ...record, id: existingHoldings[idx].id };
+      importedList.push(existingHoldings[idx]);
+    } else {
+      existingHoldings.push(record);
+      importedList.push(record);
+    }
+  }
+
+  portfolio.holdings = existingHoldings;
+  await saveUserPortfolio(userId, portfolio);
+  return {
+    importedCount: importedList.length,
+    totalHoldings: existingHoldings.length,
+    holdings: existingHoldings
+  };
+}
+
+/**
+ * Save Telegram User Link from Bot interaction (/start)
+ */
+function saveTelegramUserLink(username, chatId, extra = {}) {
+  if (!username) return null;
+  const cleanUser = String(username).toLowerCase().replace(/^@/, '').trim();
+  const info = {
+    username: cleanUser,
+    chatId: String(chatId),
+    firstName: extra.first_name || '',
+    lastName: extra.last_name || '',
+    linkedAt: new Date().toISOString()
+  };
+
+  telegramUserMap.set(cleanUser, info);
+  persistToDisk();
+
+  // Async sync to Firebase RTDB
+  const ref = getFirebaseRef(`stocks/telegram_users/${cleanUser}`);
+  if (ref) {
+    ref.set(info).catch(err => {
+      logger.warn('Failed to sync telegram user to Firebase:', { error: err.message });
+    });
+  }
+
+  logger.info(`Linked Telegram user @${cleanUser} -> chatId: ${chatId}`);
+  return info;
+}
+
+/**
+ * Get Telegram ChatId for a Username
+ */
+function getTelegramChatIdForUsername(username) {
+  if (!username) return null;
+  const cleanUser = String(username).toLowerCase().replace(/^@/, '').trim();
+  const info = telegramUserMap.get(cleanUser);
+  return info?.chatId || null;
+}
+
+/**
+ * Get all users with portfolios
+ */
+function getAllUserPortfolios() {
+  const list = [];
+  for (const [userId, portfolio] of memoryPortfolios.entries()) {
+    list.push(portfolio);
+  }
+  return list;
+}
+
+/**
+ * Record alert sent in user history to enforce cooldown
+ */
+async function recordUserAlert(userId, alertRecord) {
+  const portfolio = await getUserPortfolio(userId);
+  if (!portfolio.alertsHistory) portfolio.alertsHistory = [];
+  portfolio.alertsHistory.unshift({
+    id: `alt_${Date.now()}`,
+    ...alertRecord,
+    sentAt: new Date().toISOString()
+  });
+
+  // Keep last 100 alerts
+  if (portfolio.alertsHistory.length > 100) {
+    portfolio.alertsHistory = portfolio.alertsHistory.slice(0, 100);
+  }
+
+  return saveUserPortfolio(userId, portfolio);
+}
+
+module.exports = {
+  getUserPortfolio,
+  saveUserPortfolio,
+  updateStrategySettings,
+  addOrUpdateHolding,
+  deleteHolding,
+  bulkImportHoldings,
+  saveTelegramUserLink,
+  getTelegramChatIdForUsername,
+  getAllUserPortfolios,
+  recordUserAlert,
+  DEFAULT_STRATEGY_SETTINGS,
+  DEFAULT_DEMAT_ACCOUNTS
+};

@@ -709,4 +709,167 @@ router.post('/scheduler/trigger-sheets', async (req, res) => {
   }
 });
 
+// ─────────────────────────────────────────────────────────────────────────────
+// USER PORTFOLIO & PERSONALIZED STRATEGY ALERTS ENDPOINTS
+// ─────────────────────────────────────────────────────────────────────────────
+
+const {
+  getUserPortfolio,
+  saveUserPortfolio,
+  updateStrategySettings,
+  addOrUpdateHolding,
+  deleteHolding,
+  bulkImportHoldings
+} = require('../../../database/userPortfolioDB');
+const { evaluateUserPortfolio } = require('../../../services/userPortfolioAlertService');
+
+/**
+ * GET /api/stocks/portfolio
+ * Get user's stock portfolio, holdings, Demat accounts, and strategy settings
+ */
+router.get('/portfolio', async (req, res) => {
+  try {
+    const userId = req.query.userId || req.headers['x-user-id'] || 'default_user';
+    const portfolio = await getUserPortfolio(userId);
+    res.json({
+      success: true,
+      data: portfolio
+    });
+  } catch (error) {
+    logger.error('Error fetching user portfolio:', { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/stocks/portfolio/settings
+ * Update strategy settings and Telegram configuration for user
+ */
+router.post('/portfolio/settings', async (req, res) => {
+  try {
+    const { userId = 'default_user', telegram, strategySettings, dematAccounts } = req.body;
+    const updates = {};
+    if (telegram) updates.telegram = telegram;
+    if (dematAccounts && Array.isArray(dematAccounts)) updates.dematAccounts = dematAccounts;
+
+    let saved = await saveUserPortfolio(userId, updates);
+    if (strategySettings) {
+      saved = await updateStrategySettings(userId, strategySettings);
+    }
+
+    res.json({
+      success: true,
+      data: saved,
+      message: 'Portfolio settings updated successfully.'
+    });
+  } catch (error) {
+    logger.error('Error updating portfolio settings:', { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/stocks/portfolio/holdings
+ * Add or update a stock holding
+ */
+router.post('/portfolio/holdings', async (req, res) => {
+  try {
+    const { userId = 'default_user', holding } = req.body;
+    if (!holding || !holding.symbol) {
+      return res.status(400).json({ success: false, error: 'Stock symbol is required.' });
+    }
+
+    const saved = await addOrUpdateHolding(userId, holding);
+    res.json({
+      success: true,
+      data: saved,
+      message: `Holding for ${holding.symbol} saved successfully.`
+    });
+  } catch (error) {
+    logger.error('Error saving holding:', { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * DELETE /api/stocks/portfolio/holdings/:id
+ * Delete a stock holding
+ */
+router.delete('/portfolio/holdings/:id', async (req, res) => {
+  try {
+    const userId = req.query.userId || req.headers['x-user-id'] || 'default_user';
+    const holdingId = req.params.id;
+
+    const saved = await deleteHolding(userId, holdingId);
+    res.json({
+      success: true,
+      data: saved,
+      message: 'Holding deleted successfully.'
+    });
+  } catch (error) {
+    logger.error('Error deleting holding:', { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/stocks/portfolio/bulk-import
+ * Bulk import holdings from Excel/CSV parsed records
+ */
+router.post('/portfolio/bulk-import', async (req, res) => {
+  try {
+    const { userId = 'default_user', holdings = [], replaceExisting = false } = req.body;
+    if (!Array.isArray(holdings) || holdings.length === 0) {
+      return res.status(400).json({ success: false, error: 'Holdings array cannot be empty.' });
+    }
+
+    const result = await bulkImportHoldings(userId, holdings, replaceExisting);
+    res.json({
+      success: true,
+      ...result,
+      message: `Successfully imported ${result.importedCount} holdings.`
+    });
+  } catch (error) {
+    logger.error('Error bulk importing holdings:', { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * GET /api/stocks/portfolio/insights
+ * Real-time evaluation of user holdings against live CMP and scraped multi-source insights
+ */
+router.get('/portfolio/insights', async (req, res) => {
+  try {
+    const userId = req.query.userId || req.headers['x-user-id'] || 'default_user';
+    const evaluation = await evaluateUserPortfolio(userId, { dispatchTelegram: false, forceCheck: false });
+    res.json({
+      success: true,
+      data: evaluation
+    });
+  } catch (error) {
+    logger.error('Error evaluating portfolio insights:', { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/stocks/portfolio/evaluate-alerts
+ * Trigger evaluation and dispatch personal Telegram notifications for buy dips or profit targets
+ */
+router.post('/portfolio/evaluate-alerts', async (req, res) => {
+  try {
+    const { userId = 'default_user', forceCheck = false } = req.body;
+    const evaluation = await evaluateUserPortfolio(userId, { dispatchTelegram: true, forceCheck: Boolean(forceCheck) });
+    res.json({
+      success: true,
+      data: evaluation,
+      message: `Evaluated ${evaluation.aggregatedPositions?.length || 0} stocks. ${evaluation.triggeredAlerts?.length || 0} alerts dispatched.`
+    });
+  } catch (error) {
+    logger.error('Error triggering portfolio alerts:', { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 module.exports = router;

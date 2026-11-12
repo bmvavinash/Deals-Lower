@@ -197,6 +197,14 @@ async function runCMPRefresherJob(forceMarketCheck = false) {
     jobState.stocksUpdated = res.stocksRefreshed || 0;
     jobState.lastStatus = `success (${jobState.stocksUpdated} stocks refreshed)`;
     logger.info(`[Scheduler] ✅ CMP Refresher complete: ${jobState.stocksUpdated} stocks refreshed.`);
+
+    // Evaluate personalized portfolio alerts for all registered users
+    try {
+      const { evaluateAllUsersPortfolios } = require('./userPortfolioAlertService');
+      await evaluateAllUsersPortfolios({ dispatchTelegram: true });
+    } catch (portErr) {
+      logger.debug('[Scheduler] Portfolio evaluation warning:', { error: portErr.message });
+    }
   } catch (err) {
     jobState.lastStatus = 'error';
     logger.warn(`[Scheduler] CMP Refresher warning: ${err.message}`);

@@ -136,7 +136,20 @@ export const stocksAPI = {
   stopScheduler: () => api.post('/stocks/scheduler/stop'),
   triggerSchedulerWhatsApp: () => api.post('/stocks/scheduler/trigger-whatsapp'),
   triggerSchedulerCMP: () => api.post('/stocks/scheduler/trigger-cmp'),
-  triggerSchedulerSheets: () => api.post('/stocks/scheduler/trigger-sheets')
+  triggerSchedulerSheets: () => api.post('/stocks/scheduler/trigger-sheets'),
+  // User Portfolio & Personalized Alerts
+  getPortfolio: (userId?: string) => api.get('/stocks/portfolio', { params: userId ? { userId } : undefined }),
+  savePortfolioSettings: (data: { userId?: string; telegram?: any; strategySettings?: any; dematAccounts?: string[] }) =>
+    api.post('/stocks/portfolio/settings', data),
+  saveHolding: (data: { userId?: string; holding: any }) => api.post('/stocks/portfolio/holdings', data),
+  deleteHolding: (holdingId: string, userId?: string) =>
+    api.delete(`/stocks/portfolio/holdings/${holdingId}`, { params: userId ? { userId } : undefined }),
+  bulkImportHoldings: (data: { userId?: string; holdings: any[]; replaceExisting?: boolean }) =>
+    api.post('/stocks/portfolio/bulk-import', data),
+  getPortfolioInsights: (userId?: string) =>
+    api.get('/stocks/portfolio/insights', { params: userId ? { userId } : undefined }),
+  evaluatePortfolioAlerts: (data: { userId?: string; forceCheck?: boolean }) =>
+    api.post('/stocks/portfolio/evaluate-alerts', data)
 };
 
 // IPO API
