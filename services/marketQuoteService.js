@@ -272,6 +272,7 @@ async function getLiveQuote(symbol, exchange = 'NS', forceRefresh = false) {
         ticker: yahooTicker,
         exchange: exchange === 'NS' ? 'NSE' : 'BSE',
         ltp: Number(ltp.toFixed(2)),
+        price: Number(ltp.toFixed(2)),
         prevClose: Number(prevClose.toFixed(2)),
         dayChange: Number(dayChange.toFixed(2)),
         dayChangePercent: Number(dayChangePercent.toFixed(2)),

@@ -112,10 +112,15 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
 
       // Determine Live CMP
       let cmp = Number(scraped?.currentCMP || 0);
+      let dayChangePercent = Number(scraped?.dayChangePercent || 0);
+      let cmpUpdatedAt = scraped?.cmpUpdatedAt || null;
+
       if (!cmp) {
         try {
           const quote = await getLiveQuote(sym);
-          cmp = Number(quote?.price || 0);
+          cmp = Number(quote?.ltp || quote?.price || 0);
+          dayChangePercent = Number(quote?.dayChangePercent || 0);
+          cmpUpdatedAt = quote?.updatedAt || new Date().toISOString();
         } catch (_) {}
       }
 
@@ -139,6 +144,8 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
         weightedAvgBuyPrice: Math.round(weightedAvgBuy * 100) / 100,
         totalInvested: Math.round(pos.totalInvested),
         cmp,
+        dayChangePercent,
+        cmpUpdatedAt: cmpUpdatedAt || new Date().toISOString(),
         currentMarketValue: Math.round(currentMarketValue),
         pnlAmount: Math.round(pnlAmount),
         pnlPercent: Math.round(pnlPercent * 10) / 10,
@@ -313,12 +320,14 @@ async function dispatchUserTelegramAlerts(portfolio, alerts = []) {
     let delivered = false;
 
     // A. Direct Bot Message (if chat_id is available)
-    if (bot && targetChatId) {
+    if (targetChatId) {
       try {
         const directText = `${alert.title}\n\n${alert.message}\n\n_Sent to your personal Stocks Portfolio Alert Hub_`;
-        await bot.sendMessage(targetChatId, directText, { parse_mode: 'Markdown' });
-        delivered = true;
-        logger.info(`Delivered direct Telegram alert to user ${portfolio.userId} (chatId: ${targetChatId})`, { symbol: alert.symbol });
+        const dmRes = await sendRawTelegramMessage(targetChatId, directText);
+        if (dmRes.success) {
+          delivered = true;
+          logger.info(`Delivered direct Telegram alert to user ${portfolio.userId} (chatId: ${targetChatId})`, { symbol: alert.symbol });
+        }
       } catch (dmErr) {
         logger.warn(`Failed direct message to chatId ${targetChatId}, falling back to channel topic: ${dmErr.message}`);
       }
@@ -326,8 +335,10 @@ async function dispatchUserTelegramAlerts(portfolio, alerts = []) {
 
     // B. Fallback: Tag @username in the Stocks Channel Topic (@dealsequity)
     if (!delivered) {
-      const mentionTag = cleanUsername ? `@${cleanUsername}` : `User ${portfolio.userId}`;
-      const channelText = `${alert.title}\n\n${alert.message}\n\n📢 Attention: ${mentionTag} (Personal Portfolio Alert)`;
+      const mentionTag = cleanUsername ? `@${cleanUsername}` : `User ${portfolio.userId.replace(/_/g, ' ')}`;
+      const rawText = `${alert.title}\n\n${alert.message}\n\n📢 Attention: ${mentionTag} (Personal Portfolio Alert)`;
+      // Clean underscores to prevent Telegram Markdown 400 Bad Request parser error
+      const channelText = rawText.replace(/_/g, ' ');
       
       const threadId = alert.alertType === 'BUY_DIP' ? 3 : 4; // Thread 3 = buy_trades, Thread 4 = sell_trades
       const channelResult = await sendRawTelegramMessage('@dealsequity', channelText, threadId);

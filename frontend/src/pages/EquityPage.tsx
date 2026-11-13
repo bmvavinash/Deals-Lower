@@ -951,14 +951,15 @@ const EquityPage: React.FC = () => {
     });
   };
 
-  // 3. Periodic Auto-Refresh for Quotes & Signals
+  // 3. Periodic Auto-Refresh for Quotes & Signals (Auto-updates dashboard & user portfolio)
   useEffect(() => {
     if (autoRefreshIntervalSec <= 0) return;
     const interval = setInterval(() => {
       fetchDashboardData(true);
+      fetchPortfolioData(true);
     }, autoRefreshIntervalSec * 1000);
     return () => clearInterval(interval);
-  }, [autoRefreshIntervalSec]);
+  }, [autoRefreshIntervalSec, currentUserId]);
 
   // 4. Force Live Quote Refresh
   const handleForceRefreshQuotes = async () => {
@@ -971,7 +972,10 @@ const EquityPage: React.FC = () => {
         const msg = `⚡ Refreshed CMP for ${d.stocksRefreshed} stocks in ${(d.durationMs / 1000).toFixed(1)}s!`;
         setRefresherStatusMsg(msg);
         setBannerNotice({ type: 'success', text: msg });
-        await fetchDashboardData(true);
+        await Promise.allSettled([
+          fetchDashboardData(true),
+          fetchPortfolioData(true)
+        ]);
       }
     } catch (err: any) {
       setBannerNotice({
@@ -1939,7 +1943,10 @@ const EquityPage: React.FC = () => {
                     </div>
 
                     <div style={{ display: 'flex', flexDirection: 'column', marginLeft: 'auto', textAlign: 'right' }}>
-                      <span className="insight-target-label">Live CMP</span>
+                      <span className="insight-target-label" style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '4px' }}>
+                        <span className="pulse-dot" style={{ width: '6px', height: '6px', backgroundColor: '#22c55e', display: 'inline-block' }}></span>
+                        Live CMP
+                      </span>
                       <div className="insight-cmp-badge">
                         {hasCMP ? (
                           <>
@@ -1958,6 +1965,11 @@ const EquityPage: React.FC = () => {
                           'Fetching quote...'
                         )}
                       </div>
+                      {item.signal?.cmpUpdatedAt && (
+                        <span style={{ fontSize: '10px', color: '#94a3b8', marginTop: '2px', display: 'block' }}>
+                          Updated {new Date(item.signal.cmpUpdatedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -2967,9 +2979,21 @@ const EquityPage: React.FC = () => {
                             ₹{h.investedAmount.toLocaleString('en-IN')}
                           </td>
                           <td>
-                            <div style={{ fontWeight: 700, color: '#0f172a' }}>
-                              {cmp > 0 ? `₹${cmp.toLocaleString('en-IN')}` : 'Fetching...'}
+                            <div style={{ fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                              {cmp > 0 ? (
+                                <>
+                                  <span className="pulse-dot" style={{ width: '6px', height: '6px', backgroundColor: '#22c55e', display: 'inline-block' }}></span>
+                                  <span>₹{cmp.toLocaleString('en-IN')}</span>
+                                </>
+                              ) : (
+                                <span style={{ color: '#94a3b8', fontSize: '12px' }}>Fetching...</span>
+                              )}
                             </div>
+                            {pos?.dayChangePercent !== undefined && pos?.dayChangePercent !== null && cmp > 0 && (
+                              <div style={{ fontSize: '11px', color: pos.dayChangePercent >= 0 ? '#16a34a' : '#dc2626' }}>
+                                ({pos.dayChangePercent >= 0 ? '+' : ''}{pos.dayChangePercent}%)
+                              </div>
+                            )}
                           </td>
                           <td>
                             <div style={{ fontWeight: 700, color: pnlPercent >= 0 ? '#16a34a' : '#dc2626' }}>
@@ -3268,6 +3292,11 @@ const EquityPage: React.FC = () => {
                                   <span className={`cmp-change ${sig.dayChangePercent >= 0 ? 'pos' : 'neg'}`}>
                                     ({sig.dayChangePercent >= 0 ? '+' : ''}{sig.dayChangePercent}%)
                                   </span>
+                                )}
+                                {sig.cmpUpdatedAt && (
+                                  <div style={{ fontSize: '10px', color: '#94a3b8', marginTop: '2px' }}>
+                                    {new Date(sig.cmpUpdatedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
+                                  </div>
                                 )}
                               </div>
                             ) : (

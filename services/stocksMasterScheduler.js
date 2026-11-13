@@ -55,7 +55,7 @@ const schedulerState = {
   },
   cmpRefresher: {
     enabled: true,
-    intervalMinutes: 2,
+    intervalMinutes: 1,
     lastRunAt: null,
     isMarketHours: false,
     totalRuns: 0,
@@ -408,8 +408,8 @@ function startMasterScheduler(options = {}) {
   // A. Start 24/7 Telegram Ingestion Listener
   startTelegramIngestion();
 
-  // B. CMP Refresher (every 2 minutes; high-frequency during 09:00-15:30 IST, 30-min standby off-hours)
-  const cmpTask = cron.schedule('*/2 * * * *', () => {
+  // B. CMP Refresher (every 1 minute during market hours 09:00-15:30 IST, 30-min standby off-hours)
+  const cmpTask = cron.schedule('*/1 * * * *', () => {
     runCMPRefresherJob().catch(e => logger.warn('CMP job warning:', { error: e.message }));
   });
   cronTasks.push(cmpTask);
