@@ -218,6 +218,15 @@ const EquityPage: React.FC = () => {
   const [bulkImportText, setBulkImportText] = useState<string>('');
   const [bulkReplaceExisting, setBulkReplaceExisting] = useState<boolean>(false);
 
+  // Fast Multi-Broker Bulk Dump & Importer Workspace State (50-100+ Stocks)
+  const [isBulkDumpOpen, setIsBulkDumpOpen] = useState<boolean>(false);
+  const [selectedBrokerPreset, setSelectedBrokerPreset] = useState<'zerodha' | 'groww' | 'angel' | 'upstox' | 'excel' | 'auto'>('auto');
+  const [bulkDumpAccount, setBulkDumpAccount] = useState<string>('Zerodha');
+  const [bulkDumpInputText, setBulkDumpInputText] = useState<string>('');
+  const [parsedDumpHoldings, setParsedDumpHoldings] = useState<Array<{ symbol: string; dematAccount: string; quantity: number; avgBuyPrice: number }>>([]);
+  const [bulkDumpReplace, setBulkDumpReplace] = useState<boolean>(false);
+  const [isImportingDump, setIsImportingDump] = useState<boolean>(false);
+
   // Strategy Modal State
   const [showStrategyModal, setShowStrategyModal] = useState<boolean>(false);
   const [strategyForm, setStrategyForm] = useState({
@@ -687,6 +696,189 @@ const EquityPage: React.FC = () => {
       await fetchPortfolioData(true);
     } catch (err: any) {
       alert(`Bulk import error: ${err.message}`);
+    }
+  };
+
+  // ─── FAST MULTI-BROKER BULK DUMP & PARSER (50-100+ STOCKS) ───
+  const parseBrokerDump = (rawText: string, preset: string, targetAccount: string) => {
+    if (!rawText.trim()) return [];
+    const lines = rawText.trim().split(/[\r\n]+/);
+    const parsed: Array<{ symbol: string; dematAccount: string; quantity: number; avgBuyPrice: number }> = [];
+
+    const isHeaderLine = (line: string) => {
+      const lower = line.toLowerCase();
+      return (
+        lower.includes('instrument') ||
+        lower.includes('scrip name') ||
+        lower.includes('stock name') ||
+        lower.includes('avg. cost') ||
+        lower.includes('avg price') ||
+        lower.includes('buy average') ||
+        (lower.includes('symbol') && (lower.includes('qty') || lower.includes('quantity') || lower.includes('price'))) ||
+        (lower.includes('qty') && lower.includes('ltp')) ||
+        (lower.includes('shares') && lower.includes('returns'))
+      );
+    };
+
+    const cleanNum = (val: string): number => {
+      if (!val) return 0;
+      const cleaned = val.replace(/[^0-9.]/g, '');
+      return Number(cleaned) || 0;
+    };
+
+    const cleanTicker = (val: string): string => {
+      if (!val) return '';
+      let t = val
+        .replace(/^"(.*)"$/, '$1')
+        .replace(/^(NSE|BSE):/i, '')
+        .replace(/-(EQ|BE|SM)$/i, '')
+        .replace(/\.(NS|BO)$/i, '')
+        .replace(/ Ltd\.?$/i, '')
+        .replace(/ Limited$/i, '')
+        .trim();
+      return t.toUpperCase();
+    };
+
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith('#') || isHeaderLine(line)) continue;
+
+      let tokens: string[] = [];
+      if (line.includes('\t')) {
+        tokens = line.split('\t').map(t => t.trim()).filter(Boolean);
+      } else if (line.includes(',')) {
+        tokens = line.split(',').map(t => t.trim()).filter(Boolean);
+      } else {
+        tokens = line.split(/\s{2,}|\s+/).map(t => t.trim()).filter(Boolean);
+      }
+
+      if (tokens.length < 2) continue;
+
+      let symbol = '';
+      let qty = 0;
+      let avgBuy = 0;
+      let demat = targetAccount || 'Zerodha';
+
+      if (preset === 'zerodha') {
+        // Zerodha Kite / Console: Instrument, Qty., Avg. cost, LTP...
+        symbol = cleanTicker(tokens[0]);
+        qty = cleanNum(tokens[1]);
+        avgBuy = cleanNum(tokens[2]);
+        demat = targetAccount || 'Zerodha';
+      } else if (preset === 'groww') {
+        // Groww: Stock, Shares, Avg. price, Current...
+        symbol = cleanTicker(tokens[0]);
+        qty = cleanNum(tokens[1]);
+        avgBuy = cleanNum(tokens[2]);
+        demat = targetAccount || 'Groww';
+      } else if (preset === 'angel') {
+        // Angel One: Symbol, Quantity, Avg Price, LTP...
+        symbol = cleanTicker(tokens[0]);
+        qty = cleanNum(tokens[1]);
+        avgBuy = cleanNum(tokens[2]);
+        demat = targetAccount || 'Angel One';
+      } else if (preset === 'upstox') {
+        // Upstox: Scrip Name, Quantity, Buy Average, LTP...
+        symbol = cleanTicker(tokens[0]);
+        qty = cleanNum(tokens[1]);
+        avgBuy = cleanNum(tokens[2]);
+        demat = targetAccount || 'Upstox';
+      } else {
+        // Auto / Excel / CSV
+        if (tokens.length >= 4 && isNaN(Number(tokens[1].replace(/,/g, '')))) {
+          symbol = cleanTicker(tokens[0]);
+          demat = tokens[1] || targetAccount;
+          qty = cleanNum(tokens[2]);
+          avgBuy = cleanNum(tokens[3]);
+        } else if (tokens.length >= 3) {
+          symbol = cleanTicker(tokens[0]);
+          qty = cleanNum(tokens[1]);
+          avgBuy = cleanNum(tokens[2]);
+        } else if (tokens.length === 2) {
+          symbol = cleanTicker(tokens[0]);
+          qty = cleanNum(tokens[1]);
+        }
+      }
+
+      if (symbol && qty > 0 && avgBuy > 0) {
+        parsed.push({
+          symbol,
+          dematAccount: demat,
+          quantity: qty,
+          avgBuyPrice: avgBuy
+        });
+      }
+    }
+
+    return parsed;
+  };
+
+  const handleSelectBrokerPreset = (preset: 'zerodha' | 'groww' | 'angel' | 'upstox' | 'excel' | 'auto') => {
+    setSelectedBrokerPreset(preset);
+    let targetAcc = bulkDumpAccount;
+    if (preset === 'zerodha') targetAcc = 'Zerodha';
+    else if (preset === 'groww') targetAcc = 'Groww';
+    else if (preset === 'angel') targetAcc = 'Angel One';
+    else if (preset === 'upstox') targetAcc = 'Upstox';
+    setBulkDumpAccount(targetAcc);
+
+    if (bulkDumpInputText) {
+      const parsed = parseBrokerDump(bulkDumpInputText, preset, targetAcc);
+      setParsedDumpHoldings(parsed);
+    }
+  };
+
+  const handleBulkDumpTextChange = (text: string) => {
+    setBulkDumpInputText(text);
+    const parsed = parseBrokerDump(text, selectedBrokerPreset, bulkDumpAccount);
+    setParsedDumpHoldings(parsed);
+  };
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      const content = evt.target?.result as string;
+      if (content) {
+        setBulkDumpInputText(content);
+        const parsed = parseBrokerDump(content, selectedBrokerPreset, bulkDumpAccount);
+        setParsedDumpHoldings(parsed);
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const handleRemovePreviewHolding = (idx: number) => {
+    const updated = parsedDumpHoldings.filter((_, i) => i !== idx);
+    setParsedDumpHoldings(updated);
+  };
+
+  const handleExecuteBulkDumpImport = async () => {
+    if (parsedDumpHoldings.length === 0) {
+      alert('No valid stock records detected to import. Please paste or upload your portfolio rows.');
+      return;
+    }
+    setIsImportingDump(true);
+    try {
+      const res = await stocksAPI.bulkImportHoldings({
+        userId: currentUserId,
+        holdings: parsedDumpHoldings,
+        replaceExisting: bulkDumpReplace
+      });
+      const totalImported = res.data?.importedCount || parsedDumpHoldings.length;
+      setBannerNotice({
+        type: 'success',
+        text: `🎉 Successfully imported ${totalImported} stocks into ${bulkDumpAccount}! Portfolio updated with live CMP & alert monitoring.`
+      });
+      setBulkDumpInputText('');
+      setParsedDumpHoldings([]);
+      setIsBulkDumpOpen(false);
+      await fetchPortfolioData(true);
+    } catch (err: any) {
+      alert(`Bulk dump import failed: ${err.message}`);
+    } finally {
+      setIsImportingDump(false);
     }
   };
 
@@ -1217,6 +1409,24 @@ const EquityPage: React.FC = () => {
         
         {/* Prioritized Action Bar: Core buttons prominent, secondary collapsible */}
         <div className="header-actions">
+          {/* Quick Access: My Portfolio & Alerts */}
+          <button 
+            className="btn-primary"
+            style={{ backgroundColor: '#4f46e5', display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 700, boxShadow: '0 2px 4px rgba(79, 70, 229, 0.25)' }}
+            onClick={() => {
+              setActiveTab('portfolio');
+              fetchPortfolioData(true);
+              const el = document.querySelector('.portfolio-container') || document.querySelector('.filter-bar');
+              if (el) el.scrollIntoView({ behavior: 'smooth' });
+            }}
+            title="Open your personal stock portfolio, conviction star-capping rules, and Telegram dip/profit alerts"
+          >
+            <span>💼 My Portfolio</span>
+            <span style={{ fontSize: '11px', background: 'rgba(255,255,255,0.25)', padding: '1px 6px', borderRadius: '10px' }}>
+              {portfolioData?.holdings?.length || 0}
+            </span>
+          </button>
+
           {/* Priority 1: Force Refresh CMP */}
           <button 
             className="btn-primary"
@@ -1812,6 +2022,21 @@ const EquityPage: React.FC = () => {
             All Signals ({signals.length})
           </button>
           <button 
+            className={`tab-btn ${activeTab === 'portfolio' ? 'active' : ''}`}
+            onClick={() => {
+              setActiveTab('portfolio');
+              fetchPortfolioData(true);
+            }}
+            style={{ 
+              color: activeTab === 'portfolio' ? '#ffffff' : '#4f46e5',
+              backgroundColor: activeTab === 'portfolio' ? '#4f46e5' : '#eef2ff',
+              fontWeight: 700,
+              border: '1px solid #c7d2fe'
+            }}
+          >
+            💼 My Portfolio &amp; Alerts ({portfolioData?.holdings?.length || 0})
+          </button>
+          <button 
             className={`tab-btn ${activeTab === 'buy' ? 'active' : ''}`}
             onClick={() => setActiveTab('buy')}
           >
@@ -1854,16 +2079,6 @@ const EquityPage: React.FC = () => {
               Needs Resolution ({clarifications.length})
             </button>
           )}
-          <button 
-            className={`tab-btn ${activeTab === 'portfolio' ? 'active' : ''}`}
-            onClick={() => {
-              setActiveTab('portfolio');
-              fetchPortfolioData(true);
-            }}
-            style={{ color: '#4f46e5', fontWeight: 700 }}
-          >
-            💼 My Portfolio &amp; Alerts ({portfolioData?.holdings?.length || 0})
-          </button>
         </div>
 
         <input 
@@ -2265,6 +2480,25 @@ const EquityPage: React.FC = () => {
             <div className="portfolio-action-btns">
               <button
                 type="button"
+                className="btn-primary"
+                style={{
+                  background: isBulkDumpOpen ? '#1e293b' : 'linear-gradient(135deg, #2563eb 0%, #4f46e5 100%)',
+                  color: '#fff',
+                  fontWeight: 700,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  boxShadow: '0 2px 6px rgba(37, 99, 235, 0.3)'
+                }}
+                onClick={() => setIsBulkDumpOpen(!isBulkDumpOpen)}
+              >
+                <span>🚀 Fast Bulk Dump (50-100+ Stocks)</span>
+                <span style={{ fontSize: '11px', background: 'rgba(255,255,255,0.25)', padding: '1px 6px', borderRadius: '10px' }}>
+                  {isBulkDumpOpen ? 'Hide' : 'Zerodha / Groww / Angel'}
+                </span>
+              </button>
+              <button
+                type="button"
                 className="btn-outline"
                 style={{ borderColor: '#4f46e5', color: '#4f46e5', fontWeight: 600 }}
                 onClick={() => setShowStrategyModal(true)}
@@ -2298,6 +2532,257 @@ const EquityPage: React.FC = () => {
               </button>
             </div>
           </div>
+
+          {/* Fast Multi-Broker Bulk Dump & Portfolio Importer Workspace */}
+          {isBulkDumpOpen && (
+            <div className="bulk-dump-workspace" style={{ marginBottom: '16px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '10px' }}>
+                <div>
+                  <div style={{ fontSize: '16px', fontWeight: 700, color: '#1e1b4b', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <span>⚡ Fast Multi-Broker Bulk Dump &amp; Importer</span>
+                    <span style={{ fontSize: '11px', background: '#e0e7ff', color: '#3730a3', padding: '2px 8px', borderRadius: '12px', fontWeight: 600 }}>
+                      Supports 50 to 100+ Stocks
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '13px', color: '#64748b', marginTop: '2px' }}>
+                    Select rows directly from Zerodha Kite, Groww, Angel One, Upstox, or Excel, copy (<kbd>Ctrl+C</kbd>), and paste below. Symbols, quantities, and buy prices are auto-detected instantly.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsBulkDumpOpen(false)}
+                  style={{ background: 'none', border: 'none', fontSize: '18px', cursor: 'pointer', color: '#94a3b8' }}
+                  title="Close Workspace"
+                >
+                  ✕
+                </button>
+              </div>
+
+              {/* Broker Preset Tabs Bar */}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+                <div className="broker-presets-bar">
+                  <span style={{ fontSize: '12px', fontWeight: 700, color: '#475569' }}>Broker Preset:</span>
+                  <button
+                    type="button"
+                    className={`broker-preset-btn ${selectedBrokerPreset === 'zerodha' ? 'active zerodha' : ''}`}
+                    onClick={() => handleSelectBrokerPreset('zerodha')}
+                  >
+                    🔵 Zerodha Kite / Console
+                  </button>
+                  <button
+                    type="button"
+                    className={`broker-preset-btn ${selectedBrokerPreset === 'groww' ? 'active groww' : ''}`}
+                    onClick={() => handleSelectBrokerPreset('groww')}
+                  >
+                    🟢 Groww
+                  </button>
+                  <button
+                    type="button"
+                    className={`broker-preset-btn ${selectedBrokerPreset === 'angel' ? 'active angel' : ''}`}
+                    onClick={() => handleSelectBrokerPreset('angel')}
+                  >
+                    🔴 Angel One
+                  </button>
+                  <button
+                    type="button"
+                    className={`broker-preset-btn ${selectedBrokerPreset === 'upstox' ? 'active upstox' : ''}`}
+                    onClick={() => handleSelectBrokerPreset('upstox')}
+                  >
+                    🟣 Upstox
+                  </button>
+                  <button
+                    type="button"
+                    className={`broker-preset-btn ${selectedBrokerPreset === 'auto' ? 'active auto' : ''}`}
+                    onClick={() => handleSelectBrokerPreset('auto')}
+                  >
+                    ✨ Auto-Detect / Excel / CSV
+                  </button>
+                </div>
+
+                {/* File Upload Shortcut */}
+                <label className="bulk-dump-dropzone" style={{ margin: 0, padding: '4px 12px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                  <span style={{ fontSize: '14px' }}>📁</span>
+                  <span style={{ fontSize: '12px', fontWeight: 600, color: '#4338ca' }}>Upload CSV / Text File</span>
+                  <input
+                    type="file"
+                    accept=".csv,.txt,.tsv"
+                    onChange={handleFileUpload}
+                    style={{ display: 'none' }}
+                  />
+                </label>
+              </div>
+
+              {/* Format Hint Banner */}
+              <div style={{ background: '#f8fafc', borderLeft: '3px solid #6366f1', padding: '8px 12px', fontSize: '12px', color: '#475569', borderRadius: '0 6px 6px 0' }}>
+                {selectedBrokerPreset === 'zerodha' && (
+                  <span>💡 <strong>Zerodha Mode:</strong> In Kite/Console Holdings, select your table rows &amp; press Ctrl+C. Columns: <code>Instrument | Qty. | Avg. cost | LTP...</code></span>
+                )}
+                {selectedBrokerPreset === 'groww' && (
+                  <span>💡 <strong>Groww Mode:</strong> Copy holdings list from Groww web or app. Columns: <code>Stock | Shares | Avg. price | Current price...</code></span>
+                )}
+                {selectedBrokerPreset === 'angel' && (
+                  <span>💡 <strong>Angel One Mode:</strong> Copy holdings rows from Angel One web. Columns: <code>Symbol | Quantity | Avg Price | LTP...</code></span>
+                )}
+                {selectedBrokerPreset === 'upstox' && (
+                  <span>💡 <strong>Upstox Mode:</strong> Copy holdings from Upstox Pro. Columns: <code>Scrip Name | Quantity | Buy Average | LTP...</code></span>
+                )}
+                {selectedBrokerPreset === 'auto' && (
+                  <span>💡 <strong>Auto / Excel Mode:</strong> Paste any table, tab-delimited, or comma-separated rows. Formats supported: <code>SYMBOL, QTY, PRICE</code> or <code>SYMBOL, DEMAT, QTY, PRICE</code></span>
+                )}
+              </div>
+
+              {/* Destination Account & Options */}
+              <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '14px', background: '#f8fafc', padding: '10px 14px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span style={{ fontSize: '12px', fontWeight: 700, color: '#334155' }}>🏢 Assign To Demat Account:</span>
+                  <select
+                    className="portfolio-form-select"
+                    style={{ width: 'auto', padding: '4px 10px', fontSize: '12px', fontWeight: 600 }}
+                    value={bulkDumpAccount}
+                    onChange={(e) => {
+                      setBulkDumpAccount(e.target.value);
+                      if (bulkDumpInputText) {
+                        const parsed = parseBrokerDump(bulkDumpInputText, selectedBrokerPreset, e.target.value);
+                        setParsedDumpHoldings(parsed);
+                      }
+                    }}
+                  >
+                    {(portfolioData?.dematAccounts || ['Zerodha', 'Groww', 'Angel One', 'Upstox', 'Fortify Demat 1', 'Fortify Demat 2', 'HDFC Sky', 'ICICI Direct']).map((acc: string) => (
+                      <option key={acc} value={acc}>{acc}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: '#475569', cursor: 'pointer', userSelect: 'none' }}>
+                  <input
+                    type="checkbox"
+                    checked={bulkDumpReplace}
+                    onChange={(e) => setBulkDumpReplace(e.target.checked)}
+                  />
+                  <span>Replace existing holdings in entire portfolio (Clean wipe &amp; fresh import)</span>
+                </label>
+              </div>
+
+              {/* Paste Textarea */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <textarea
+                  className="portfolio-form-textarea"
+                  style={{
+                    minHeight: '130px',
+                    fontFamily: 'Consolas, Monaco, monospace',
+                    fontSize: '12px',
+                    padding: '10px 12px',
+                    border: '1px solid #cbd5e1',
+                    borderRadius: '8px',
+                    background: '#ffffff'
+                  }}
+                  placeholder={
+                    selectedBrokerPreset === 'zerodha'
+                      ? "Paste Zerodha rows here (e.g.):\nTCS\t10\t3800.00\t4100.00\t41000\t+3000\nINFY\t25\t1450.50\t1620.00\t40500\t+4237.5\nRELIANCE\t15\t2850.00\t2950.00\t..."
+                      : selectedBrokerPreset === 'groww'
+                      ? "Paste Groww rows here (e.g.):\nTATAMOTORS\t50\t940.20\t1010.00\t+3490\nITC\t100\t430.00\t465.00\t+3500\n..."
+                      : "Paste rows here (e.g. SYMBOL, QTY, PRICE or TAB-separated table from broker / Excel):\nTCS, 10, 3800\nINFY, 25, 1450.50\nRELIANCE, 15, 2850\n..."
+                  }
+                  value={bulkDumpInputText}
+                  onChange={(e) => handleBulkDumpTextChange(e.target.value)}
+                />
+              </div>
+
+              {/* Live Preview Summary & Import Action */}
+              {parsedDumpHoldings.length > 0 && (
+                <>
+                  <div className="bulk-preview-summary-card">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                      <span style={{ fontWeight: 700, fontSize: '14px', color: '#15803d' }}>
+                        ✅ {parsedDumpHoldings.length} Stocks Detected
+                      </span>
+                      <span>•</span>
+                      <span>Target: <strong>{bulkDumpAccount}</strong></span>
+                      <span>•</span>
+                      <span>
+                        Total Invested Value: <strong>₹{parsedDumpHoldings.reduce((sum, h) => sum + (h.quantity * h.avgBuyPrice), 0).toLocaleString('en-IN')}</strong>
+                      </span>
+                    </div>
+
+                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                      <button
+                        type="button"
+                        className="btn-outline"
+                        style={{ padding: '6px 12px', fontSize: '12px', borderColor: '#cbd5e1', color: '#64748b' }}
+                        onClick={() => {
+                          setBulkDumpInputText('');
+                          setParsedDumpHoldings([]);
+                        }}
+                      >
+                        Clear
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        style={{
+                          background: '#16a34a',
+                          padding: '6px 16px',
+                          fontSize: '13px',
+                          fontWeight: 700,
+                          boxShadow: '0 2px 4px rgba(22, 163, 74, 0.25)'
+                        }}
+                        onClick={handleExecuteBulkDumpImport}
+                        disabled={isImportingDump}
+                      >
+                        {isImportingDump ? '⏳ Importing...' : `📥 Import All ${parsedDumpHoldings.length} Stocks`}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Live Parsed Preview Table */}
+                  <div className="bulk-preview-table-container">
+                    <table className="portfolio-table" style={{ fontSize: '12px', margin: 0 }}>
+                      <thead>
+                        <tr>
+                          <th style={{ width: '40px' }}>#</th>
+                          <th>Symbol</th>
+                          <th>Target Demat</th>
+                          <th>Quantity</th>
+                          <th>Avg Buy Price</th>
+                          <th>Invested (₹)</th>
+                          <th style={{ width: '50px', textAlign: 'center' }}>Remove</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {parsedDumpHoldings.map((h, idx) => {
+                          const estVal = h.quantity * h.avgBuyPrice;
+                          return (
+                            <tr key={`${h.symbol}_${idx}`}>
+                              <td style={{ color: '#94a3b8' }}>{idx + 1}</td>
+                              <td style={{ fontWeight: 700, color: '#1e293b' }}>{h.symbol}</td>
+                              <td>
+                                <span style={{ background: '#f1f5f9', padding: '2px 6px', borderRadius: '4px', fontSize: '11px', color: '#475569' }}>
+                                  {h.dematAccount}
+                                </span>
+                              </td>
+                              <td style={{ fontWeight: 600 }}>{h.quantity}</td>
+                              <td>₹{h.avgBuyPrice.toLocaleString('en-IN')}</td>
+                              <td style={{ fontWeight: 700, color: '#0f172a' }}>₹{Math.round(estVal).toLocaleString('en-IN')}</td>
+                              <td style={{ textAlign: 'center' }}>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemovePreviewHolding(idx)}
+                                  style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', fontSize: '14px', padding: '2px 6px' }}
+                                  title="Remove this row"
+                                >
+                                  ✕
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
 
           {/* Portfolio Metrics Grid */}
           <div className="portfolio-metrics-grid">
@@ -2405,9 +2890,20 @@ const EquityPage: React.FC = () => {
                 <div style={{ fontSize: '13px', marginTop: '4px', maxWidth: '420px', margin: '6px auto 16px' }}>
                   Add your stock holdings from Fortify, Zerodha, Groww, or other Demat accounts to track conviction allocation caps and get personal Telegram dip/profit alerts.
                 </div>
-                <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
+                <div style={{ display: 'flex', gap: '8px', justifyContent: 'center', flexWrap: 'wrap' }}>
                   <button type="button" className="btn-primary" onClick={handleOpenAddHolding}>
-                    ➕ Add Stock Holding
+                    ➕ Add Single Stock
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    style={{ background: '#2563eb' }}
+                    onClick={() => {
+                      setIsBulkDumpOpen(true);
+                      window.scrollTo({ top: 300, behavior: 'smooth' });
+                    }}
+                  >
+                    🚀 Fast Bulk Dump (50-100+ Stocks)
                   </button>
                   <button type="button" className="btn-outline" onClick={() => setShowBulkImportModal(true)}>
                     📤 Import Excel / CSV

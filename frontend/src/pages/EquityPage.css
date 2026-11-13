@@ -2279,3 +2279,117 @@
   }
 }
 
+/* ─────────────────────────────────────────────────────────────────────────────
+   FAST MULTI-BROKER BULK DUMP & IMPORTER
+   ───────────────────────────────────────────────────────────────────────────── */
+
+.bulk-dump-workspace {
+  background: #ffffff;
+  border: 1px solid #c7d2fe;
+  border-radius: 12px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: 0 4px 6px -1px rgba(79, 70, 229, 0.08);
+}
+
+.broker-presets-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.broker-preset-btn {
+  padding: 6px 14px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  font-size: 12px;
+  font-weight: 700;
+  color: #334155;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.15s ease;
+}
+
+.broker-preset-btn:hover {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+}
+
+.broker-preset-btn.active.zerodha {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border-color: #3b82f6;
+  box-shadow: 0 0 0 1px #3b82f6;
+}
+
+.broker-preset-btn.active.groww {
+  background: #ecfdf5;
+  color: #047857;
+  border-color: #10b981;
+  box-shadow: 0 0 0 1px #10b981;
+}
+
+.broker-preset-btn.active.angel {
+  background: #fef2f2;
+  color: #b91c1c;
+  border-color: #ef4444;
+  box-shadow: 0 0 0 1px #ef4444;
+}
+
+.broker-preset-btn.active.upstox {
+  background: #faf5ff;
+  color: #7e22ce;
+  border-color: #a855f7;
+  box-shadow: 0 0 0 1px #a855f7;
+}
+
+.broker-preset-btn.active.auto {
+  background: #eef2ff;
+  color: #4338ca;
+  border-color: #6366f1;
+  box-shadow: 0 0 0 1px #6366f1;
+}
+
+.bulk-dump-dropzone {
+  border: 2px dashed #cbd5e1;
+  border-radius: 8px;
+  padding: 10px 14px;
+  text-align: center;
+  background: #f8fafc;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.bulk-dump-dropzone:hover {
+  border-color: #6366f1;
+  background: #eef2ff;
+}
+
+.bulk-preview-summary-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  padding: 10px 16px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: #166534;
+}
+
+.bulk-preview-table-container {
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+}
+
+

@@ -34,7 +34,16 @@ const DEFAULT_STRATEGY_SETTINGS = {
   cooldownHours: 12
 };
 
-const DEFAULT_DEMAT_ACCOUNTS = ['Zerodha', 'Groww', 'Fortify Demat 1', 'Fortify Demat 2'];
+const DEFAULT_DEMAT_ACCOUNTS = [
+  'Zerodha',
+  'Groww',
+  'Angel One',
+  'Upstox',
+  'Fortify Demat 1',
+  'Fortify Demat 2',
+  'HDFC Sky',
+  'ICICI Direct'
+];
 
 /**
  * Load local backup into memory on startup
@@ -284,21 +293,40 @@ async function deleteHolding(userId = 'default_user', holdingId) {
 }
 
 /**
- * Bulk import holdings (from CSV/Excel parsed array)
+ * Bulk import holdings (from CSV/Excel parsed array or multi-broker dump)
  */
 async function bulkImportHoldings(userId = 'default_user', newHoldings = [], replaceExisting = false) {
   const portfolio = await getUserPortfolio(userId);
   const existingHoldings = replaceExisting ? [] : (portfolio.holdings || []);
+  const dematAccounts = portfolio.dematAccounts || [...DEFAULT_DEMAT_ACCOUNTS];
 
   const importedList = [];
   for (const item of newHoldings) {
-    const symbol = String(item.symbol || item.Symbol || item.ticker || '').toUpperCase().trim();
+    let rawSymbol = String(item.symbol || item.Symbol || item.ticker || item.Instrument || item.Stock || '').trim();
+    if (!rawSymbol) continue;
+
+    // Clean broker symbols (strip NSE:, BSE:, -EQ, .NS, quotes)
+    let symbol = rawSymbol
+      .replace(/^"(.*)"$/, '$1')
+      .replace(/^(NSE|BSE):/i, '')
+      .replace(/-(EQ|BE|SM)$/i, '')
+      .replace(/\.(NS|BO)$/i, '')
+      .toUpperCase()
+      .trim();
+
     if (!symbol) continue;
 
-    const quantity = Math.max(0, Number(item.quantity || item.Qty || item.Quantity || 0));
-    const avgBuyPrice = Math.max(0, Number(item.avgBuyPrice || item.AvgPrice || item.Price || item.BuyPrice || 0));
-    const dematAccount = String(item.dematAccount || item.Account || item.Demat || 'Zerodha').trim();
+    const quantity = Math.max(0, Number(String(item.quantity || item.Qty || item.Quantity || item.Shares || 0).replace(/[^\d.]/g, '')));
+    const avgBuyPrice = Math.max(0, Number(String(item.avgBuyPrice || item.AvgPrice || item.Price || item.BuyPrice || item['Avg. cost'] || item['Avg. price'] || 0).replace(/[^\d.]/g, '')));
+    const dematAccount = String(item.dematAccount || item.Account || item.Demat || item.Broker || 'Zerodha').trim();
     const notes = item.notes || item.Notes || '';
+
+    if (quantity <= 0 || avgBuyPrice <= 0) continue;
+
+    // Auto-register new Demat account if not already present
+    if (dematAccount && !dematAccounts.includes(dematAccount)) {
+      dematAccounts.push(dematAccount);
+    }
 
     const holdingId = `h_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
     const record = {
@@ -325,10 +353,12 @@ async function bulkImportHoldings(userId = 'default_user', newHoldings = [], rep
   }
 
   portfolio.holdings = existingHoldings;
+  portfolio.dematAccounts = dematAccounts;
   await saveUserPortfolio(userId, portfolio);
   return {
     importedCount: importedList.length,
     totalHoldings: existingHoldings.length,
+    dematAccounts,
     holdings: existingHoldings
   };
 }
