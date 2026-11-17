@@ -226,6 +226,7 @@ const lazyRoute = (moduleRelativePath) => {
 const safeMount = (routePath, moduleRelativePath) => {
   const handler = lazyRoute(moduleRelativePath);
   app.use(`/api${routePath}`, handler);
+  app.use(`/api/api${routePath}`, handler); // Fallback shield against accidental double /api/api prefix
   app.use(routePath, handler);
 };
 
@@ -336,6 +337,20 @@ try {
 } catch (daemonError) {
   logger.error('Failed to auto-start Local Daemon helper', { error: daemonError.message });
 }
+
+// Auto-start Daemon Watchdog Service (lightweight status monitor & multi-device notification sync)
+try {
+  const watchdogTimer = setTimeout(() => {
+    try {
+      const { daemonWatchdogService } = require('../../services/daemonWatchdogService');
+      daemonWatchdogService.start();
+      logger.info('🛡️ Daemon Watchdog Service auto-started.');
+    } catch (wdErr) {
+      logger.warn('Failed to start Daemon Watchdog Service:', wdErr.message);
+    }
+  }, 4000);
+  if (watchdogTimer.unref) watchdogTimer.unref();
+} catch (_) {}
 
 // Error handling middleware
 app.use((err, req, res, next) => {

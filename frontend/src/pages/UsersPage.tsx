@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import './UsersPage.css';
 
-const API_BASE_URL = '/api';
+const API_BASE_URL = '';
 
 interface UserProfile {
   email: string;

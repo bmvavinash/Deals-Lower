@@ -3,7 +3,8 @@ import { useLocation } from 'react-router-dom';
 import './Banners.css';
 import BannerCarousel from '../components/Deals/BannerCarousel';
 
-const API_BASE_URL = '/api';
+// Empty string since fetch endpoints already prefix /api/...
+const API_BASE_URL = '';
 
 const buildBannerKey = (banner = {}) => {
   const platform = (banner.platform || '').trim().toLowerCase();

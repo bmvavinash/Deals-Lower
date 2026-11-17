@@ -285,6 +285,83 @@ router.post('/slot-deals/trigger', async (req, res, next) => {
   }
 });
 
+/**
+ * GET /api/notifications/portal
+ * Returns multi-device synchronized portal notifications from Firebase RTDB
+ */
+router.get('/portal', async (req, res, next) => {
+  try {
+    const { portalNotificationDB } = require('../../../database/firebaseDB/portalNotificationDB');
+    const limit = parseInt(req.query.limit, 10) || 50;
+    const result = await portalNotificationDB.getNotifications(limit);
+    res.json(result);
+  } catch (error) {
+    logger.error('Error fetching portal notifications', { error: error.message });
+    next(error);
+  }
+});
+
+/**
+ * POST /api/notifications/portal/:id/read
+ * Mark a portal notification as read
+ */
+router.post('/portal/:id/read', async (req, res, next) => {
+  try {
+    const { portalNotificationDB } = require('../../../database/firebaseDB/portalNotificationDB');
+    const result = await portalNotificationDB.markAsRead(req.params.id);
+    res.json(result);
+  } catch (error) {
+    logger.error('Error marking portal notification as read', { error: error.message });
+    next(error);
+  }
+});
+
+/**
+ * DELETE /api/notifications/portal
+ * Clear all portal notifications or only resolved ones
+ */
+router.delete('/portal', async (req, res, next) => {
+  try {
+    const { portalNotificationDB } = require('../../../database/firebaseDB/portalNotificationDB');
+    const onlyResolved = req.query.onlyResolved === 'true';
+    const result = await portalNotificationDB.clearNotifications(onlyResolved);
+    res.json(result);
+  } catch (error) {
+    logger.error('Error clearing portal notifications', { error: error.message });
+    next(error);
+  }
+});
+
+/**
+ * GET /api/notifications/daemon-status
+ * Get real-time status of local daemon, upcoming sale slots & multi-device peers
+ */
+router.get('/daemon-status', async (req, res, next) => {
+  try {
+    const { daemonWatchdogService } = require('../../../services/daemonWatchdogService');
+    const status = await daemonWatchdogService.getStatus();
+    res.json({ success: true, data: status });
+  } catch (error) {
+    logger.error('Error fetching daemon status', { error: error.message });
+    next(error);
+  }
+});
+
+/**
+ * POST /api/notifications/watchdog-check
+ * Trigger an immediate watchdog evaluation check
+ */
+router.post('/watchdog-check', async (req, res, next) => {
+  try {
+    const { daemonWatchdogService } = require('../../../services/daemonWatchdogService');
+    const result = await daemonWatchdogService.performCheck();
+    res.json(result);
+  } catch (error) {
+    logger.error('Error performing watchdog check', { error: error.message });
+    next(error);
+  }
+});
+
 module.exports = router;
 
 

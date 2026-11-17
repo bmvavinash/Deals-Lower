@@ -56,7 +56,9 @@ for (let i = 0; i < args.length; i++) {
 
 logger.info('====================================================');
 logger.info('🌟 DEALS OPTIMISED - HYBRID DAEMON ACTIVE 🌟');
+const instanceId = process.env.DAEMON_INSTANCE_ID || `${daemonType}-${os.hostname()}-${process.pid}`;
 logger.info(`Daemon Type: ${daemonType.toUpperCase()} (${os.hostname()} - ${os.platform()})`);
+logger.info(`Instance ID: ${instanceId}`);
 logger.info(`Execution Role: ${runnerRole.toUpperCase()}`);
 logger.info(`Force Run Stale Triggers: ${processStaleCommands}`);
 logger.info('====================================================');
@@ -173,18 +175,31 @@ function startCommandListener() {
         return resolve();
       }
 
-      // Lock the command instantly in RTDB
+      // Atomically claim the command in RTDB using a Firebase transaction (multi-device safe)
+      let lockAcquired = false;
       try {
-        await queueRef.child(key).update({
-          status: 'running',
-          startedAt: new Date().toISOString(),
-          executorId: `${daemonType}-runner-${runnerRole}`,
-          executorType: daemonType,
-          executorHost: os.hostname(),
-          productCode: commandData.productCode || freshVal.productCode || null
+        const txnResult = await queueRef.child(key).transaction((current) => {
+          if (!current || current.status !== 'pending') {
+            return undefined; // Abort: already claimed or completed by peer device
+          }
+          current.status = 'running';
+          current.startedAt = new Date().toISOString();
+          current.executorId = instanceId;
+          current.executorType = daemonType;
+          current.executorHost = os.hostname();
+          if (commandData.productCode || (freshVal && freshVal.productCode)) {
+            current.productCode = commandData.productCode || freshVal.productCode;
+          }
+          return current;
         });
+        lockAcquired = txnResult.committed;
       } catch (err) {
-        logger.error(`Failed to lock command ${key}:`, err);
+        logger.error(`Failed to atomically claim command ${key}:`, err);
+        return resolve();
+      }
+
+      if (!lockAcquired) {
+        logger.info(`⚡ Multi-device coordination: Command ${key} was claimed by peer device. Skipping.`);
         return resolve();
       }
 
@@ -388,14 +403,38 @@ function startCommandListener() {
   queueRef.on('child_changed', handleCommandCandidate);
 
   // Proactive self-healing periodic sweep every 15s to guarantee 0% dropped commands
+  // and auto-recover tasks if a worker device goes down
   setInterval(async () => {
     try {
+      // 1. Process pending commands
       const snap = await queueRef.orderByChild('status').equalTo('pending').limitToLast(25).once('value');
       if (snap.exists()) {
         const items = snap.val();
         for (const [key, val] of Object.entries(items)) {
           if (val && val.status === 'pending') {
             handleCommandCandidate({ key, val: () => val });
+          }
+        }
+      }
+
+      // 2. Multi-device failover: Auto-recover orphaned running commands if executor device died
+      const runningSnap = await queueRef.orderByChild('status').equalTo('running').limitToLast(10).once('value');
+      if (runningSnap.exists()) {
+        const runningItems = runningSnap.val();
+        const now = Date.now();
+        for (const [key, item] of Object.entries(runningItems)) {
+          if (item && item.startedAt) {
+            const ageMs = now - new Date(item.startedAt).getTime();
+            // If running for > 8 mins and executor is another host
+            if (ageMs > 8 * 60 * 1000 && item.executorHost !== os.hostname()) {
+              logger.warn(`⚠️ [FAILOVER] Orphaned command detected: "${item.name}" (${key}) started ${Math.round(ageMs / 60000)}m ago by ${item.executorId}. Resetting to pending for peer recovery...`);
+              await queueRef.child(key).update({
+                status: 'pending',
+                recoveredAt: new Date().toISOString(),
+                recoveredBy: instanceId,
+                previousExecutor: item.executorId
+              });
+            }
           }
         }
       }
@@ -438,8 +477,36 @@ function rescheduleJobs(schedulerConfig) {
   logger.info(`Schedules Updated - Active Deals Mode: ${isActiveDeals}`);
   logger.info(`Intervals - Bulk: ${bulkInterval}h, Bot: ${botInterval}h, Favorites: ${favoritesInterval}h, DB Updates: ${dbInterval}h, Banners: ${bannersInterval}h, Deal Tracker: ${dealsTrackingInterval}h`);
 
-  const triggerLocalJob = (jobName, commandLine) => {
-    logger.info(`⏰ Triggering scheduled cron job: "${jobName}"`);
+  const triggerLocalJob = async (jobName, commandLine, lockTtlMs = 600000) => {
+    // Distributed Cron Lock using Firebase RTDB transaction
+    const lockKey = jobName.toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+    const lockRef = db.ref(`cron_locks/${lockKey}`);
+    const now = Date.now();
+    let lockAcquired = false;
+
+    try {
+      const txnRes = await lockRef.transaction((current) => {
+        if (current && current.lockedUntil && current.lockedUntil > now) {
+          return undefined; // Job is locked / ran by peer daemon
+        }
+        return {
+          lockedBy: instanceId,
+          lockedHost: os.hostname(),
+          lockedAt: new Date().toISOString(),
+          lockedUntil: now + lockTtlMs
+        };
+      });
+      lockAcquired = txnRes.committed;
+    } catch (e) {
+      logger.warn(`Distributed lock check error for "${jobName}": ${e.message}`);
+    }
+
+    if (!lockAcquired) {
+      logger.info(`⏭️ [CRON REDUNDANCY] "${jobName}" is already executed/locked by peer daemon instance. Skipping duplicate run on ${os.hostname()}.`);
+      return;
+    }
+
+    logger.info(`⏰ Triggering scheduled cron job: "${jobName}" (Lock acquired by ${instanceId})`);
     exec(commandLine, { cwd: path.join(__dirname, '../'), maxBuffer: 1024 * 1024 * 50 }, (error, stdout, stderr) => {
       if (error) {
         logger.error(`Cron job "${jobName}" execution failed:`, error.message);
@@ -453,7 +520,7 @@ function rescheduleJobs(schedulerConfig) {
   if (runnerRole === 'all' || runnerRole === 'promoCards' || runnerRole === 'bot') {
     const slotCronExpr = schedulerConfig.slotDealsCron || '*/15 * * * *';
     const job = cron.schedule(slotCronExpr, () => {
-      triggerLocalJob('Slot & Deal Web Notifier', 'node actions/slot-deals-runner.js --slot=all');
+      triggerLocalJob('Slot & Deal Web Notifier', 'node actions/slot-deals-runner.js --slot=all --check-platforms');
     });
     activeCronJobs.set('slotDealsNotifier', job);
     logger.info(`[Slot & Deal Web Notifier] scheduled on cron: "${slotCronExpr}"`);
@@ -562,7 +629,8 @@ function startConfigListener() {
 }
 
 function startHeartbeat() {
-  logger.info(`💖 Starting [${daemonType.toUpperCase()}] daemon heartbeat updater...`);
+  logger.info(`💖 Starting [${daemonType.toUpperCase()}] daemon heartbeat updater (${instanceId})...`);
+  let instanceDisconnectSetup = false;
   
   const writeHeartbeat = async () => {
     try {
@@ -574,6 +642,8 @@ function startHeartbeat() {
         pid: process.pid,
         platform: os.platform(),
         hostname: os.hostname(),
+        instanceId,
+        uptimeSeconds: Math.round(process.uptime()),
         memoryUsage: {
           rss: Math.round(process.memoryUsage().rss / (1024 * 1024)) + ' MB',
           heapTotal: Math.round(process.memoryUsage().heapTotal / (1024 * 1024)) + ' MB',
@@ -581,14 +651,29 @@ function startHeartbeat() {
         }
       };
 
-      // 1. Write to specific daemon path: daemons/oracle or daemons/local
+      // 1. Multi-device instance registry: daemons/instances/${instanceId}
+      const instanceRef = db.ref(`daemons/instances/${instanceId}`);
+      await instanceRef.set({
+        ...hbData,
+        lastPing: Date.now()
+      });
+
+      if (!instanceDisconnectSetup) {
+        instanceDisconnectSetup = true;
+        instanceRef.onDisconnect().update({
+          status: 'disconnected',
+          disconnectedAt: new Date().toISOString()
+        });
+      }
+
+      // 2. Write to specific daemon path: daemons/oracle or daemons/local
       await db.ref(`daemons/${daemonType}`).set(hbData);
-      // 2. Also write to dedicated role-specific heartbeat key
+      // 3. Also write to dedicated role-specific heartbeat key
       await db.ref(daemonType === 'oracle' ? 'oracleHeartbeat' : 'localHeartbeat').set(hbData);
-      // 3. Keep legacy heartbeat key updated for backwards compatibility
+      // 4. Keep legacy heartbeat key updated for backwards compatibility
       await db.ref('daemonHeartbeat').set(hbData);
 
-      logger.info(`💖 [${daemonType.toUpperCase()}] Daemon heartbeat successfully updated in Firebase.`);
+      logger.info(`💖 [${daemonType.toUpperCase()}] Daemon heartbeat successfully updated in Firebase (${instanceId}).`);
     } catch (e) {
       logger.warn(`Failed to write [${daemonType}] daemon heartbeat to Firebase`, { error: e.message });
     }

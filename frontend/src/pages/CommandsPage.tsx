@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import './CommandsPage.css';
-const API_BASE_URL = '/api';
+const API_BASE_URL = '';
 
 interface Command {
   id: string;

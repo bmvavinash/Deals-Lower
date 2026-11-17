@@ -8,7 +8,7 @@ import { useNotification } from '../context/NotificationContext';
 import './DealsPage.css';
 import './Banners.css';
 
-const API_BASE_URL = '/api';
+const API_BASE_URL = '';
 
 type ViewMode = 'deals' | 'news' | 'reviews' | 'banners';
 
