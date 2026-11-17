@@ -33,13 +33,7 @@ const logger = getModuleLogger('local-daemon');
 let runnerRole = 'all';
 let processStaleCommands = false;
 let daemonType = (process.env.DAEMON_TYPE || '').toLowerCase();
-if (!daemonType) {
-  if (os.platform() === 'linux' || os.hostname().includes('deals-backend') || process.env.ORACLE_VM === 'true') {
-    daemonType = 'oracle';
-  } else {
-    daemonType = 'local';
-  }
-}
+let explicitWhatsAppFlag = null;
 
 const args = process.argv.slice(2);
 for (let i = 0; i < args.length; i++) {
@@ -51,7 +45,59 @@ for (let i = 0; i < args.length; i++) {
     i++;
   } else if (args[i] === '--force-stale') {
     processStaleCommands = true;
+  } else if (args[i] === '--whatsapp') {
+    explicitWhatsAppFlag = true;
+  } else if (args[i] === '--no-whatsapp') {
+    explicitWhatsAppFlag = false;
   }
+}
+
+if (!daemonType) {
+  if (os.platform() === 'linux' || os.hostname().includes('deals-backend') || process.env.ORACLE_VM === 'true') {
+    daemonType = 'oracle';
+  } else {
+    daemonType = 'local';
+  }
+}
+if (process.env.WHATSAPP_ENABLED === 'true') explicitWhatsAppFlag = true;
+if (process.env.WHATSAPP_ENABLED === 'false') explicitWhatsAppFlag = false;
+
+// Dynamic device capability probe (Port 9222 reachability & Web WhatsApp session)
+let cachedCapabilities = { chrome9222: false, hasWhatsApp: false, lastProbe: 0 };
+async function probeDeviceCapabilities(forceFresh = false) {
+  const now = Date.now();
+  if (!forceFresh && (now - cachedCapabilities.lastProbe < 10000)) {
+    return cachedCapabilities;
+  }
+
+  let chrome9222 = false;
+  let hasWhatsApp = false;
+
+  try {
+    const fetch = globalThis.fetch || require('node-fetch');
+    const res = await fetch('http://127.0.0.1:9222/json/version', { timeout: 1500 });
+    if (res.ok) {
+      chrome9222 = true;
+      try {
+        const listRes = await fetch('http://127.0.0.1:9222/json/list', { timeout: 1500 });
+        if (listRes.ok) {
+          const tabs = await listRes.json();
+          if (Array.isArray(tabs)) {
+            hasWhatsApp = tabs.some(t => t.url && t.url.includes('web.whatsapp.com'));
+          }
+        }
+      } catch (_) {}
+    }
+  } catch (_) {
+    chrome9222 = false;
+  }
+
+  if (explicitWhatsAppFlag !== null) {
+    hasWhatsApp = explicitWhatsAppFlag;
+  }
+
+  cachedCapabilities = { chrome9222, hasWhatsApp, lastProbe: now };
+  return cachedCapabilities;
 }
 
 logger.info('====================================================');
@@ -173,6 +219,24 @@ function startCommandListener() {
       if (currentTarget !== 'all' && currentTarget !== daemonType && !isInteractive && !isStalePending) {
         logger.info(`Command ${key} is targeted to ${currentTarget}, skipping for ${daemonType}.`);
         return resolve();
+      }
+
+      // Check WhatsApp requirement & device capability
+      const cmdStr = (commandData.command || freshVal.command || '').toLowerCase();
+      const requiresWhatsApp = Boolean(
+        commandData.requiresWhatsApp || 
+        freshVal.requiresWhatsApp || 
+        commandData.channel === 'whatsapp' || 
+        freshVal.channel === 'whatsapp' || 
+        cmdStr.includes('whatsapp')
+      );
+
+      if (requiresWhatsApp) {
+        const caps = await probeDeviceCapabilities();
+        if (!caps.hasWhatsApp) {
+          logger.info(`⏭️ [CAPABILITY ROUTING] Command "${commandData.name || key}" requires WhatsApp Web, but this machine (${os.hostname()}) does not have an active WhatsApp session on Port 9222. Leaving in queue for a WhatsApp-connected device.`);
+          return resolve();
+        }
       }
 
       // Atomically claim the command in RTDB using a Firebase transaction (multi-device safe)
@@ -634,6 +698,7 @@ function startHeartbeat() {
   
   const writeHeartbeat = async () => {
     try {
+      const caps = await probeDeviceCapabilities();
       const hbData = {
         timestamp: new Date().toISOString(),
         role: runnerRole,
@@ -644,6 +709,10 @@ function startHeartbeat() {
         hostname: os.hostname(),
         instanceId,
         uptimeSeconds: Math.round(process.uptime()),
+        capabilities: {
+          chrome9222: caps.chrome9222,
+          whatsapp: caps.hasWhatsApp
+        },
         memoryUsage: {
           rss: Math.round(process.memoryUsage().rss / (1024 * 1024)) + ' MB',
           heapTotal: Math.round(process.memoryUsage().heapTotal / (1024 * 1024)) + ' MB',

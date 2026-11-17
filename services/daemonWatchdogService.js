@@ -55,6 +55,8 @@ class DaemonWatchdogService {
     this.checkIntervalMs = 45000; // Check every 45 seconds
     this.timer = null;
     this.lastState = 'unknown'; // 'online' | 'lagging' | 'offline'
+    this.lastServerState = 'online'; // 'online' | 'offline'
+    this.knownInstances = new Map(); // instanceId -> { state, lastPing, hostname, pid }
     this.lastTelegramAlertTimes = {};
     this.activeWarningNotificationId = null;
     this.lastSlotAlerted = null;
@@ -297,6 +299,66 @@ class DaemonWatchdogService {
       }
 
       this.lastState = currentState;
+
+      // 6. Multi-Device Instance Crash & Self-Healing Detection
+      try {
+        const instancesSnap = await db.ref('daemons/instances').once('value');
+        const instances = instancesSnap.val() || {};
+        const activeCount = Object.values(instances).filter(i => i && i.status === 'active' && (now - (i.lastPing || 0) < 60000)).length;
+
+        for (const [instId, inst] of Object.entries(instances)) {
+          if (!inst) continue;
+          const prev = this.knownInstances.get(instId);
+          const instAgeMs = now - (inst.lastPing || new Date(inst.timestamp || 0).getTime());
+          const isInstAlive = inst.status === 'active' && instAgeMs < 90000;
+
+          if (!prev) {
+            this.knownInstances.set(instId, {
+              state: isInstAlive ? 'online' : 'crashed',
+              hostname: inst.hostname || 'unknown',
+              pid: inst.pid
+            });
+            if (isInstAlive) {
+              logger.info(`Detected local daemon instance online: ${instId} on ${inst.hostname}`);
+            }
+          } else {
+            // Detected crash / stoppage
+            if (!isInstAlive && prev.state === 'online') {
+              prev.state = 'crashed';
+              const crashMsg = `⚠️ *[DealsOptimised Alert]* Local Daemon *STOPPED / CRASHED*!\n• Host: *${inst.hostname || 'Device'}*\n• Instance: \`${instId}\` (PID ${inst.pid || '?'})\n• Last Ping: ${Math.round(instAgeMs / 1000)}s ago\n• Auto-healing: ${activeCount} peer daemon(s) online.`;
+              await this.sendDebouncedTelegram(`crash_${instId}`, crashMsg, 300000);
+            } else if (isInstAlive && prev.state === 'crashed') {
+              // Self-healed / recovered
+              prev.state = 'online';
+              const recoverMsg = `✅ *[DealsOptimised Self-Healed]* Local Daemon *RECOVERED*!\n• Host: *${inst.hostname || 'Device'}*\n• Instance: \`${instId}\` (PID ${inst.pid || '?'})\n• Status: Back online and processing tasks.`;
+              await this.sendTelegram(recoverMsg);
+            }
+          }
+        }
+      } catch (instErr) {
+        logger.warn('Error evaluating multi-device instances health:', instErr.message);
+      }
+
+      // 7. API Server Health Check (Port 3003)
+      try {
+        const srvRes = await fetch('http://127.0.0.1:3003/health', { timeout: 3000 });
+        if (srvRes.ok) {
+          if (this.lastServerState === 'offline') {
+            this.lastServerState = 'online';
+            await this.sendTelegram(`✅ *[DealsOptimised Self-Healed]* API Server (Port 3003) is back *ONLINE*!`);
+          }
+        } else {
+          if (this.lastServerState === 'online') {
+            this.lastServerState = 'offline';
+            await this.sendDebouncedTelegram('server_offline', `🚨 *[DealsOptimised Alert]* API Server (Port 3003) is *DOWN* or non-responsive! (Status: ${srvRes.status})`, 300000);
+          }
+        }
+      } catch (_) {
+        if (this.lastServerState === 'online') {
+          this.lastServerState = 'offline';
+          await this.sendDebouncedTelegram('server_offline', `🚨 *[DealsOptimised Alert]* API Server (Port 3003) is *DOWN* or unreachable!`, 300000);
+        }
+      }
 
       return {
         success: true,
