@@ -423,6 +423,7 @@ async function checkAndNotifySlotDeals(options = {}) {
   logger.info(`⚡ Processing deal notification for slot="${normSlot}" ("${slotInfo.label}"), date="${targetDate}", force=${force}...`);
 
   const primaryDb = getPrimaryDb();
+  const lockKey = `slot_notification_locks/${targetDate}_${normSlot}`;
 
   // 1. Idempotency Check: Don't spam users if already sent today
   if (primaryDb && !force) {
@@ -440,6 +441,27 @@ async function checkAndNotifySlotDeals(options = {}) {
           lastAlert
         };
       }
+
+      // Concurrency Lock: Prevent simultaneous GitHub Actions & localDaemon race conditions
+      const lockSnap = await safeQuery(primaryDb.ref(lockKey), 2500);
+      const lockData = lockSnap ? lockSnap.val() : null;
+      const nowMs = Date.now();
+      if (lockData && lockData.lockedAt && (nowMs - lockData.lockedAt < 4 * 60 * 1000)) {
+        logger.info(`⏳ Notification for "${normSlot}" is currently being processed by runner "${lockData.runnerId || 'concurrent'}". Skipping race duplicate.`);
+        return {
+          success: true,
+          skipped: true,
+          reason: 'locked_by_concurrent_runner',
+          slot: normSlot,
+          date: targetDate
+        };
+      }
+
+      // Reserve lock for 4 minutes
+      await primaryDb.ref(lockKey).set({
+        lockedAt: nowMs,
+        runnerId: process.env.GITHUB_ACTIONS === 'true' ? 'github-actions' : (process.env.HOSTNAME || 'localDaemon')
+      });
     } catch (checkErr) {
       logger.warn('Failed to check slot alert idempotency from Firebase:', checkErr.message);
     }
@@ -452,6 +474,9 @@ async function checkAndNotifySlotDeals(options = {}) {
 
   if (!deals || deals.length === 0) {
     logger.info(`ℹ️ No valid deals found for "${normSlot}" on "${targetDate}". Notification skipped (deals required to trigger).`);
+    if (primaryDb) {
+      primaryDb.ref(lockKey).remove().catch(() => {});
+    }
     return {
       success: true,
       skipped: true,
@@ -562,11 +587,15 @@ async function checkAndNotifySlotDeals(options = {}) {
           date: targetDate,
           updatedAt: new Date().toISOString(),
           deals: deals.slice(0, 60)
-        })
+        }),
+        primaryDb.ref(lockKey).remove()
       ]);
       logger.info(`💾 Recorded slot notification metadata & deals cache at slot_notifications/${targetDate}_${normSlot}`);
     } catch (saveErr) {
       logger.warn('Failed to record slot notification metadata in Firebase:', saveErr.message);
+      if (primaryDb) {
+        primaryDb.ref(lockKey).remove().catch(() => {});
+      }
     }
   }
 
@@ -675,7 +704,17 @@ async function checkAndNotifyAllTodayDeals(options = {}) {
         const { applyPlatformTimedSlotRules } = require('./promoCardManager');
         const { triggerNotificationsForActivePromoCards } = require('./saleLiveNotificationService');
         const activeCards = applyPlatformTimedSlotRules(cards, { filterForDisplay: true });
-        promoResult = await triggerNotificationsForActivePromoCards(activeCards, {
+        // Deduplication Guard: Exclude promo cards that match clock slots (e.g. 3pm, 5pm, 8pm, 9pm, etc.)
+        // because checkAndNotifySlotDeals already dispatched the dedicated notification for those slots!
+        const nonDuplicateCards = activeCards.filter(c => {
+          const cardSlot = normalizeSlotName(c.slot || c.dealSlot || '');
+          if (cardSlot && (VALID_SLOTS.includes(cardSlot) || checkedDeals.has(cardSlot))) {
+            logger.info(`ℹ️ Skipping duplicate promo card alert for clock slot "${cardSlot}" (already handled by slot notifier)`);
+            return false;
+          }
+          return true;
+        });
+        promoResult = await triggerNotificationsForActivePromoCards(nonDuplicateCards, {
           force,
           channelOverrides: options.channelOverrides
         });

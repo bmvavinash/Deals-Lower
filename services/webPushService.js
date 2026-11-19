@@ -18,7 +18,7 @@ function extractUserTokens(u) {
     for (const [key, item] of Object.entries(u.channels.fcm_tokens)) {
       if (typeof item === 'string' && item.trim()) {
         const tok = item.trim();
-        tokenMap.set(tok, { token: tok, key, device: 'Browser', deviceType: 'unknown' });
+        tokenMap.set(tok, { token: tok, key, device: 'Browser', deviceType: 'unknown', lastActive: 0 });
       } else if (item && typeof item === 'object' && item.token) {
         const tok = String(item.token).trim();
         if (tok) {
@@ -26,7 +26,9 @@ function extractUserTokens(u) {
             token: tok,
             key,
             device: item.platform || item.deviceType || 'device',
-            deviceType: item.deviceType || 'unknown'
+            deviceType: item.deviceType || 'unknown',
+            lastActive: item.lastActive || 0,
+            userAgent: item.userAgent || ''
           });
         }
       }
@@ -38,19 +40,41 @@ function extractUserTokens(u) {
     if (typeof u.channels.webpush === 'string' && u.channels.webpush.trim()) {
       const tok = u.channels.webpush.trim();
       if (!tokenMap.has(tok)) {
-        tokenMap.set(tok, { token: tok, key: 'primary', device: 'Primary Device', deviceType: 'primary' });
+        tokenMap.set(tok, { token: tok, key: 'primary', device: 'Primary Device', deviceType: 'primary', lastActive: 0 });
       }
     } else if (typeof u.channels.webpush === 'object') {
       for (const [k, val] of Object.entries(u.channels.webpush)) {
         const tok = typeof val === 'string' ? val.trim() : (val?.token ? String(val.token).trim() : null);
         if (tok && !tokenMap.has(tok)) {
-          tokenMap.set(tok, { token: tok, key: k, device: val?.platform || 'device', deviceType: val?.deviceType || 'unknown' });
+          tokenMap.set(tok, { token: tok, key: k, device: val?.platform || 'device', deviceType: val?.deviceType || 'unknown', lastActive: 0 });
         }
       }
     }
   }
 
-  return Array.from(tokenMap.values());
+  // 3. Deduplicate across multiple tokens on the same physical device type
+  // Keeps only the newest active token per device (e.g. 1 desktop, 1 mobile) to eliminate duplicate popups
+  const allDevices = Array.from(tokenMap.values());
+  const dedupedByDevice = new Map();
+
+  for (const dev of allDevices) {
+    const normType = (dev.deviceType || 'unknown').toLowerCase();
+    const normPlatform = (dev.device || 'device').toLowerCase();
+    const deviceFingerprint = `${normType}_${normPlatform}`;
+    const existing = dedupedByDevice.get(deviceFingerprint);
+
+    if (!existing) {
+      dedupedByDevice.set(deviceFingerprint, dev);
+    } else {
+      const existingTime = existing.lastActive || 0;
+      const currentDevTime = dev.lastActive || 0;
+      if (currentDevTime > existingTime) {
+        dedupedByDevice.set(deviceFingerprint, dev);
+      }
+    }
+  }
+
+  return Array.from(dedupedByDevice.values());
 }
 
 /**
