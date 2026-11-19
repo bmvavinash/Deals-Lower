@@ -62,8 +62,8 @@ if (!daemonType) {
 if (process.env.WHATSAPP_ENABLED === 'true') explicitWhatsAppFlag = true;
 if (process.env.WHATSAPP_ENABLED === 'false') explicitWhatsAppFlag = false;
 
-// Dynamic device capability probe (Port 9222 reachability & Web WhatsApp session)
-let cachedCapabilities = { chrome9222: false, hasWhatsApp: false, lastProbe: 0 };
+// Dynamic device capability probe (Port 9222 / 9223 reachability & Web WhatsApp session)
+let cachedCapabilities = { chrome9222: false, chromePort: null, hasWhatsApp: false, lastProbe: 0 };
 async function probeDeviceCapabilities(forceFresh = false) {
   const now = Date.now();
   if (!forceFresh && (now - cachedCapabilities.lastProbe < 10000)) {
@@ -71,32 +71,38 @@ async function probeDeviceCapabilities(forceFresh = false) {
   }
 
   let chrome9222 = false;
+  let chromePort = null;
   let hasWhatsApp = false;
 
-  try {
-    const fetch = globalThis.fetch || require('node-fetch');
-    const res = await fetch('http://127.0.0.1:9222/json/version', { timeout: 1500 });
-    if (res.ok) {
-      chrome9222 = true;
-      try {
-        const listRes = await fetch('http://127.0.0.1:9222/json/list', { timeout: 1500 });
-        if (listRes.ok) {
-          const tabs = await listRes.json();
-          if (Array.isArray(tabs)) {
-            hasWhatsApp = tabs.some(t => t.url && t.url.includes('web.whatsapp.com'));
+  const fetch = globalThis.fetch || require('node-fetch');
+  const portsToTry = [9222, 9223];
+
+  for (const p of portsToTry) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${p}/json/version`, { timeout: 1500 });
+      if (res.ok) {
+        chrome9222 = true;
+        if (!chromePort) chromePort = p;
+        try {
+          const listRes = await fetch(`http://127.0.0.1:${p}/json/list`, { timeout: 1500 });
+          if (listRes.ok) {
+            const tabs = await listRes.json();
+            if (Array.isArray(tabs)) {
+              if (tabs.some(t => t.url && t.url.includes('web.whatsapp.com'))) {
+                hasWhatsApp = true;
+              }
+            }
           }
-        }
-      } catch (_) {}
-    }
-  } catch (_) {
-    chrome9222 = false;
+        } catch (_) {}
+      }
+    } catch (_) {}
   }
 
   if (explicitWhatsAppFlag !== null) {
     hasWhatsApp = explicitWhatsAppFlag;
   }
 
-  cachedCapabilities = { chrome9222, hasWhatsApp, lastProbe: now };
+  cachedCapabilities = { chrome9222, chromePort, hasWhatsApp, lastProbe: now };
   return cachedCapabilities;
 }
 
@@ -711,6 +717,7 @@ function startHeartbeat() {
         uptimeSeconds: Math.round(process.uptime()),
         capabilities: {
           chrome9222: caps.chrome9222,
+          chromePort: caps.chromePort,
           whatsapp: caps.hasWhatsApp
         },
         memoryUsage: {
