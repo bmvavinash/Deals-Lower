@@ -29,3 +29,12 @@ Refer to [SERVER_HEALTH_OPTIMIZATION_GUIDELINES.md](./SERVER_HEALTH_OPTIMIZATION
 ### 4. Amazon Scraping & Headless Browser Inviolability
 - **Always use Headless Browser**: All scrapers, scripts, and background automation MUST always use headless Chrome (`--headless=new`) unless the user explicitly mentions using the 9222 debugger browser.
 - **Never Scrape Amazon via 9222 / Logged-in Chrome**: Connecting to Chrome on port 9222 (which carries the user's logged-in profile) alters Amazon's DOM and BuyBox, hides guest prices, or falsely marks items as out-of-stock. Amazon scraping must ALWAYS use a fresh, unauthenticated headless Chrome instance.
+
+### 5. Git & Vercel Deployment Author Rule
+- **Mandatory Git Author**: Commits pushed to main / Main MUST strictly use:
+  - user.name: AviDeploy
+  - user.email: videploy@gmail.com
+- **Vercel Hobby Plan Inviolability**: Vercel blocks private repository builds if the commit author does not match the project owner (videploy-5955). Commits must always be authored as AviDeploy <avideploy@gmail.com>.
+- **Automated Deploy Hooks**:
+  - Main branch: https://api.vercel.com/v1/integrations/deploy/prj_ybrO1JXkieIQcL5TdagPEUWSZYAK/AZRRCeosYD
+  - main branch: https://api.vercel.com/v1/integrations/deploy/prj_ybrO1JXkieIQcL5TdagPEUWSZYAK/EQXIAMnIb3
