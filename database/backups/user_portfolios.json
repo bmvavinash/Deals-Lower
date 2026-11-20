@@ -1,1 +1,373 @@
-{}
+{
+  "default_user": {
+    "userId": "default_user",
+    "email": "default_user@lowerdeal.com",
+    "telegram": {
+      "username": "",
+      "chatId": ""
+    },
+    "dematAccounts": [
+      "Zerodha",
+      "Groww",
+      "Angel One",
+      "Upstox",
+      "Fortify Demat 1",
+      "Fortify Demat 2",
+      "HDFC Sky",
+      "ICICI Direct"
+    ],
+    "strategySettings": {
+      "starCapping": {
+        "star5": 100000,
+        "star4": 80000,
+        "star3": 50000,
+        "star2": 30000,
+        "star1": 10000,
+        "unrated": 25000
+      },
+      "buyDipThresholdPercent": 10,
+      "sellProfitThresholdPercent": 20,
+      "sellOnAdvisoryExit": true,
+      "enableTelegram": true,
+      "cooldownHours": 12
+    },
+    "holdings": [
+      {
+        "id": "h_1",
+        "symbol": "LLOYDSME",
+        "dematAccount": "Zerodha",
+        "quantity": 50,
+        "avgBuyPrice": 1750,
+        "investedAmount": 87500
+      },
+      {
+        "id": "h_2",
+        "symbol": "VENUSPIPES",
+        "dematAccount": "Groww",
+        "quantity": 30,
+        "avgBuyPrice": 1650,
+        "investedAmount": 49500
+      },
+      {
+        "id": "h_3",
+        "symbol": "REDINGTON",
+        "dematAccount": "Angel One",
+        "quantity": 200,
+        "avgBuyPrice": 290,
+        "investedAmount": 58000
+      },
+      {
+        "id": "h_4",
+        "symbol": "HDFCLIFE",
+        "dematAccount": "Upstox",
+        "quantity": 100,
+        "avgBuyPrice": 650,
+        "investedAmount": 65000
+      },
+      {
+        "id": "h_5",
+        "symbol": "PENIND",
+        "dematAccount": "Zerodha",
+        "quantity": 250,
+        "avgBuyPrice": 155,
+        "investedAmount": 38750
+      },
+      {
+        "id": "h_6",
+        "symbol": "TDPOWERSYS",
+        "dematAccount": "Fortify Demat 1",
+        "quantity": 60,
+        "avgBuyPrice": 680,
+        "investedAmount": 40800
+      },
+      {
+        "id": "h_7",
+        "symbol": "VISHNU",
+        "dematAccount": "Groww",
+        "quantity": 80,
+        "avgBuyPrice": 530,
+        "investedAmount": 42400
+      },
+      {
+        "id": "h_8",
+        "symbol": "TCS",
+        "dematAccount": "Zerodha",
+        "quantity": 20,
+        "avgBuyPrice": 2450,
+        "investedAmount": 49000
+      },
+      {
+        "id": "h_9",
+        "symbol": "INFY",
+        "dematAccount": "Angel One",
+        "quantity": 50,
+        "avgBuyPrice": 1450,
+        "investedAmount": 72500
+      }
+    ],
+    "alertsHistory": [
+      {
+        "id": "alt_1795193227306",
+        "symbol": "HDFCLIFE",
+        "alertType": "BUY_DIP",
+        "cmp": 524.9,
+        "weightedAvgBuyPrice": 650,
+        "pnlPercent": -19.2,
+        "deliveredVia": "channel_mention",
+        "sentAt": "2026-11-20T16:47:07.306Z"
+      },
+      {
+        "id": "alt_1795192310554",
+        "symbol": "REDINGTON",
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 331.3,
+        "weightedAvgBuyPrice": 290,
+        "pnlPercent": 14.2,
+        "deliveredVia": "channel_mention",
+        "sentAt": "2026-11-20T16:31:50.554Z"
+      },
+      {
+        "id": "alt_1795192309571",
+        "symbol": "VENUSPIPES",
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 1711.7,
+        "weightedAvgBuyPrice": 1650,
+        "pnlPercent": 3.7,
+        "deliveredVia": "channel_mention",
+        "sentAt": "2026-11-20T16:31:49.571Z"
+      },
+      {
+        "id": "alt_1795114023876",
+        "symbol": "HDFCLIFE",
+        "alertType": "BUY_DIP",
+        "cmp": 576.85,
+        "weightedAvgBuyPrice": 650,
+        "pnlPercent": -11.3,
+        "deliveredVia": "channel_mention",
+        "sentAt": "2026-11-19T18:47:03.876Z"
+      },
+      {
+        "id": "alt_1795114022507",
+        "symbol": "REDINGTON",
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 343.9,
+        "weightedAvgBuyPrice": 290,
+        "pnlPercent": 18.6,
+        "deliveredVia": "channel_mention",
+        "sentAt": "2026-11-19T18:47:02.508Z"
+      },
+      {
+        "id": "alt_1795073235489",
+        "symbol": "VENUSPIPES",
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 1772,
+        "weightedAvgBuyPrice": 1650,
+        "pnlPercent": 7.4,
+        "deliveredVia": "channel_mention",
+        "sentAt": "2026-11-19T07:27:15.489Z"
+      },
+      {
+        "id": "alt_1795070015357",
+        "symbol": "HDFCLIFE",
+        "alertType": "BUY_DIP",
+        "cmp": 524.9,
+        "weightedAvgBuyPrice": 650,
+        "pnlPercent": -19.2,
+        "deliveredVia": "channel_mention",
+        "sentAt": "2026-11-19T06:33:35.357Z"
+      },
+      {
+        "id": "alt_1795070014142",
+        "symbol": "REDINGTON",
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 337.95,
+        "weightedAvgBuyPrice": 290,
+        "pnlPercent": 16.5,
+        "deliveredVia": "channel_mention",
+        "sentAt": "2026-11-19T06:33:34.142Z"
+      },
+      {
+        "id": "alt_1795023385529",
+        "symbol": "VENUSPIPES",
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 1804.5,
+        "weightedAvgBuyPrice": 1650,
+        "pnlPercent": 9.4,
+        "deliveredVia": "channel_mention",
+        "sentAt": "2026-11-18T17:36:25.529Z"
+      },
+      {
+        "id": "alt_1795019628961",
+        "symbol": "HDFCLIFE",
+        "alertType": "BUY_DIP",
+        "cmp": 524.9,
+        "weightedAvgBuyPrice": 650,
+        "pnlPercent": -19.2,
+        "deliveredVia": "channel_mention",
+        "sentAt": "2026-11-18T16:33:48.961Z"
+      },
+      {
+        "id": "alt_1795019627569",
+        "symbol": "REDINGTON",
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 338.1,
+        "weightedAvgBuyPrice": 290,
+        "pnlPercent": 16.6,
+        "deliveredVia": "channel_mention",
+        "sentAt": "2026-11-18T16:33:47.572Z"
+      },
+      {
+        "id": "alt_1794976935324",
+        "symbol": "VENUSPIPES",
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 1787.5,
+        "weightedAvgBuyPrice": 1650,
+        "pnlPercent": 8.3,
+        "deliveredVia": "channel_mention",
+        "sentAt": "2026-11-18T04:42:15.324Z"
+      },
+      {
+        "id": "alt_1794976056494",
+        "symbol": "HDFCLIFE",
+        "alertType": "BUY_DIP",
+        "cmp": 524.9,
+        "weightedAvgBuyPrice": 650,
+        "pnlPercent": -19.2,
+        "deliveredVia": "channel_mention",
+        "sentAt": "2026-11-18T04:27:36.494Z"
+      },
+      {
+        "id": "alt_1794976055171",
+        "symbol": "REDINGTON",
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 344.65,
+        "weightedAvgBuyPrice": 290,
+        "pnlPercent": 18.8,
+        "deliveredVia": "channel_mention",
+        "sentAt": "2026-11-18T04:27:35.171Z"
+      },
+      {
+        "id": "alt_1794909200194",
+        "symbol": "HDFCLIFE",
+        "alertType": "BUY_DIP",
+        "cmp": 524.9,
+        "weightedAvgBuyPrice": 650,
+        "pnlPercent": -19.2,
+        "deliveredVia": "channel_mention",
+        "sentAt": "2026-11-17T09:53:20.194Z"
+      },
+      {
+        "id": "alt_1794909199642",
+        "symbol": "REDINGTON",
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 340.55,
+        "weightedAvgBuyPrice": 290,
+        "pnlPercent": 17.4,
+        "deliveredVia": "channel_mention",
+        "sentAt": "2026-11-17T09:53:19.642Z"
+      },
+      {
+        "id": "alt_1794909198446",
+        "symbol": "REDINGTON",
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 343.2,
+        "weightedAvgBuyPrice": 290,
+        "pnlPercent": 18.3,
+        "deliveredVia": "channel_mention",
+        "sentAt": "2026-11-17T09:53:18.446Z"
+      },
+      {
+        "id": "alt_1794909197410",
+        "symbol": "VENUSPIPES",
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 1825.9,
+        "weightedAvgBuyPrice": 1650,
+        "pnlPercent": 10.7,
+        "deliveredVia": "channel_mention",
+        "sentAt": "2026-11-17T09:53:17.410Z"
+      },
+      {
+        "id": "alt_1794844395206",
+        "symbol": "VENUSPIPES",
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 1825.9,
+        "weightedAvgBuyPrice": 1650,
+        "pnlPercent": 10.7,
+        "deliveredVia": "channel_mention",
+        "sentAt": "2026-11-16T15:53:15.206Z"
+      },
+      {
+        "id": "alt_1794842784637",
+        "symbol": "REDINGTON",
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 340.55,
+        "weightedAvgBuyPrice": 290,
+        "pnlPercent": 17.4,
+        "deliveredVia": "channel_mention",
+        "sentAt": "2026-11-16T15:26:24.639Z"
+      },
+      {
+        "id": "alt_1794799869601",
+        "symbol": "VENUSPIPES",
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 1864,
+        "weightedAvgBuyPrice": 1650,
+        "pnlPercent": 13,
+        "deliveredVia": "channel_mention",
+        "sentAt": "2026-11-16T03:31:09.601Z"
+      },
+      {
+        "id": "alt_1794799132556",
+        "symbol": "HDFCLIFE",
+        "alertType": "BUY_DIP",
+        "cmp": 524.9,
+        "weightedAvgBuyPrice": 650,
+        "pnlPercent": -19.2,
+        "deliveredVia": "channel_mention",
+        "sentAt": "2026-11-16T03:18:52.556Z"
+      },
+      {
+        "id": "alt_1794799131361",
+        "symbol": "REDINGTON",
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 350,
+        "weightedAvgBuyPrice": 290,
+        "pnlPercent": 20.7,
+        "deliveredVia": "channel_mention",
+        "sentAt": "2026-11-16T03:18:51.361Z"
+      },
+      {
+        "id": "alt_1794566936658",
+        "symbol": "VENUSPIPES",
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 1866.2,
+        "weightedAvgBuyPrice": 1650,
+        "pnlPercent": 13.1,
+        "deliveredVia": "channel_mention",
+        "sentAt": "2026-11-13T10:48:56.658Z"
+      },
+      {
+        "id": "alt_1794561723905",
+        "symbol": "HDFCLIFE",
+        "alertType": "BUY_DIP",
+        "cmp": 524.9,
+        "weightedAvgBuyPrice": 650,
+        "pnlPercent": -19.2,
+        "deliveredVia": "channel_mention",
+        "sentAt": "2026-11-13T09:22:03.905Z"
+      },
+      {
+        "id": "alt_1794561722526",
+        "symbol": "REDINGTON",
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 348.5,
+        "weightedAvgBuyPrice": 290,
+        "pnlPercent": 20.2,
+        "deliveredVia": "channel_mention",
+        "sentAt": "2026-11-13T09:22:02.526Z"
+      }
+    ],
+    "createdAt": "2026-11-12T18:47:29.520Z",
+    "updatedAt": "2026-11-20T16:47:07.306Z"
+  }
+}

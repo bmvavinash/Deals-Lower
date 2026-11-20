@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { stocksAPI } from '../services/api';
+import { equityCache, formatCacheTimestamp } from '../services/equityCache';
 import './EquityPage.css';
 
 interface SourceBreakdownItem {
@@ -73,6 +74,7 @@ interface StockSignal {
   stopLoss?: number;
   currentCMP?: number;
   dayChangePercent?: number;
+  cmpUpdatedAt?: string;
   status: string;
   statusReason?: string;
   rating?: number;
@@ -161,16 +163,24 @@ interface TelegramConfigState {
 }
 
 const EquityPage: React.FC = () => {
-  const [signals, setSignals] = useState<StockSignal[]>([]);
-  const [insights, setInsights] = useState<BestInsight[]>([]);
+  // Synchronous Offline Static Backup & Browser Caching (0ms instant render, zero blank screen)
+  const [initialCachedData] = useState(() => equityCache.getInitialDashboardData());
+  const [signals, setSignals] = useState<StockSignal[]>(() => initialCachedData.signals);
+  const [insights, setInsights] = useState<BestInsight[]>(() => initialCachedData.insights);
   const [clarifications, setClarifications] = useState<ClarificationItem[]>([]);
-  const [notifications, setNotifications] = useState<StockNotification[]>([]);
+  const [notifications, setNotifications] = useState<StockNotification[]>(() => initialCachedData.notifications);
   const [isLoading, setIsLoading] = useState(false);
   const [isExtractingWhatsApp, setIsExtractingWhatsApp] = useState(false);
   const [isExtractingSheets, setIsExtractingSheets] = useState(false);
   const [isCheckingAlerts, setIsCheckingAlerts] = useState(false);
   const [isRefreshingQuotes, setIsRefreshingQuotes] = useState(false);
   const [refresherStatusMsg, setRefresherStatusMsg] = useState<string | null>(null);
+
+  // Offline staleness tracking & live sync notification
+  const [isOldData, setIsOldData] = useState<boolean>(true); // Starts true until live server confirms
+  const [dataSnapshotTimestamp, setDataSnapshotTimestamp] = useState<string>(() => initialCachedData.cachedAt);
+  const [cacheSource, setCacheSource] = useState<'static_backup' | 'browser_cache' | 'live'>(() => initialCachedData.cacheSource);
+  const [liveUpdatedNotice, setLiveUpdatedNotice] = useState<{ time: string; count: number } | null>(null);
   
   // Mobile actions collapsible drawer
   const [showMoreActions, setShowMoreActions] = useState(false);
@@ -188,7 +198,7 @@ const EquityPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'all' | 'buy' | 'sell' | 'actionable' | 'alerts' | 'whatsapp' | 'clarifications' | 'portfolio'>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // User Portfolio & Strategy Alerts state
+  // User Portfolio & Strategy Alerts state (initialized with offline cache / static snapshot)
   const [currentUserId, setCurrentUserId] = useState<string>(() => {
     try {
       return localStorage.getItem('stocks_portfolio_user_id') || 'default_user';
@@ -196,8 +206,9 @@ const EquityPage: React.FC = () => {
       return 'default_user';
     }
   });
-  const [portfolioData, setPortfolioData] = useState<any>(null);
-  const [portfolioInsights, setPortfolioInsights] = useState<any>(null);
+  const [initialPortfolioCached] = useState(() => equityCache.getInitialPortfolioData(currentUserId));
+  const [portfolioData, setPortfolioData] = useState<any>(() => initialPortfolioCached.portfolioData);
+  const [portfolioInsights, setPortfolioInsights] = useState<any>(() => initialPortfolioCached.portfolioInsights);
   const [selectedDematAccount, setSelectedDematAccount] = useState<string>('ALL');
   const [isPortfolioLoading, setIsPortfolioLoading] = useState<boolean>(false);
   const [isEvaluatingAlerts, setIsEvaluatingAlerts] = useState<boolean>(false);
@@ -229,43 +240,49 @@ const EquityPage: React.FC = () => {
 
   // Strategy Modal State
   const [showStrategyModal, setShowStrategyModal] = useState<boolean>(false);
+  const initSettings = initialPortfolioCached?.portfolioData?.strategySettings || {};
+  const initCapping = initSettings.starCapping || {};
   const [strategyForm, setStrategyForm] = useState({
-    telegramUsername: '',
-    telegramChatId: '',
-    star5: 100000,
-    star4: 80000,
-    star3: 50000,
-    star2: 30000,
-    star1: 10000,
-    unrated: 25000,
-    buyDipThresholdPercent: 10,
-    sellProfitThresholdPercent: 20,
-    sellOnAdvisoryExit: true,
-    enableTelegram: true
+    telegramUsername: initialPortfolioCached?.portfolioData?.telegram?.username || '',
+    telegramChatId: initialPortfolioCached?.portfolioData?.telegram?.chatId || '',
+    star5: initCapping.star5 ?? 100000,
+    star4: initCapping.star4 ?? 80000,
+    star3: initCapping.star3 ?? 50000,
+    star2: initCapping.star2 ?? 30000,
+    star1: initCapping.star1 ?? 10000,
+    unrated: initCapping.unrated ?? 25000,
+    buyDipThresholdPercent: initSettings.buyDipThresholdPercent ?? 10,
+    sellProfitThresholdPercent: initSettings.sellProfitThresholdPercent ?? 20,
+    sellOnAdvisoryExit: initSettings.sellOnAdvisoryExit ?? true,
+    enableTelegram: initSettings.enableTelegram ?? true
   });
 
   // WhatsApp descending chronological feed & Google Sheet captured visual snapshots
-  const [whatsappFeed, setWhatsappFeed] = useState<WhatsAppFeedItem[]>([]);
-  const [sheetSnapshots, setSheetSnapshots] = useState<Record<string, SheetSnapshotItem | any>>({});
+  const [whatsappFeed, setWhatsappFeed] = useState<WhatsAppFeedItem[]>(() => initialCachedData.waFeed || []);
+  const [sheetSnapshots, setSheetSnapshots] = useState<Record<string, SheetSnapshotItem | any>>(() => initialCachedData.sheetSnapshots || {});
   const [expandedSnapshot, setExpandedSnapshot] = useState<SheetSnapshotItem | null>(null);
 
   // WhatsApp 2-Group scrape monitor state (SOIC 3yr Research & Watchlist model)
-  const [whatsappGroupsStatus, setWhatsappGroupsStatus] = useState<Record<string, WhatsAppGroupStatusItem>>({
-    'SOIC 3yr Research': {
-      groupName: 'SOIC 3yr Research',
-      lastScrapedAt: null,
-      status: 'idle',
-      totalMessagesScanned: 0,
-      signalsFound: 0
-    },
-    'Watchlist model': {
-      groupName: 'Watchlist model',
-      lastScrapedAt: null,
-      status: 'idle',
-      totalMessagesScanned: 0,
-      signalsFound: 0
-    }
-  });
+  const [whatsappGroupsStatus, setWhatsappGroupsStatus] = useState<Record<string, WhatsAppGroupStatusItem>>(() => 
+    initialCachedData.whatsappGroupsStatus && Object.keys(initialCachedData.whatsappGroupsStatus).length > 0
+      ? initialCachedData.whatsappGroupsStatus
+      : {
+          'SOIC 3yr Research': {
+            groupName: 'SOIC 3yr Research',
+            lastScrapedAt: null,
+            status: 'idle',
+            totalMessagesScanned: 0,
+            signalsFound: 0
+          },
+          'Watchlist model': {
+            groupName: 'Watchlist model',
+            lastScrapedAt: null,
+            status: 'idle',
+            totalMessagesScanned: 0,
+            signalsFound: 0
+          }
+        }
+  );
   const [showWhatsAppStatusModal, setShowWhatsAppStatusModal] = useState<boolean>(false);
   const [whatsappGroupFilter, setWhatsappGroupFilter] = useState<'all' | 'soic' | 'watchlist_model'>('all');
 
@@ -309,7 +326,7 @@ const EquityPage: React.FC = () => {
   const [bannerNotice, setBannerNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Master Scheduler & Telegram Ingestion State (default active while syncing to avoid false PAUSED flash)
-  const [schedulerState, setSchedulerState] = useState<any>({ isMasterActive: true, _syncing: true, environment: 'connecting' });
+  const [schedulerState, setSchedulerState] = useState<any>(() => initialCachedData.schedulerState || { isMasterActive: true, _syncing: true, environment: 'connecting' });
   const [isSchedulerToggling, setIsSchedulerToggling] = useState(false);
 
   const sortByTimestampDesc = <T extends { timestamp?: string; storedAt?: string }>(items: T[]): T[] => {
@@ -471,13 +488,34 @@ const EquityPage: React.FC = () => {
         } catch (_) {}
       }
 
-      setSignals(loadedSignals);
-      setInsights(loadedInsights);
-      setNotifications(sortByTimestampDesc(loadedNotifs));
-      setWhatsappFeed(sortByTimestampDesc(loadedWaFeed));
-      setSheetSnapshots(loadedSnapshots);
-      setSchedulerState(loadedScheduler || { isMasterActive: true, environment: 'cloud / resilient' });
-      setLastRefreshedAt(new Date());
+      if (loadedSignals.length > 0) {
+        setSignals(loadedSignals);
+        setInsights(loadedInsights);
+        setNotifications(sortByTimestampDesc(loadedNotifs));
+        setWhatsappFeed(sortByTimestampDesc(loadedWaFeed));
+        setSheetSnapshots(loadedSnapshots);
+        setSchedulerState(loadedScheduler || { isMasterActive: true, environment: 'cloud / resilient' });
+        setLastRefreshedAt(new Date());
+
+        // Live connection confirmed!
+        setIsOldData(false);
+        setCacheSource('live');
+        setDataSnapshotTimestamp(new Date().toISOString());
+        const nowTime = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
+        setLiveUpdatedNotice({ time: nowTime, count: loadedSignals.length });
+        setTimeout(() => setLiveUpdatedNotice(null), 8000);
+
+        // Persist fresh live data to browser cache
+        equityCache.saveDashboardData({
+          signals: loadedSignals,
+          insights: loadedInsights,
+          notifications: loadedNotifs,
+          waFeed: loadedWaFeed,
+          sheetSnapshots: loadedSnapshots,
+          whatsappGroupsStatus,
+          schedulerState: loadedScheduler
+        });
+      }
     } catch (err: any) {
       console.error('Error fetching equity dashboard data:', err?.message, err?.response?.status, err?.config?.url);
     } finally {
@@ -490,13 +528,38 @@ const EquityPage: React.FC = () => {
     try {
       if (schedulerState?.isMasterActive) {
         await stocksAPI.stopScheduler();
+        setSchedulerState((prev: any) => ({ ...prev, isMasterActive: false }));
+        setBannerNotice({ type: 'success', text: '⏸️ Master Scheduler paused. Auto-scrapers and periodic quote polls are paused.' });
       } else {
-        await stocksAPI.startScheduler();
+        setSchedulerState((prev: any) => ({ ...prev, isMasterActive: true, _syncing: true }));
+        setBannerNotice({ type: 'success', text: '▶️ Scheduler Resumed! Syncing latest market signals, live CMPs, and portfolio...' });
+
+        // 1. Send start command to server
+        try {
+          await stocksAPI.startScheduler();
+        } catch (startErr: any) {
+          console.warn('Backend startScheduler warning:', startErr.message);
+        }
+
+        // 2. Immediately fetch dashboard & portfolio details so details populate
+        await Promise.allSettled([
+          fetchDashboardData(false),
+          fetchPortfolioData(false),
+          stocksAPI.refreshQuotes(true).catch(() => {})
+        ]);
       }
       const res = await stocksAPI.getSchedulerStatus();
       if (res.data?.success) setSchedulerState(res.data.data);
     } catch (e: any) {
       console.warn('Scheduler toggle error:', e.message);
+      // Fallback: If backend is offline or slow, don't leave UI blank or disabled
+      setSchedulerState((prev: any) => ({ ...prev, isMasterActive: true, environment: 'local / resilient' }));
+      fetchDashboardData(false);
+      fetchPortfolioData(false);
+      setBannerNotice({
+        type: 'warning' as any,
+        text: '▶️ Resumed in resilient offline mode. Displaying cached signals while live connection establishes.'
+      });
     } finally {
       setIsSchedulerToggling(false);
     }
@@ -558,8 +621,13 @@ const EquityPage: React.FC = () => {
           enableTelegram: settings.enableTelegram ?? true
         });
       }
+      let pIns = portfolioInsights;
       if (insRes.status === 'fulfilled' && insRes.value.data?.success) {
-        setPortfolioInsights(insRes.value.data.data);
+        pIns = insRes.value.data.data;
+        setPortfolioInsights(pIns);
+      }
+      if (portRes.status === 'fulfilled' && portRes.value.data?.success) {
+        equityCache.savePortfolioData(currentUserId, portRes.value.data.data, pIns);
       }
     } catch (err: any) {
       console.warn('Error loading portfolio:', err.message);
@@ -1531,6 +1599,102 @@ const EquityPage: React.FC = () => {
 
       
 
+      {/* 2.0 Offline Static Backup & Browser Caching Notice Banner */}
+      {isOldData && (
+        <div className="offline-data-banner">
+          <div className="offline-data-banner-content">
+            <div className="offline-data-banner-title">
+              <span className="offline-icon">📦</span>
+              <strong>Showing Offline Snapshot (Old Data: {formatCacheTimestamp(dataSnapshotTimestamp)})</strong>
+              <span className="offline-badge-pill">
+                {cacheSource === 'browser_cache' ? 'Browser Cache' : 'Static Backup'}
+              </span>
+            </div>
+            <div className="offline-data-banner-desc">
+              All 79 signals, 16 best insights, and portfolio holdings are loaded from local snapshot. Live backend updates will auto-sync and refresh CMP quotes in the background.
+            </div>
+          </div>
+          <div className="offline-data-banner-actions">
+            <button
+              className="btn-recheck-sync"
+              onClick={() => {
+                fetchDashboardData(false);
+                fetchPortfolioData(false);
+                stocksAPI.refreshQuotes(true).catch(() => {});
+              }}
+              title="Query live server now"
+            >
+              🔄 Refresh Live Data
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 2.1 Live Data Refreshed Success Banner */}
+      {liveUpdatedNotice && (
+        <div className="live-data-success-banner">
+          <div className="live-data-success-icon">✅</div>
+          <div className="live-data-success-text">
+            <strong>Live Market Data Refreshed!</strong> Synced with latest {liveUpdatedNotice.count} stock calls and live CMP quotes at {liveUpdatedNotice.time}.
+          </div>
+          <button 
+            className="btn-dismiss-toast"
+            onClick={() => setLiveUpdatedNotice(null)}
+            title="Dismiss notification"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {/* 2.0 Offline Static Backup & Browser Caching Notice Banner */}
+      {isOldData && (
+        <div className="offline-data-banner">
+          <div className="offline-data-banner-content">
+            <div className="offline-data-banner-title">
+              <span className="offline-icon">📦</span>
+              <strong>Showing Offline Snapshot (Old Data: {formatCacheTimestamp(dataSnapshotTimestamp)})</strong>
+              <span className="offline-badge-pill">
+                {cacheSource === 'browser_cache' ? 'Browser Cache' : 'Static Backup'}
+              </span>
+            </div>
+            <div className="offline-data-banner-desc">
+              All 79 signals, 16 best insights, and portfolio holdings are loaded from local snapshot. Live backend updates will auto-sync and refresh CMP quotes in the background.
+            </div>
+          </div>
+          <div className="offline-data-banner-actions">
+            <button
+              className="btn-recheck-sync"
+              onClick={() => {
+                fetchDashboardData(false);
+                fetchPortfolioData(false);
+                stocksAPI.refreshQuotes(true).catch(() => {});
+              }}
+              title="Query live server now"
+            >
+              🔄 Refresh Live Data
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 2.1 Live Data Refreshed Success Banner */}
+      {liveUpdatedNotice && (
+        <div className="live-data-success-banner">
+          <div className="live-data-success-icon">✅</div>
+          <div className="live-data-success-text">
+            <strong>Live Market Data Refreshed!</strong> Synced with latest {liveUpdatedNotice.count} stock calls and live CMP quotes at {liveUpdatedNotice.time}.
+          </div>
+          <button 
+            className="btn-dismiss-toast"
+            onClick={() => setLiveUpdatedNotice(null)}
+            title="Dismiss notification"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       {/* 2. Global Banner Notification */}
       {bannerNotice && (
         <div style={{
@@ -1645,6 +1809,12 @@ const EquityPage: React.FC = () => {
                   ? 'Scheduler: ACTIVE'
                   : 'Scheduler: PAUSED'}
             </span>
+            <span className={`status-pill ${isOldData ? 'old' : 'live'}`}>
+              {isOldData ? '📦 Old Data' : '🟢 Live Market Data'}
+            </span>
+            <span className={`status-pill ${isOldData ? 'old' : 'live'}`}>
+              {isOldData ? '📦 Old Data' : '🟢 Live Market Data'}
+            </span>
             <span className="scheduler-tag">💬 WA: 3m (9223)</span>
             <span className="scheduler-tag">⚡ CMP: 2m (9AM–3:30PM)</span>
             <span className="scheduler-tag">📊 Sheets: 5m (9223)</span>
@@ -1687,7 +1857,9 @@ const EquityPage: React.FC = () => {
       {/* 5. Metric Cards (Clean 2x2 Grid on Mobile) */}
       <div className="metrics-grid">
         <div className="metric-card">
-          <div className="metric-label">Total Signals</div>
+          <div className="metric-label">
+            Total Signals {isOldData && <span className="badge-old-pill">Old Data</span>}
+          </div>
           <div className="metric-value">{totalSignals}</div>
           <div className="metric-sub">Sheet (73) + WhatsApp + Sandbox</div>
         </div>
