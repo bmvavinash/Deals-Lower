@@ -290,7 +290,7 @@ export const stocksAPI = {
     api.post('/stocks/portfolio/settings', data),
   saveHolding: (data: { userId?: string; holding: any }) => api.post('/stocks/portfolio/holdings', data),
   deleteHolding: (holdingId: string, userId?: string) =>
-    api.delete(/stocks/portfolio/holdings/\, { params: userId ? { userId } : undefined }),
+    api.delete(`/stocks/portfolio/holdings/${holdingId}`, { params: userId ? { userId } : undefined }),
   bulkImportHoldings: (data: { userId?: string; holdings: any[]; replaceExisting?: boolean }) =>
     api.post('/stocks/portfolio/bulk-import', data),
   getPortfolioInsights: (userId?: string) =>
