@@ -6,8 +6,8 @@ import CategoryMatcher from '../components/CategoryMatcher';
 import './Dashboard.css';
 
 const Dashboard: React.FC = () => {
-  const { data: performanceData } = useQuery('performance', analyticsAPI.getPerformance);
-  const { data: schedulerStatus } = useQuery('scheduler-status', schedulerAPI.getStatus);
+  const { data: performanceData } = useQuery('performance', analyticsAPI.getPerformance, { refetchInterval: 30000, retry: 2 });
+  const { data: schedulerStatus, isLoading: isSchedulerLoading, isError: isSchedulerError } = useQuery('scheduler-status', schedulerAPI.getStatus, { refetchInterval: 30000, retry: 2 });
   const [isExtracting, setIsExtracting] = useState(false);
   const isBannerButtonVisible = false; // Hidden by default as requested
   
@@ -16,6 +16,26 @@ const Dashboard: React.FC = () => {
   const [postProduct, setPostProduct] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [processedLowerdealUrls, setProcessedLowerdealUrls] = useState<string[]>([]);
+  const [batchItems, setBatchItems] = useState<Array<{
+    queuedId?: string;
+    url?: string;
+    lowerdealUrl?: string;
+    productCode?: string;
+    status: 'queued' | 'running' | 'completed' | 'failed';
+    title?: string;
+    price?: string | number;
+    executor?: string;
+  }>>([]);
+  const [extractionStatus, setExtractionStatus] = useState<{
+    status: 'idle' | 'queued' | 'running' | 'completed' | 'failed';
+    title?: string;
+    price?: string | number;
+    executor?: string;
+    message?: string;
+    productCode?: string;
+    completedCount?: number;
+    totalCount?: number;
+  }>({ status: 'idle' });
   
   // Product code search and CRUD state
   const [productCode, setProductCode] = useState('');
@@ -51,6 +71,7 @@ const Dashboard: React.FC = () => {
 
     setIsProcessing(true);
     setProcessedLowerdealUrls([]);
+    setExtractionStatus({ status: 'running', message: 'Submitting request to API server...' });
     addNotification({ type: 'info', message: 'Processing started...', source: 'Process Product', page: 'Dashboard' });
 
     try {
@@ -64,21 +85,180 @@ const Dashboard: React.FC = () => {
       } else if (response.data.lowerdealUrl) {
         setProcessedLowerdealUrls([response.data.lowerdealUrl]);
       }
+      if (response.data.productCode) {
+        setProductCode(response.data.productCode);
+      }
 
+      // Prepare batch items from results or single URL response
+      const resultsArray = Array.isArray(response.data.results) && response.data.results.length > 0
+        ? response.data.results
+        : [{
+            queuedId: response.data.queuedId,
+            originalUrl: productUrl,
+            lowerdealUrl: response.data.lowerdealUrl,
+            productCode: response.data.productCode,
+            status: response.data.status,
+            queued: response.data.queued,
+            data: response.data.data
+          }];
+
+      const initialBatch = resultsArray.map((r: any) => ({
+        queuedId: r.queuedId,
+        url: r.originalUrl,
+        lowerdealUrl: r.lowerdealUrl || (r.productCode ? `https://lowerdeal.com/p/${r.productCode}` : undefined),
+        productCode: r.productCode,
+        status: (r.status === 'success' || (!r.queued && r.success)) ? 'completed' : (r.queued ? 'queued' : (r.status === 'error' ? 'failed' : 'queued')),
+        title: r.data?.title || r.title || r.productCode,
+        price: r.data?.price || r.price,
+        executor: r.targetDaemon === 'oracle' ? 'Oracle Cloud VM' : 'Local Daemon'
+      }));
+      setBatchItems(initialBatch);
+
+      // If any items are queued for background daemon execution, poll queue status for live completion
+      const hasQueuedItems = initialBatch.some((b: any) => b.status === 'queued' || b.status === 'running');
+      if (hasQueuedItems) {
+        const targetDaemonName = response.data.targetDaemon === 'oracle' ? 'Oracle Cloud VM' : 'Local Daemon';
+        const totalCount = initialBatch.length;
+        const queuedCount = initialBatch.filter((b: any) => b.status === 'queued' || b.status === 'running').length;
+
+        setExtractionStatus({
+          status: 'queued',
+          executor: targetDaemonName,
+          totalCount,
+          completedCount: totalCount - queuedCount,
+          message: totalCount > 1 
+            ? `${queuedCount} of ${totalCount} products queued on ${targetDaemonName}. Processing sequentially in FIFO order...`
+            : `Task queued on ${targetDaemonName}. Scraper is initializing headless browser to extract live details...`,
+          productCode: response.data.productCode
+        });
+
+        addNotification({
+          type: 'info',
+          message: totalCount > 1
+            ? `${totalCount} product links submitted. Output links are ready below while scraper processes them in FIFO order...`
+            : `Product queued on ${targetDaemonName}. Output link is ready below while scraper extracts full details in background...`,
+          source: 'Process Product',
+          page: 'Dashboard'
+        });
+
+        const pollInterval = 2500;
+        const maxAttempts = 60 * Math.max(1, Math.ceil(totalCount / 2));
+        let attempts = 0;
+        const currentBatch = [...initialBatch];
+
+        const pollStatus = async () => {
+          attempts++;
+          try {
+            let anyRunning = false;
+
+            for (let i = 0; i < currentBatch.length; i++) {
+              const item = currentBatch[i];
+              if (item.queuedId && item.status !== 'completed' && item.status !== 'failed') {
+                try {
+                  const statusRes = await dealsAPI.checkQueueStatus(item.queuedId);
+                  const statusData = statusRes.data;
+
+                  if (statusData.status === 'running') {
+                    item.status = 'running';
+                    item.executor = statusData.executorType === 'oracle' ? 'Oracle Cloud VM' : 'Local Daemon';
+                    anyRunning = true;
+                  } else if (statusData.status === 'completed') {
+                    item.status = 'completed';
+                    item.title = statusData.product?.title || item.title || statusData.productCode;
+                    item.price = statusData.product?.price || item.price;
+                    item.executor = statusData.executorType === 'oracle' ? 'Oracle Cloud VM' : 'Local Daemon';
+                  } else if (statusData.status === 'failed') {
+                    item.status = 'failed';
+                  }
+                } catch (_) {}
+              }
+            }
+
+            setBatchItems([...currentBatch]);
+            const completedCount = currentBatch.filter((b: any) => b.status === 'completed').length;
+            const failedCount = currentBatch.filter((b: any) => b.status === 'failed').length;
+
+            if (completedCount + failedCount >= currentBatch.length) {
+              clearInterval(pollTimer);
+              setIsProcessing(false);
+              const allSuccess = failedCount === 0;
+              setExtractionStatus({
+                status: allSuccess ? 'completed' : 'failed',
+                completedCount,
+                totalCount: currentBatch.length,
+                title: currentBatch.length === 1 ? currentBatch[0].title : undefined,
+                price: currentBatch.length === 1 ? currentBatch[0].price : undefined,
+                executor: currentBatch[0]?.executor,
+                message: allSuccess
+                  ? (currentBatch.length > 1
+                      ? `All ${currentBatch.length} products are ready in the database! Live deals verified.`
+                      : 'Product is ready in the database! Live deal verified.')
+                  : `Batch finished: ${completedCount} completed, ${failedCount} failed.`
+              });
+              addNotification({
+                type: allSuccess ? 'success' : 'warning',
+                message: `Finished processing batch (${completedCount}/${currentBatch.length} saved to DB)!`,
+                source: 'Process Product',
+                page: 'Dashboard'
+              });
+              return;
+            }
+
+            setExtractionStatus(prev => ({
+              ...prev,
+              status: anyRunning ? 'running' : 'queued',
+              completedCount,
+              totalCount: currentBatch.length,
+              message: anyRunning
+                ? `Extracting products... (${completedCount}/${currentBatch.length} ready in DB)`
+                : `Queued in line (FIFO)... (${completedCount}/${currentBatch.length} ready in DB)`
+            }));
+
+            if (attempts >= maxAttempts) {
+              clearInterval(pollTimer);
+              setIsProcessing(false);
+              setExtractionStatus({
+                status: 'running',
+                message: 'Processing is taking longer than expected. Scraper is still working in background; links will update once saved.'
+              });
+            }
+          } catch (pollErr) {
+            if (attempts >= maxAttempts) {
+              clearInterval(pollTimer);
+              setIsProcessing(false);
+            }
+          }
+        };
+
+        const pollTimer = setInterval(pollStatus, pollInterval);
+        return; // Retain isProcessing = true while polling
+      }
+
+      setExtractionStatus({
+        status: 'completed',
+        title: response.data.data?.title || response.data.productCode || 'Product',
+        price: response.data.data?.price,
+        executor: 'Cloud Direct',
+        message: 'Product processed and saved to database successfully!'
+      });
       addNotification({
         type,
         message: response.data.message || 'Product(s) processed successfully',
         source: 'Process Product',
         page: 'Dashboard'
       });
+      setIsProcessing(false);
     } catch (error: any) {
+      setExtractionStatus({
+        status: 'failed',
+        message: error.response?.data?.error || error.message || 'Failed to process product(s)'
+      });
       addNotification({
         type: 'error',
         message: error.response?.data?.error || error.message || 'Failed to process product(s)',
         source: 'Process Product',
         page: 'Dashboard'
       });
-    } finally {
       setIsProcessing(false);
     }
   };
@@ -180,7 +360,13 @@ const Dashboard: React.FC = () => {
         <div className="stat-card">
           <h3>System Status</h3>
           <p className="stat-value">
-            {schedulerStatus?.data?.data?.isActive ? '🟢 Active' : '🔴 Inactive'}
+            {isSchedulerLoading && !schedulerStatus
+              ? '⏳ Checking...'
+              : schedulerStatus?.data?.data?.isActive
+                ? '🟢 Active'
+                : (isSchedulerError || !schedulerStatus?.data?.data)
+                  ? '🟡 Reconnecting...'
+                  : '🔴 Inactive'}
           </p>
         </div>
         
@@ -264,20 +450,134 @@ const Dashboard: React.FC = () => {
             {isProcessing ? 'Processing...' : 'Submit'}
           </button>
 
+          {/* Real-time Extraction Status & DB Indicator */}
+          {extractionStatus.status !== 'idle' && (
+            <div style={{
+              marginTop: '15px',
+              padding: '14px 18px',
+              borderRadius: '8px',
+              border: '1px solid ' + (
+                extractionStatus.status === 'completed' ? '#81c784' :
+                extractionStatus.status === 'failed' ? '#e57373' : '#64b5f6'
+              ),
+              backgroundColor: (
+                extractionStatus.status === 'completed' ? '#e8f5e9' :
+                extractionStatus.status === 'failed' ? '#ffebee' : '#e3f2fd'
+              ),
+              color: '#333'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <span style={{ fontSize: '24px' }}>
+                  {extractionStatus.status === 'completed' ? '✅' :
+                   extractionStatus.status === 'failed' ? '❌' : '⏳'}
+                </span>
+                <div style={{ flex: 1 }}>
+                  <div style={{
+                    fontWeight: 'bold',
+                    fontSize: '15px',
+                    color: extractionStatus.status === 'completed' ? '#2e7d32' : extractionStatus.status === 'failed' ? '#c62828' : '#1565c0'
+                  }}>
+                    {extractionStatus.status === 'completed' && 'Product Ready in Database! 🎉'}
+                    {(extractionStatus.status === 'queued' || extractionStatus.status === 'running') && 'Extraction in Progress... ⏳'}
+                    {extractionStatus.status === 'failed' && 'Extraction Failed ❌'}
+                  </div>
+                  <div style={{ fontSize: '13px', marginTop: '3px', color: '#555' }}>
+                    {extractionStatus.message}
+                  </div>
+                  {extractionStatus.status === 'completed' && extractionStatus.title && (
+                    <div style={{ fontSize: '13px', marginTop: '6px', fontWeight: 'bold', color: '#1b5e20', backgroundColor: '#c8e6c9', padding: '6px 10px', borderRadius: '4px', display: 'inline-block' }}>
+                      📦 {extractionStatus.title} {extractionStatus.price ? `• ₹${extractionStatus.price}` : ''}
+                      {extractionStatus.executor ? ` (${extractionStatus.executor})` : ''}
+                    </div>
+                  )}
+                  {(extractionStatus.status === 'queued' || extractionStatus.status === 'running') && (
+                    <div style={{ fontSize: '12px', marginTop: '6px', color: '#e65100', fontWeight: 'bold' }}>
+                      ⚠️ Scraper is writing product data & images to database. Opening the link before extraction finishes will show "product unavailable".
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Lowerdeal URLs Display */}
-          {processedLowerdealUrls.length > 0 && (
-            <div style={{ marginTop: '20px', padding: '15px', backgroundColor: '#e8f5e9', border: '1px solid #c8e6c9', borderRadius: '6px' }}>
-              <h4 style={{ margin: '0 0 10px 0', color: '#2e7d32' }}>
-                🛒 Generated Lowerdeal URL{processedLowerdealUrls.length > 1 ? 's' : ''} ({processedLowerdealUrls.length}):
-              </h4>
+          {(processedLowerdealUrls.length > 0 || batchItems.length > 0) && (
+            <div style={{ marginTop: '20px', padding: '15px', backgroundColor: '#f5f5f5', border: '1px solid #ddd', borderRadius: '6px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                <h4 style={{ margin: 0, color: '#333' }}>
+                  🛒 Generated Lowerdeal URL{Math.max(processedLowerdealUrls.length, batchItems.length) > 1 ? 's' : ''} ({Math.max(processedLowerdealUrls.length, batchItems.length)}):
+                </h4>
+                {extractionStatus.status === 'completed' && (
+                  <span style={{ fontSize: '12px', backgroundColor: '#4CAF50', color: 'white', padding: '3px 8px', borderRadius: '12px', fontWeight: 'bold' }}>
+                    Live in DB ✓
+                  </span>
+                )}
+                {(extractionStatus.status === 'queued' || extractionStatus.status === 'running') && (
+                  <span style={{ fontSize: '12px', backgroundColor: '#ff9800', color: 'white', padding: '3px 8px', borderRadius: '12px', fontWeight: 'bold' }}>
+                    {extractionStatus.completedCount !== undefined && extractionStatus.totalCount !== undefined
+                      ? `${extractionStatus.completedCount}/${extractionStatus.totalCount} Ready`
+                      : 'Scraping... ⏳'}
+                  </span>
+                )}
+              </div>
               <ul style={{ margin: 0, paddingLeft: '20px' }}>
-                {processedLowerdealUrls.map((ldUrl, idx) => (
-                  <li key={idx} style={{ marginBottom: '6px', wordBreak: 'break-all' }}>
-                    <a href={ldUrl} target="_blank" rel="noopener noreferrer" style={{ color: '#1565c0', fontWeight: 'bold' }}>
-                      {ldUrl}
-                    </a>
-                  </li>
-                ))}
+                {(batchItems.length > 0 ? batchItems : processedLowerdealUrls.map(u => ({ lowerdealUrl: u, status: extractionStatus.status }))).map((item: any, idx: number) => {
+                  const ldUrl = item.lowerdealUrl || item;
+                  const isDone = item.status === 'completed' || extractionStatus.status === 'completed';
+                  const isRun = item.status === 'running';
+                  const isQueued = item.status === 'queued';
+                  const isFailed = item.status === 'failed';
+
+                  return (
+                    <li key={idx} style={{ marginBottom: '10px', wordBreak: 'break-all' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <a
+                          href={ldUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{
+                            color: isDone ? '#1b5e20' : '#1565c0',
+                            fontWeight: 'bold',
+                            fontSize: '14px',
+                            textDecoration: 'underline'
+                          }}
+                        >
+                          {ldUrl}
+                        </a>
+
+                        {isDone && (
+                          <span style={{ fontSize: '11px', backgroundColor: '#c8e6c9', color: '#1b5e20', padding: '2px 8px', borderRadius: '10px', fontWeight: 'bold' }}>
+                            ✓ Live in DB {item.price ? `(₹${item.price})` : ''}
+                          </span>
+                        )}
+
+                        {isRun && (
+                          <span style={{ fontSize: '11px', backgroundColor: '#ffe0b2', color: '#e65100', padding: '2px 8px', borderRadius: '10px', fontWeight: 'bold' }}>
+                            ⚡ Scraping now...
+                          </span>
+                        )}
+
+                        {isQueued && (
+                          <span style={{ fontSize: '11px', backgroundColor: '#f5f5f5', color: '#757575', border: '1px solid #ccc', padding: '2px 8px', borderRadius: '10px', fontWeight: 'bold' }}>
+                            ⏳ Queued in line (FIFO)
+                          </span>
+                        )}
+
+                        {isFailed && (
+                          <span style={{ fontSize: '11px', backgroundColor: '#ffcdd2', color: '#c62828', padding: '2px 8px', borderRadius: '10px', fontWeight: 'bold' }}>
+                            ✕ Extraction failed
+                          </span>
+                        )}
+
+                        {item.title && (
+                          <span style={{ fontSize: '12px', color: '#555', fontStyle: 'italic' }}>
+                            — {item.title.substring(0, 45)}...
+                          </span>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             </div>
           )}

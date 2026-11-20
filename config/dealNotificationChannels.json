@@ -1,0 +1,138 @@
+{
+  "webPush": {
+    "enabled": true,
+    "description": "Browser Web Push notifications (active for all deals)"
+  },
+  "inAppGlobal": {
+    "enabled": true,
+    "description": "In-app bell notifications on LowerDeal (active for all deals)"
+  },
+  "telegramGeneralTopic": {
+    "enabled": false,
+    "channelId": "@dealshubglobal",
+    "chatId": "-1001888310864",
+    "topicKey": "general",
+    "threadId": null,
+    "parseMode": "Markdown",
+    "includePhoto": true,
+    "description": "Telegram supergroup General topic notifications (configure threadId and set enabled=true later)"
+  },
+  "whatsappChannel": {
+    "enabled": false,
+    "executionTarget": "local",
+    "useExistingChrome": true,
+    "debuggerPort": 9222,
+    "delayMs": 4000,
+    "webhookUrl": "",
+    "channelName": "",
+    "channelId": "",
+    "channelUrl": "",
+    "deals": {
+      "enabled": false,
+      "defaultChannel": "general",
+      "channels": {
+        "general": {
+          "enabled": false,
+          "name": "",
+          "channelId": "",
+          "channelUrl": ""
+        },
+        "amazon": {
+          "enabled": false,
+          "name": "",
+          "channelId": "",
+          "channelUrl": ""
+        },
+        "flipkart": {
+          "enabled": false,
+          "name": "",
+          "channelId": "",
+          "channelUrl": ""
+        },
+        "myntra": {
+          "enabled": false,
+          "name": "",
+          "channelId": "",
+          "channelUrl": ""
+        },
+        "ajio": {
+          "enabled": false,
+          "name": "",
+          "channelId": "",
+          "channelUrl": ""
+        },
+        "electronics": {
+          "enabled": false,
+          "name": "",
+          "channelId": "",
+          "channelUrl": ""
+        },
+        "fashion": {
+          "enabled": false,
+          "name": "",
+          "channelId": "",
+          "channelUrl": ""
+        },
+        "slot_deals": {
+          "enabled": false,
+          "name": "",
+          "channelId": "",
+          "channelUrl": ""
+        }
+      },
+      "executionTarget": "local",
+      "debuggerPort": 9222,
+      "delayMs": 4000
+    },
+    "stocks": {
+      "enabled": false,
+      "defaultChannel": "general",
+      "channels": {
+        "general": {
+          "enabled": false,
+          "name": "",
+          "channelId": "",
+          "channelUrl": ""
+        },
+        "high_conviction": {
+          "enabled": false,
+          "name": "",
+          "channelId": "",
+          "channelUrl": ""
+        },
+        "buy_trades": {
+          "enabled": false,
+          "name": "",
+          "channelId": "",
+          "channelUrl": ""
+        },
+        "sell_trades": {
+          "enabled": false,
+          "name": "",
+          "channelId": "",
+          "channelUrl": ""
+        }
+      },
+      "executionTarget": "local",
+      "debuggerPort": 9222,
+      "delayMs": 4000
+    },
+    "description": "WhatsApp Channel broadcast (configure channelUrl/channelId/channelName or webhookUrl and set enabled=true later)"
+  },
+  "failureAlert": {
+    "enabled": true,
+    "telegramChannel": "@notifyavi"
+  },
+  "slotSchedule": {
+    "notifyAllDeals": true,
+    "checkPlatformsIntervalCron": "*/30 * * * *",
+    "slots": [
+      "12pm",
+      "3pm",
+      "5pm",
+      "6pm",
+      "8pm",
+      "9pm"
+    ]
+  }
+}

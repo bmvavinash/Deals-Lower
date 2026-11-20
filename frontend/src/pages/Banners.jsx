@@ -3,7 +3,8 @@ import { useLocation } from 'react-router-dom';
 import './Banners.css';
 import BannerCarousel from '../components/Deals/BannerCarousel';
 
-const API_BASE_URL = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' || window.location.hostname.startsWith('192.168.')) ? '/api' : 'https://dealsoptimised.onrender.com/api';
+// Empty string since fetch endpoints already prefix /api/...
+const API_BASE_URL = '';
 
 const buildBannerKey = (banner = {}) => {
   const platform = (banner.platform || '').trim().toLowerCase();

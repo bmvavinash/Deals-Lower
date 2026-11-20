@@ -1,4 +1,6 @@
 const { initializeDriver, closeDriver, extractAndStoreFromUrl } = require("../dataSources/batchProductExtractor");
+const { checkAndNotifySlotDeals } = require("../services/slotDealsNotificationService");
+const { getISTDateString, normalizeSlotName } = require("../utils/dealSlotUtils");
 const { getModuleLogger } = require("../logger/logger");
 const logger = getModuleLogger('scrapeLiveDealsInternal');
 const { productDealsDB } = require("../database/firebaseDB/productDealsDB");
@@ -97,7 +99,8 @@ async function scrapeLiveDealsInternal() {
         const ctx = { noProductUrls: [], pageTypeHits: {}, missingFieldLogs: [], errors: [], dedupedCount: 0, skippedUnchangedCount: 0, failedCount: 0 };
         
         const summary = { amazon: 0, flipkart: 0 };
-        
+        const todayIST = getISTDateString();
+
         for (const item of dealUrls) {
             try {
                 logger.info(`Scraping ${item.platform} live deals: ${item.url} (${item.dealName})`);
@@ -112,14 +115,31 @@ async function scrapeLiveDealsInternal() {
                 const snapshot = await targetRef.orderByChild('sourceUrl').equalTo(item.url).once('value');
                 const val = snapshot.val();
                 if (val) {
+                    const normDealSlug = normalizeSlotName(item.dealName, { allowOther: true }) || 'live-deal';
                     const updates = {};
                     Object.keys(val).forEach(key => {
                         updates[`${key}/isDeal`] = true;
                         updates[`${key}/dealName`] = item.dealName;
+                        updates[`${key}/dealDate`] = todayIST;
+                        updates[`${key}/dealSlot`] = normDealSlug;
+                        updates[`${key}/dealSlotKey`] = `${todayIST}_${normDealSlug}`;
+                        updates[`${key}/saleName`] = normDealSlug;
                     });
                     await targetRef.update(updates);
-                    logger.info(`Successfully marked ${Object.keys(updates).length} products as deal products for ${item.dealName}`);
-                    summary[item.platform] = Object.keys(updates).length;
+                    logger.info(`Successfully marked ${Object.keys(val).length} products as deal products for ${item.dealName}`);
+                    summary[item.platform] = Object.keys(val).length;
+
+                    try {
+                        await checkAndNotifySlotDeals({
+                            slot: item.dealName,
+                            label: item.dealName,
+                            date: todayIST,
+                            allowAutoCurate: false,
+                            deals: Object.values(val)
+                        });
+                    } catch (notifyErr) {
+                        logger.warn(`Live deal notification skipped/failed for ${item.dealName}:`, notifyErr.message);
+                    }
                 }
             } catch (err) {
                 logger.error(`Error scraping live deals page ${item.url}:`, err.message);

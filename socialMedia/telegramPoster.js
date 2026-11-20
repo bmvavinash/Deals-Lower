@@ -71,5 +71,7 @@ async function telegram(photo = "", chat_id = "@dealshubglobal", text = "details
 }
 
 module.exports = {
-  telegram
+  telegram,
+  editTelegramMessage,
+  sendTelegramUpdateAlert
 };

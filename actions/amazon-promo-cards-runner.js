@@ -38,11 +38,11 @@ async function main() {
     const cards = await scrapeAmazonPromoCards();
     console.log(`[${new Date().toISOString()}] 📦 Obtained ${cards.length} promotional cards.`);
 
-    // 1. Sync to Firebase Realtime Database
+    // 1. Sync to Firebase Realtime Database (preserve lastSaleAlert & lastAlertsByCard via .update())
     if (cards && cards.length > 0) {
       try {
         if (admin.apps.length === 0) {
-          const serviceAccount = process.env.FIREBASE_SERVICE_ACCOUNT_JSON 
+          const serviceAccount = process.env.FIREBASE_SERVICE_ACCOUNT_JSON
             ? JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON)
             : undefined;
           if (serviceAccount) {
@@ -55,7 +55,7 @@ async function main() {
         if (admin.apps.length > 0) {
           const db = admin.database();
           await db.ref('amazon_promo_cards').set(cards);
-          await db.ref('amazon_promo_cards_meta').set({
+          await db.ref('amazon_promo_cards_meta').update({
             count: cards.length,
             lastUpdated: new Date().toISOString(),
             source: 'github-actions'
@@ -76,6 +76,17 @@ async function main() {
       console.log(`[${new Date().toISOString()}] ✅ Persisted cards to ${jsonPath}`);
     }
 
+    // 3. Ensure live sale & deal promo cards trigger configured notifications (Web Push now; TG General & WA later)
+    if (cards && cards.length > 0) {
+      try {
+        const { triggerNotificationsForActivePromoCards } = require('../services/saleLiveNotificationService');
+        const promoNotifRes = await triggerNotificationsForActivePromoCards(cards);
+        console.log(`[${new Date().toISOString()}] 📢 Promo card notifications checked: notified=${promoNotifRes.notifiedCount}, skipped=${promoNotifRes.skippedCount}`);
+      } catch (notifErr) {
+        console.warn(`[${new Date().toISOString()}] Sale live notification error:`, notifErr.message);
+      }
+    }
+
     try {
       if (executionTracker && typeof executionTracker.endDbUpdateExecution === 'function') {
         await executionTracker.endDbUpdateExecution('completed', { count: cards.length });
@@ -87,6 +98,14 @@ async function main() {
     process.exit(0);
   } catch (error) {
     console.error(`[${new Date().toISOString()}] ❌ ERROR in amazon-promo-cards-runner:`, error);
+    try {
+      const { notifyNotificationFailure } = require('../services/notificationFailureAlertService');
+      await notifyNotificationFailure({
+        channel: 'Amazon Promo Cards Runner',
+        context: 'amazon-promo-cards-runner',
+        error: error.message
+      });
+    } catch (_) {}
     try {
       if (executionTracker && typeof executionTracker.endDbUpdateExecution === 'function') {
         await executionTracker.endDbUpdateExecution('failed', { error: error.message });

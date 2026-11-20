@@ -1,3 +1,4 @@
+import { auth } from '../config/firebase';
 import axios, { AxiosInstance, AxiosRequestConfig } from 'axios';
 
 // ─────────────────────────────────────────────
@@ -12,32 +13,143 @@ const isLocal = typeof window !== 'undefined' && (
   window.location.hostname.startsWith('192.168.')
 );
 
-const API_BASE_URL = isLocal ? '/api' : 'https://dealsoptimised.onrender.com/api';
-const FALLBACK_URL = 'https://dealsoptimised.onrender.com/api';
+const API_BASE_URL = '/api';
+export const ORACLE_DIRECT_URL = 'http://140.245.249.227:3001/api';
+export const RENDER_FALLBACK_URL = 'https://dealsoptimised.onrender.com/api';
+const FALLBACK_URL = RENDER_FALLBACK_URL;
 
 // Create the primary axios instance
 const api: AxiosInstance = axios.create({
   baseURL: API_BASE_URL,
   headers: { 'Content-Type': 'application/json' },
-  timeout: 30000,
+  timeout: 12000,
 });
+
+// Helper to decode JWT payload expiration
+function parseTokenExp(token: string): number | null {
+  try {
+    const parts = token.split('.');
+    if (parts.length === 2) {
+      const payload = JSON.parse(atob(parts[0].replace(/-/g, '+').replace(/_/g, '/')));
+      return typeof payload.exp === 'number' ? payload.exp : null;
+    } else if (parts.length === 3) {
+      const payload = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));
+      if (typeof payload.exp === 'number') {
+        return payload.exp < 10000000000 ? payload.exp * 1000 : payload.exp;
+      }
+    }
+  } catch {}
+  return null;
+}
+
+// Global broadcast to automatically log out user when session expires
+export function triggerSessionExpired(reason = 'Your session has expired. Please sign in again.') {
+  try {
+    localStorage.removeItem('admin_auth_session');
+    localStorage.removeItem('auth_bypass_user');
+  } catch {}
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('auth:session_expired', { detail: { reason } }));
+  }
+}
+
+// Auto-refresh token mechanism using Firebase
+let refreshPromise: Promise<string | null> | null = null;
+export async function refreshAuthToken(): Promise<string | null> {
+  if (refreshPromise) return refreshPromise;
+
+  refreshPromise = (async () => {
+    try {
+      if (auth && auth.currentUser) {
+        console.log('[Auth] Attempting background token refresh via Firebase...');
+        const newIdToken = await auth.currentUser.getIdToken(true);
+        if (newIdToken) {
+          const res = await axios.post(`${API_BASE_URL}/auth/firebase-session`, {
+            idToken: newIdToken,
+            email: auth.currentUser.email
+          }, { timeout: 10000 });
+
+          if (res.data?.token) {
+            const newSession = {
+              email: auth.currentUser.email,
+              token: res.data.token
+            };
+            localStorage.setItem('admin_auth_session', JSON.stringify(newSession));
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('auth:session_updated', { detail: newSession }));
+            }
+            console.log('[Auth] Backend session token refreshed successfully.');
+            return res.data.token;
+          }
+          return newIdToken;
+        }
+      }
+    } catch (e) {
+      console.warn('[Auth] Background token refresh failed:', e);
+    } finally {
+      refreshPromise = null;
+    }
+    return null;
+  })();
+
+  return refreshPromise;
+}
 
 // ─────────────────────────────────────────────
 // Request interceptor: attach auth token & resolve baseURL
 // ─────────────────────────────────────────────
-api.interceptors.request.use((config) => {
-  // Attach token from admin session if available
+api.interceptors.request.use(async (config) => {
+  // 1. Attach token from admin session if available (with pre-expiration check)
   try {
     const saved = localStorage.getItem('admin_auth_session');
     if (saved) {
       const parsed = JSON.parse(saved);
       if (parsed.token) {
-        config.headers = config.headers || {};
-        config.headers['Authorization'] = `Bearer ${parsed.token}`;
+        const exp = parseTokenExp(parsed.token);
+        // Pre-emptive update if expiring within 60 seconds or already expired
+        if (exp && (exp - 60000) <= Date.now()) {
+          const refreshedToken = await refreshAuthToken();
+          if (refreshedToken) {
+            config.headers = config.headers || {};
+            config.headers['Authorization'] = `Bearer ${refreshedToken}`;
+            if (!config.baseURL) config.baseURL = API_BASE_URL;
+            return config;
+          }
+        } else {
+          config.headers = config.headers || {};
+          config.headers['Authorization'] = `Bearer ${parsed.token}`;
+          if (!config.baseURL) config.baseURL = API_BASE_URL;
+          return config;
+        }
       }
     }
   } catch {
     // ignore JSON error
+  }
+
+  // 2. Fallback: If no session token, attach active Firebase user ID token
+  if (!config.headers?.['Authorization'] && auth?.currentUser) {
+    try {
+      const idToken = await auth.currentUser.getIdToken();
+      if (idToken) {
+        config.headers = config.headers || {};
+        config.headers['Authorization'] = `Bearer ${idToken}`;
+      }
+    } catch {
+      // ignore firebase token error
+    }
+  }
+
+  // 3. Fallback: Localhost developer bypass
+  if (!config.headers?.['Authorization'] && isLocal) {
+    try {
+      const bypass = localStorage.getItem('auth_bypass_user');
+      if (bypass) {
+        config.headers = config.headers || {};
+        config.headers['x-admin-email'] = bypass;
+        config.headers['x-admin-password'] = 'Avinash@123';
+      }
+    } catch {}
   }
 
   if (!config.baseURL) {
@@ -55,15 +167,48 @@ api.interceptors.response.use(
     return response;
   },
   async (error) => {
-    const config = error?.config as (AxiosRequestConfig & { _retried?: boolean }) | undefined;
+    const config = error?.config as (AxiosRequestConfig & { _retried?: boolean; _authRetried?: boolean }) | undefined;
 
-    // Only attempt fallback if config exists, hasn't been retried, and was a network error
-    const isNetworkError = Boolean(error && !error.response);
-    if (config && !config._retried && isNetworkError && FALLBACK_URL && config.baseURL !== FALLBACK_URL) {
+    // Automatic Token Update or Automatic Logout on 401 Unauthorized
+    const isAuthEndpoint = Boolean(config?.url && (config.url.includes('/auth/login') || config.url.includes('/auth/firebase-session')));
+
+    if (error?.response?.status === 401 && config && !config._authRetried && !isAuthEndpoint) {
+      config._authRetried = true;
+      console.warn('[Auth] Received 401 Unauthorized. Attempting automatic token update...');
+
+      const newToken = await refreshAuthToken();
+      if (newToken) {
+        console.log('[Auth] Token automatically refreshed. Retrying original request...');
+        config.headers = config.headers || {};
+        config.headers['Authorization'] = `Bearer ${newToken}`;
+        return api.request(config);
+      }
+
+      // If token update is impossible or rejected, automatically log out
+      console.warn('[Auth] Credentials expired and cannot be auto-refreshed. Triggering automatic logout.');
+      triggerSessionExpired('Your session has expired. Please sign in again.');
+      return Promise.reject(error);
+    }
+
+    // Network error or 5xx server error fallback between Oracle Cloud and Render
+    const isNetworkOrServerError = Boolean((error && !error.response) || (error?.response?.status && error.response.status >= 500));
+    if (config && !config._retried && isNetworkOrServerError) {
       config._retried = true;
-      config.baseURL = FALLBACK_URL;
-      console.warn('[API] Request failed. Retrying with fallback (Render):', FALLBACK_URL);
-      return api.request(config);
+      const currentBase = config.baseURL || API_BASE_URL;
+
+      // Primary (Oracle Cloud via /api or direct) failed -> Fall back to Render
+      if (currentBase.includes('trycloudflare.com') || currentBase.includes('140.245.249.227') || currentBase === '/api') {
+        config.baseURL = RENDER_FALLBACK_URL;
+        console.warn('[API] Primary Oracle Cloud request failed. Gracefully redirecting to Render fallback:', RENDER_FALLBACK_URL);
+        return api.request(config);
+      }
+
+      // If Render was attempted and failed -> Fall back to Oracle Cloud (/api)
+      if (currentBase.includes('onrender.com')) {
+        config.baseURL = API_BASE_URL;
+        console.warn('[API] Render fallback request failed. Redirecting back to Oracle Cloud (/api):', API_BASE_URL);
+        return api.request(config);
+      }
     }
 
     return Promise.reject(error);
@@ -96,6 +241,8 @@ export const dealsAPI = {
       : { url: urlOrUrls, postProduct, saleName };
     return api.post('/deals/process-product', payload, { timeout: 180000 });
   },
+  checkQueueStatus: (commandId: string) =>
+    api.get(`/deals/queue-status/${encodeURIComponent(commandId)}`),
   updateProduct: (productCode: string, updates: any, db?: string) =>
     api.put(`/deals/${productCode}`, updates, { params: { db } }),
   deleteProduct: (productCode: string, db?: string) =>
@@ -136,14 +283,14 @@ export const stocksAPI = {
   stopScheduler: () => api.post('/stocks/scheduler/stop'),
   triggerSchedulerWhatsApp: () => api.post('/stocks/scheduler/trigger-whatsapp'),
   triggerSchedulerCMP: () => api.post('/stocks/scheduler/trigger-cmp'),
-  triggerSchedulerSheets: () => api.post('/stocks/scheduler/trigger-sheets'),
+    triggerSchedulerSheets: () => api.post('/stocks/scheduler/trigger-sheets'),
   // User Portfolio & Personalized Alerts
   getPortfolio: (userId?: string) => api.get('/stocks/portfolio', { params: userId ? { userId } : undefined }),
   savePortfolioSettings: (data: { userId?: string; telegram?: any; strategySettings?: any; dematAccounts?: string[] }) =>
     api.post('/stocks/portfolio/settings', data),
   saveHolding: (data: { userId?: string; holding: any }) => api.post('/stocks/portfolio/holdings', data),
   deleteHolding: (holdingId: string, userId?: string) =>
-    api.delete(`/stocks/portfolio/holdings/${holdingId}`, { params: userId ? { userId } : undefined }),
+    api.delete(/stocks/portfolio/holdings/\, { params: userId ? { userId } : undefined }),
   bulkImportHoldings: (data: { userId?: string; holdings: any[]; replaceExisting?: boolean }) =>
     api.post('/stocks/portfolio/bulk-import', data),
   getPortfolioInsights: (userId?: string) =>
@@ -228,7 +375,10 @@ export const executionAPI = {
   restartDaemon: () => api.post('/execution/daemon/restart'),
   getSchedulerConfig: () => api.get('/execution/scheduler/config'),
   saveSchedulerConfig: (config: any) => api.post('/execution/scheduler/config', config),
-  getLogs: (file?: string) => api.get('/execution/logs', { params: { file } })
+  getLogs: (file?: string) => api.get('/execution/logs', { params: { file } }),
+  getGithubActions: () => api.get('/execution/github-actions'),
+  triggerGithubAction: (data: { actionName?: string; category?: string; target_query?: string; dispatchTarget?: string; githubToken?: string }) => 
+    api.post('/execution/github-actions/trigger', data)
 };
 
 // Banners API
@@ -248,6 +398,8 @@ export const categoriesAPI = {
 export const authAPI = {
   login: (email: string, password: string) =>
     api.post('/auth/login', { email, password }),
+  firebaseSession: (idToken?: string, email?: string) =>
+    api.post('/auth/firebase-session', { idToken, email }),
   verify: (token?: string) =>
     api.post('/auth/verify', { token })
 };

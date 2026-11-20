@@ -1,3 +1,28 @@
+/**
+ * Validates whether a price change is realistic and plausible.
+ * Filters out EMI installment rates (e.g. ₹498 for a ₹47,490 TV), coupons, delivery fees, or scraping artifacts.
+ */
+function isPlausiblePriceChange(oldPrice, newPrice, mrp) {
+  const prev = Number(oldPrice);
+  const cur = Number(newPrice);
+  const mrpVal = Number(mrp);
+
+  if (isNaN(prev) || prev <= 0 || isNaN(cur) || cur <= 0) return false;
+
+  // 1. Extreme price jump guard: A deal ending price increase is rarely more than 2.5x - 3.0x.
+  if (cur / prev > 3.0) return false;
+
+  // 2. High-value product guard: If current price or MRP is >= 5,000, previous price cannot be < 1,000
+  const ref = Math.max(cur, !isNaN(mrpVal) ? mrpVal : 0);
+  if (ref >= 5000 && prev < 1000) return false;
+  if (ref >= 20000 && prev < 3000) return false;
+
+  // 3. MRP percentage guard: If MRP is >= 2000, oldPrice must be at least 15% of MRP
+  if (!isNaN(mrpVal) && mrpVal >= 2000 && (prev / mrpVal) < 0.15) return false;
+
+  return true;
+}
+
 // Post or patch (but for objects its put(overwriting the existing object))
 var firebase = require('firebase/app');
 var database = require('firebase/database');
@@ -194,10 +219,109 @@ async function updateProduct(productCode, updatedData, access_token="", env="sta
       diff.updatedatetime = nowMs;
       diff.updatedAt = nowIso;
 
-      // Ensure fields like createdAt, productId, productCode are preserved
+      // Check for price changes: Price Increase (Missed Deal) vs Price Drop
+      const oldPrice = parseFloat(String(existingProductData.price || existingProductData.dealPrice || '').replace(/[^0-9.]/g, '')) || 0;
+      const newPrice = parseFloat(String(updatedData.price || '').replace(/[^0-9.]/g, '')) || 0;
+      const mrp = parseFloat(String(updatedData.mrp || existingProductData.mrp || '').replace(/[^0-9.]/g, '')) || 0;
+
+      if (oldPrice > 0 && newPrice > 0 && Math.abs(oldPrice - newPrice) >= 1) {
+        if (newPrice > oldPrice) {
+          if (isPlausiblePriceChange(oldPrice, newPrice, mrp)) {
+            // Price Increased -> Valid Missed Deal
+            diff.isMissedDeal = true;
+            diff.isExpired = true;
+            diff.dealStatus = 'missed';
+            diff.previousPrice = oldPrice;
+            diff.dealPrice = existingProductData.dealPrice || oldPrice;
+            diff.currentPrice = newPrice;
+            diff.missedSavings = Math.round(newPrice - oldPrice);
+            diff.isPriceDrop = false;
+
+            logger.info('Detected price increase - marked as Missed Deal', {
+              productCode,
+              oldPrice,
+              newPrice,
+              missedSavings: diff.missedSavings
+            });
+          } else {
+            // Implausible price jump (e.g. EMI installment or corrupted legacy price) -> Cleanly reset
+            logger.warn('Ignored implausible price increase (glitch/EMI artifact) for missed deal', {
+              productCode,
+              oldPrice,
+              newPrice,
+              mrp
+            });
+            diff.isMissedDeal = false;
+            diff.isExpired = false;
+            diff.dealStatus = 'active';
+            diff.previousPrice = null;
+            diff.dealPrice = null;
+            diff.missedSavings = null;
+            diff.currentPrice = newPrice;
+            diff.isPriceDrop = false;
+          }
+
+          const tgChatId = existingProductData.telegramChatId || (existingProductData.telegramMessageId ? '@dealshubglobal' : null);
+          const tgMsgId = existingProductData.telegramMessageId;
+          if (tgChatId && tgMsgId) {
+            try {
+              const { sendTelegramUpdateAlert } = require('../../socialMedia/telegramPoster');
+              const alertMsg = `⚠️ MISSED DEAL / PRICE INCREASED\n\n${existingProductData.title || updatedData.title || 'Product'}\n\nDeal Price Was: ₹${oldPrice}\nCurrent Price: ₹${newPrice}\nYou missed saving: ₹${diff.missedSavings}\n\nLive Link: https://lowerdeal.com/p/${productCode}`;
+              sendTelegramUpdateAlert(tgChatId, alertMsg, '', tgMsgId).catch(tgErr => {
+                logger.warn('Failed to dispatch Telegram missed deal alert', { error: tgErr.message });
+              });
+            } catch (tgReqErr) {
+              logger.warn('Error loading telegramPoster for alert', { error: tgReqErr.message });
+            }
+          }
+        } else if (newPrice < oldPrice) {
+          // Price Decreased -> Price Drop
+          diff.isPriceDrop = true;
+          diff.isMissedDeal = false;
+          diff.isExpired = false;
+          diff.dealStatus = 'active';
+          diff.previousPrice = oldPrice;
+          diff.currentPrice = newPrice;
+          diff.price = newPrice;
+          diff.priceDropAmount = Math.round(oldPrice - newPrice);
+
+          logger.info('Detected price drop - marked as Price Drop', {
+            productCode,
+            oldPrice,
+            newPrice,
+            priceDropAmount: diff.priceDropAmount
+          });
+
+          const tgChatId = existingProductData.telegramChatId || (existingProductData.telegramMessageId ? '@dealshubglobal' : null);
+          const tgMsgId = existingProductData.telegramMessageId;
+          if (tgChatId && tgMsgId) {
+            try {
+              const { sendTelegramUpdateAlert } = require('../../socialMedia/telegramPoster');
+              const alertMsg = `🔥 PRICE DROP ALERT!\n\n${existingProductData.title || updatedData.title || 'Product'}\n\nEarlier Price: ₹${oldPrice}\nNew Deal Price: ₹${newPrice}\nPrice Drop: ₹${diff.priceDropAmount} OFF!\n\nGrab it here: https://lowerdeal.com/p/${productCode}`;
+              sendTelegramUpdateAlert(tgChatId, alertMsg, '', tgMsgId).catch(tgErr => {
+                logger.warn('Failed to dispatch Telegram price drop alert', { error: tgErr.message });
+              });
+            } catch (tgReqErr) {
+              logger.warn('Error loading telegramPoster for alert', { error: tgReqErr.message });
+            }
+          }
+        }
+      }
+
+      // Ensure fields like createdAt, productId, productCode, productNumber are preserved
       diff.createdAt = existingProductData.createdAt;
       diff.productId = existingProductData.productId;
       diff.productCode = existingProductData.productCode;
+      if (existingProductData.productNumber) {
+        diff.productNumber = existingProductData.productNumber;
+      } else if (updatedData.productNumber) {
+        diff.productNumber = updatedData.productNumber;
+      } else {
+        try {
+          const { getOrCreateProductNumber } = require("../../services/productNumberService");
+          diff.productNumber = await getOrCreateProductNumber(productCode, existingProductData);
+        } catch (_) {}
+      }
       if(diff.date == existingProductData.date){
         if(!constants.updateTodayDeals) {
           logger.info("DB Found : Updated Product today hence not posting !" , { functionName: 'updateProduct' });
@@ -235,7 +359,13 @@ async function updateProduct(productCode, updatedData, access_token="", env="sta
       console.log('Product updated successfully!');
       return { status: 200, message: productStatus.PRODUCT_UPDATED_SUCCESSFULLY }; // Return success status
     } else {
-        // Create a new product - ensure no undefined values
+        // Create a new product - ensure productNumber is assigned for YouTube and social linking
+        if (!updatedData.productNumber) {
+          try {
+            const { getOrCreateProductNumber } = require("../../services/productNumberService");
+            updatedData.productNumber = await getOrCreateProductNumber(productCode, updatedData);
+          } catch (_) {}
+        }
         const sanitizedData = sanitizeForFirebase(updatedData);
         await productRef.set(sanitizedData); // Use .set() directly on the reference
       console.log('New product created!');

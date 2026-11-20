@@ -1188,6 +1188,17 @@ async function normalizeProduct(raw, url, sourceType = 'website', categoryKey = 
 		}
 	}
 
+	// Detect and enrich with slot deals attributes (12pm, 3pm, 6pm, 8pm, etc.)
+	try {
+		const { enrichProductWithSlot } = require('../utils/dealSlotUtils');
+		enrichProductWithSlot(normalized, { raw, url });
+		if (normalized.isSlotDeal) {
+			logger.info(`⚡ [SLOT DEAL DETECTED] Product ${normalized.productCode || 'unknown'}: slot="${normalized.dealSlot}", date="${normalized.dealDate}"`);
+		}
+	} catch (slotErr) {
+		logger.debug('Slot deal detection error (non-fatal):', { error: slotErr.message });
+	}
+
 	return normalized;
 }
 
@@ -1577,7 +1588,7 @@ async function extractAndStoreFromUrl(driver, url, sourceType = 'website', categ
 	}
 }
 
-async function initializeDriver() {
+async function initializeDriver(driverOpts = {}) {
 	const net = require('net');
 	const isPortOpen = (port) => new Promise((resolve) => {
 		const socket = new net.Socket();
@@ -1594,12 +1605,17 @@ async function initializeDriver() {
 		});
 	});
 
-	const isDebuggerAvailable = await isPortOpen(9222);
+	// USER MANDATE: Always default to headless Chrome unless explicitly requested with preferDebugger === true.
+	// Never use 9222 debugger port for Amazon.
+	const isAmazon = Boolean(driverOpts?.isAmazon || (typeof driverOpts?.url === 'string' && /amazon\.|amzn\./i.test(driverOpts.url)));
+	const allowDebugger = driverOpts?.preferDebugger === true && !isAmazon && !driverOpts?.headless;
+
+	const isDebuggerAvailable = allowDebugger ? await isPortOpen(9222) : false;
 	if (isDebuggerAvailable) {
 		try {
-			const options = new chrome.Options();
-			options.debuggerAddress("localhost:9222");
-			const driver = await new Builder().forBrowser('chrome').setChromeOptions(options).build();
+			const dbgOptions = new chrome.Options();
+			dbgOptions.debuggerAddress("localhost:9222");
+			const driver = await new Builder().forBrowser('chrome').setChromeOptions(dbgOptions).build();
 			logger.info('Connected to running Chrome instance on port 9222 for batch update');
 			
 			// Inject DevTools command to bypass automation detection
@@ -1621,7 +1637,12 @@ async function initializeDriver() {
 	}
 
 	const options = new chrome.Options();
-	options.addArguments('--headless=new');
+	const isHeadful = process.env.HEADFUL === 'true' || process.env.HEADLESS === 'false';
+	if (!isHeadful) {
+		options.addArguments('--headless=new');
+	} else {
+		logger.info('HEADFUL=true detected: running Chrome in full headful mode (Xvfb desktop rendering).');
+	}
 	options.addArguments('--no-sandbox');
 	options.addArguments('--disable-dev-shm-usage');
 	options.addArguments('--window-size=1920,1080');
@@ -1717,9 +1738,26 @@ async function runBatch(seedUrls = [], sourceType = 'website', categoryKey = '',
 		} else {
 			logger.info('🚗 Using existing driver instance');
 		}
+		const maxBatchDurationMs = parseInt(process.env.MAX_BATCH_DURATION_MS, 10) || (80 * 60 * 1000);
+		const batchStartTime = Date.now();
+		const visitedHomepages = new Set();
 		let totalExtracted = 0, totalStored = 0, createdCount = 0, updatedCount = 0;
 		for (let pageIndex = 0; pageIndex < seedUrls.length; pageIndex++) {
 			const url = seedUrls[pageIndex];
+
+			// Graceful batch duration guard: stop taking new URLs if approaching 40 minutes
+			if (Date.now() - batchStartTime > maxBatchDurationMs) {
+				logger.warn(`⚠️ Maximum batch duration reached (${Math.round(maxBatchDurationMs / 60000)}m). Gracefully completing to persist extracted products.`, {
+					processedPages: pageIndex,
+					totalSeeds: seedUrls.length,
+					remainingSeeds: seedUrls.length - pageIndex
+				});
+				const unreached = seedUrls.slice(pageIndex);
+				for (const u of unreached) {
+					ctx.errors.push({ url: u, error: 'Batch time limit reached — delegated to background queue' });
+				}
+				break;
+			}
 
 			if (!(await isDriverAlive(driver))) {
 				logger.warn('WebDriver session lost — reinitializing', { pageIndex, url });
@@ -1732,7 +1770,8 @@ async function runBatch(seedUrls = [], sourceType = 'website', categoryKey = '',
 			let platform = resolvePlatformFromUrl(url) || Object.keys(storeMap).find(key => url.toLowerCase().includes(key.toLowerCase())) || 'amazon';
 			let category = categoryKey;
 
-			if (platform === 'ajio' || platform === 'myntra') {
+			if ((platform === 'ajio' || platform === 'myntra') && !visitedHomepages.has(platform)) {
+				visitedHomepages.add(platform);
 				const homepage = platform === 'ajio' ? 'https://www.ajio.com/' : 'https://www.myntra.com/';
 				logger.info(`Navigating to ${platform} homepage first to establish session...`);
 				try {

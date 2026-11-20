@@ -1,152 +1,122 @@
 [
   {
-    "clickRedirectUrl": "https://aax-eu-zaz.amazon.in/x/c/RK_60nrs45ddsqOBpMnisjYAAAGhk3EUOwoAAAH_AUFvbm9fdHhuX2JpZDEgICBvbm9fdHhuX2ltcDEgICAtzI5Z/clv1c_ek-onQEx3eHCSxER8h4zoQ86TohBflivAVTmJFzAaMNejuaNMLH99sfaFoLJv-enlze2xdsNuhBhCClciy8BziqpMQfkxKrtCcCF7svxxZ3h9hXrKgy93q_gsUdxDr9VecWtv1HB-s4P4BBw7HAktkcJaZzdU5Nt8-BFOos85g0sfueLBSEALmMBa_ac7SRt9Xv6lgjomeL2QL_ZoXD2Yde43u1M8kDmWL2xdFHAhRUaWtACFVRF47q-qHJOb7ToSQVGbSCWZtcxfz_Jy9CoVfGndWRU8BgXcWZbzRpRcOLqNFdblTDPJU3NmPHz3ia2DIaZiZTXKZRiasVghPgIDtz8B7uC4l3WPUy32Dqcr9TW9qg3LKBCzGIwhxdlAA1CnCasjI_S3bFSdnhqrCmgQfr636fFqNBnrYetgDQoeD6nSZgAQghbtlbJgGNFONjKd042HjrkZ5m6jbHhR6MHHRm2u3cbJPVmiK4-i9ldVmsbQONDXQsaZIJY8-kuqVwnwUBxhDhZpXRF6QTGADfQi1UpWCUUGZhaYDgv48F6ru2edK_dS_8xZ0xHrFuUnjeNo3csGDUKq2MB5rA1PsT0-CQZg4NQzv_O0qbTrQTPPR1D5ffWm8_zZztKdlKe9lYYBcecV9MPH5WwE2Q3zQqR6-yVtae5wYVfmcX6RmzlEXwYkw6DQgMy8EFTcxSaqpaBu8QpAi4DVNNdJ3lc/https://www.amazon.in/gp/product/B0DHW4H1CV?aref=pLkqKWiCjY&aaxitk=1ceaf6f04c1672cc4cb92c83bb3ab02b&pd_rd_plhdr=t",
-    "id": "amazon_promo_scraped_2",
-    "imageUrl": "/banners/card_scraped_2.png",
-    "isActive": true,
-    "isCompleted": false,
-    "isExpired": false,
-    "lastUpdated": "2026-10-31T19:31:02.514Z",
-    "platform": "amazon",
-    "priceBadge": "Live Now",
-    "title": "₹34,990 ₹11,740^ Cleaner air for a heatlhier home Sponsored",
-    "videoUrl": "https://m.media-amazon.com/images/I/C14aqKHZO3L.mp4"
-  },
-  {
-    "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&i=beauty&rh=n%3A1374298031%2Cp_85%3A10440599031%2Cp_36%3A-59900&s=exact-aware-popularity-rank&dc=&qid=1776327139&rnid=1741387031&ref=sr_st_exact-aware-popularity-rank&ds=v1%3A4Jdalj%2BI4jGloZYCBF5S%2BRFly9n9P9p1Vvuig3kqtHM&pd_rd_w=JBfXN&content-id=amzn1.sym.2cf89a69-f5e9-4059-b0a5-6b5646ffb5c4&pf_rd_p=2cf89a69-f5e9-4059-b0a5-6b5646ffb5c4&pf_rd_r=1F6H864RQ2KSW62VVB87&pd_rd_wg=5Ez9n&pd_rd_r=5ca5767d-c278-472a-a2e6-9fe02051a8a0&ref_=pd_hp_d_r_atf_unk",
+    "clickRedirectUrl": "https://www.amazon.in/b/ref=pullupbarGW/?_encoding=UTF8&_encoding=UTF8&node=218627974031&ref_=pd_hp_d_r_atf_unk&pd_rd_w=OifwZ&content-id=amzn1.sym.9c9f49f8-2674-4422-825c-f981270c8804&pf_rd_p=9c9f49f8-2674-4422-825c-f981270c8804&pf_rd_r=923YKV6NS4370BGTCCT7&pd_rd_wg=BfLLb&pd_rd_r=335f7b9a-9bd6-435d-809c-4b333c75eb3d",
     "id": "amazon_promo_scraped_3",
-    "imageUrl": "/banners/card_scraped_3.png",
+    "imageUrl": "/banners/card_scraped_11.png",
     "isActive": true,
-    "lastUpdated": "2026-10-31T19:31:02.514Z",
+    "lastUpdated": "2026-11-19T20:15:36.081Z",
     "platform": "amazon",
-    "priceBadge": "Under ₹599",
-    "title": "Under ₹599 Perfumes"
+    "priceBadge": "Starting ₹499",
+    "title": "Trending right now Starting ₹499 Pull up bars",
+    "videoUrl": "https://m.media-amazon.com/images/I/B1kX5oAA4YL.mp4"
   },
   {
-    "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&i=apparel&bbn=1968253031&rh=n%3A1968255031%2Cp_85%3A10440599031%2Cp_28%3AKurta%257CKurtis%257Ckurta%257Ckurtas%257Ckurti%257Ckurtis%257Clehenga%257Csalwar%2Cp_36%3A-40000&s=exact-aware-popularity-rank&hidden-keywords=-girl-B0D9DPYLZG-pant-trousers-shirt-tshirt&qid=1792505355&rnid=4595083031&ref=sr_nr_p_36_0_0&pd_rd_w=6AjDE&content-id=amzn1.sym.db7e1369-79ab-48bd-b6ef-f9f2020c1776&pf_rd_p=db7e1369-79ab-48bd-b6ef-f9f2020c1776&pf_rd_r=1F6H864RQ2KSW62VVB87&pd_rd_wg=ZyALk&pd_rd_r=0c306250-1ac2-4663-beff-d9e1bb5f2b56&ref_=pd_hp_d_r_stg_unk",
+    "clickRedirectUrl": "https://www.amazon.in/b/?_encoding=UTF8&_encoding=UTF8&node=212432087031&ref_=pd_hp_d_r_stg_unk&pd_rd_w=ueqbR&content-id=amzn1.sym.6e1d90e6-f715-4b9d-88d6-3e7055533190&pf_rd_p=6e1d90e6-f715-4b9d-88d6-3e7055533190&pf_rd_r=YWJRZGMYBD5EWMZ44V0K&pd_rd_wg=88t25&pd_rd_r=bca12608-88bf-4c5f-998f-5c6e6bc41547",
     "id": "amazon_promo_scraped_4",
     "imageUrl": "/banners/card_scraped_4.png",
     "isActive": true,
-    "lastUpdated": "2026-10-31T19:31:02.514Z",
+    "lastUpdated": "2026-11-19T20:15:36.080Z",
     "platform": "amazon",
-    "priceBadge": "Under ₹399",
-    "title": "Under ₹399 Kurta & kurta sets",
-    "videoUrl": "https://m.media-amazon.com/images/I/A11N9q9u9hL.mp4"
-  },
-  {
-    "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&_encoding=UTF8&i=kitchen&bbn=223313789031&rh=n%3A976442031%2Cn%3A223313789031%2Cn%3A5925789031%2Cn%3A1380098031%2Cn%3A27002108031%2Cn%3A1380151031%2Cn%3A27002115031%2Cp_85%3A10440599031%2Cp_36%3A-99900&s=exact-aware-popularity-rank&dc=&qid=1793273389&rnid=3444809031&ref=sr_nr_p_36_0_0&ref_=pd_hp_d_r_atf_unk&pd_rd_w=RFx5E&content-id=amzn1.sym.6d1c39c7-e233-4970-82af-c4d006798d69&pf_rd_p=6d1c39c7-e233-4970-82af-c4d006798d69&pf_rd_r=1F6H864RQ2KSW62VVB87&pd_rd_wg=5Ez9n&pd_rd_r=5ca5767d-c278-472a-a2e6-9fe02051a8a0",
-    "id": "amazon_promo_scraped_6",
-    "imageUrl": "/banners/card_scraped_9.png",
-    "isActive": true,
-    "lastUpdated": "2026-10-31T19:31:02.515Z",
-    "platform": "amazon",
-    "priceBadge": "Under ₹999",
-    "title": "Under ₹999 Casseroles",
-    "videoUrl": "https://m.media-amazon.com/images/I/C14aqKHZO3L.mp4"
-  },
-  {
-    "id": "amazon_promo_scraped_10",
-    "title": "Under ₹499 Festive lights",
-    "priceBadge": "Under ₹499",
-    "imageUrl": "/banners/card_scraped_10.png",
-    "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&i=kitchen&bbn=222850916031&rh=n%3A976442031%2Cn%3A222850916031%2Cn%3A1380485031%2Cn%3A1380500031%2Cp_36%3A-49900&s=exact-aware-popularity-rank&dc=&qid=1792267779&rnid=3444809031&ref=sr_nr_p_36_0_0&pd_rd_w=EqpOc&content-id=amzn1.sym.1da74ae3-f940-49b3-89ae-62cf8e78d3c9&pf_rd_p=1da74ae3-f940-49b3-89ae-62cf8e78d3c9&pf_rd_r=1F6H864RQ2KSW62VVB87&pd_rd_wg=ZyALk&pd_rd_r=0c306250-1ac2-4663-beff-d9e1bb5f2b56&ref_=pd_hp_d_r_stg_unk",
-    "platform": "amazon",
-    "isActive": true,
-    "lastUpdated": "2026-10-31T19:31:02.515Z",
-    "videoUrl": "https://m.media-amazon.com/images/I/91OcdX6M3WL.mp4"
+    "priceBadge": "up to ₹300",
+    "title": "Win up to ₹300 back *Terms & conditions apply Play",
+    "videoUrl": "https://m.media-amazon.com/images/I/A1Ju0auGTAL.mp4"
   },
   {
     "id": "amazon_promo_scraped_15",
-    "title": "Starting ₹165 Unwind with colours & more",
-    "priceBadge": "Starting ₹165",
+    "title": "Starting ₹149 Books by top educators",
+    "priceBadge": "Starting ₹149",
     "imageUrl": "/banners/card_scraped_15.png",
-    "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&i=stripbooks&rh=n%3A27906333031%2Cp_85%3A10440599031%2Cp_n_deal_type%3A26921224031&dc=&ds=v1%3AARpwMV3tTkdu6GzRhtiBUZ42Wm9PaY4N9o2bi%2FBRXvM&qid=1793005769&rnid=26921223031&ref=sr_nr_p_n_deal_type_1&pd_rd_w=nYsHk&content-id=amzn1.sym.5910a9c1-c07e-4004-b5c4-8966f25bf624&pf_rd_p=5910a9c1-c07e-4004-b5c4-8966f25bf624&pf_rd_r=1F6H864RQ2KSW62VVB87&pd_rd_wg=5Ez9n&pd_rd_r=5ca5767d-c278-472a-a2e6-9fe02051a8a0&ref_=pd_hp_d_r_atf_unk",
+    "clickRedirectUrl": "https://www.amazon.in/b/?_encoding=UTF8&node=219533528031&pd_rd_w=3tGBL&content-id=amzn1.sym.7d73f450-ce80-4530-93a7-6c63a5ad859a&pf_rd_p=7d73f450-ce80-4530-93a7-6c63a5ad859a&pf_rd_r=PHZ5ZHDM2R3MFSG38ZXX&pd_rd_wg=Nhtab&pd_rd_r=1b44560b-2c47-41ab-a6b1-bb2f808f262c&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-10-31T19:31:02.515Z",
-    "videoUrl": "https://m.media-amazon.com/images/I/A193JXHG-9L.mp4"
-  },
-  {
-    "id": "amazon_promo_scraped_11",
-    "title": "Up to 70% off Cases & covers",
-    "priceBadge": "Up to 70%",
-    "imageUrl": "/banners/card_scraped_11.png",
-    "clickRedirectUrl": "https://www.amazon.in/b/?_encoding=UTF8&node=1389409031&pd_rd_w=TYWPP&content-id=amzn1.sym.f5f342b6-22f2-4118-977a-a8b51044f849&pf_rd_p=f5f342b6-22f2-4118-977a-a8b51044f849&pf_rd_r=1F6H864RQ2KSW62VVB87&pd_rd_wg=5Ez9n&pd_rd_r=5ca5767d-c278-472a-a2e6-9fe02051a8a0&ref_=pd_hp_d_r_atf_unk",
-    "platform": "amazon",
-    "isActive": true,
-    "lastUpdated": "2026-10-31T19:31:02.516Z"
-  },
-  {
-    "id": "amazon_promo_scraped_12",
-    "title": "Lowest prices ever",
-    "priceBadge": "Live Now",
-    "imageUrl": "/banners/card_scraped_12.png",
-    "clickRedirectUrl": "https://www.amazon.in/b/ref=OMGPricedrop/?_encoding=UTF8&node=219636562031&pd_rd_w=Rvybc&content-id=amzn1.sym.ffa510b2-3e04-49c0-afbd-3ae751809537&pf_rd_p=ffa510b2-3e04-49c0-afbd-3ae751809537&pf_rd_r=1F6H864RQ2KSW62VVB87&pd_rd_wg=5Ez9n&pd_rd_r=5ca5767d-c278-472a-a2e6-9fe02051a8a0&ref_=pd_hp_d_r_atf_unk",
-    "platform": "amazon",
-    "isActive": true,
-    "lastUpdated": "2026-10-31T19:31:02.516Z",
-    "videoUrl": "https://m.media-amazon.com/images/I/C18Je7mZnBL.mp4"
-  },
-  {
-    "id": "amazon_promo_scraped_7",
-    "title": "Starting ₹249 Price drop on headphones",
-    "priceBadge": "Starting ₹249",
-    "imageUrl": "/banners/card_scraped_7.png",
-    "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&s=price-asc-rank&hidden-keywords=B0BS1QCFHX%7CB0CWVX1GNX%7CB0F7Y54PJX%7CB09CYX92NB%7CB0BW8TXJJ2%7CB08TV2P1N8%7CB09XS7JWHH%7CB0DGTSRX3R%7CB0BXXPG6FP%7CB0F3PQHWTZ%7CB0CCRZPKR1%7CB0CCZ26B5V%7CB0FG2QT7H2%7CB0F3QJLD3B%7CB0DV5J28LW%7CB0FC2Y3XGV%7CB0BS1PRC4L%7CB0FC2YFSN4%7CB0GXBG2MNF%7CB0CRZ6KTB4%7CB0FDKR293G%7CB0CHMN4KVN%7CB0H4ZB5NQV%7CB0F7M3HPBD%7CB0FM38916Y%7CB0F3PT1VBL%7CB0C33XXS56%7CB0FDKQZ18F%7CB0GZNHB218%7CB0GY4PPX7F%7CB0F7Y67F6C%7CB0DK3W2XK3%7CB0GLPHXR6N%7CB0D3TMKMYN%7CB0DGTTKCJX%7CB0DDHM6D3L%7CB0FC2W8WJM%7CB0DZHR44J9%7CB0FDKQ2FG6%7CB0GZMYP6Y6%7CB0BZP2H373%7CB0D8BZDPXB%7CB0GY4RH3MX%7CB0GF9ZNLWM%7CB0GZN7C6X8%7CB0GZMYZW7R%7CB0DZXTVL6V%7CB0DV5HX4JZ%7CB0GZNZCR9Y%7CB0FG2QDFD7%7CB0F8BVYRWS%7CB0DFDT1TWC%7CB0C9L8ZR6Q%7CB0FC2Y8XYF%7CB0GLP4M3D3%7CB0C3ZYFZ77%7CB0GXB9M2HW%7CB0CTHY2PQ9%7CB0BS1RT9S2%7CB0FGYDGJ3H%7CB071Z8M4KX%7CB0CFYJ8HRS%7CB0GXBCTQV4%7CB09XSDMT4F%7CB0FM37T5JX%7CB0D9R4GYTN%7CB0GLPKLJ6R%7CB0GL1SQRQ2%7CB0BZPK3XFQ%7CB0BW8RVQ3V%7CB0DN1RPL19%7CB0G2C8MR7L%7CB0D49ZS9MT%7CB0BS74M665%7CB0FZL2NCFV%7CB0GXBJ3658%7CB0FDKQYGS3%7CB0FHKHT717%7CB0DN1Q4NSJ%7CB0DGTYFC93%7CB0G2TD1RSC%7CB0FP9DP8FH%7CB0C345M3T7%7CB0HC6RTJH6%7CB08TSSCZR8%7CB0DXNYJRMH%7CB0GWDCM82P%7CB0C3V5X3QT%7CB0D1VN2VB7%7CB0GK1GSRLJ%7CB0GWD8BWXQ%7CB0GFWFBJPG%7CB0GXB8M9ZV%7CB0DGL6R3SX%7CB08TTXNZ4Y%7CB0GWDGNJC9%7CB07L8KNP5F%7CB0FM396D71%7CB0F5PXSSG6%7CB0D5D294RR%7CB0GZND14GT%7CB0FC2Z19RX%7CB01DEWVZ2C%7CB0DGLQHBF9%7CB0H1X2CN2K%7CB0C411BWXD%7CB0DHL63KWK%7CB0F8BVSK21%7CB0FG2PWNRC%7CB0CQJZD55X%7CB0DK979YJ7%7CB0DWHB886R%7CB0CTHVX6DK%7CB0D4VN3S8T%7CB0GWD96NDL%7CB0DV5GLTLZ%7CB0CF5QFH77%7CB0DP4RW63N%7CB0GWDCCVHD%7CB0F7M1JXVV%7CB074ZF7PVZ%7CB0FHHM74H8%7CB0CRZ4P1CL%7CB0CQJWMMG7%7CB0GK7LB2L2%7CB0DZHQHDWR%7CB0DGV56J6G%7CB0D44H2RG3%7CB0GWDFFFH5%7CB0GFB2WX82%7CB0FWJSVD1F%7CB0GZN2M7T7%7CB0FCLPQG26%7CB0FDKS5NN7%7CB0DTK5HVRB%7CB0FHW7PX1N%7CB0C664NHV6%7CB0CCZC9J1V%7CB0FPM9JSQH%7CB0DGQNXDJP%7CB0DXPL5XHF%7CB0CP3N5F5B%7CB0DK96DPY6%7CB0GRV5Q18B%7CB0CQKDKPS6%7CB0D5CZQ31M%7CB0B1PXM75C%7CB0CKRC958Z%7CB09YLFHFDW%7CB0FV3S8RNN%7CB0F2LCBKVN%7CB0F5PX1JVY%7CB0FDKPFLFP%7CB0FBHRH4WV%7CB0C413GYVC%7CB0G2S349C4%7CB0G2RZZF9S%7CB0FPM5QP4F%7CB0GFXJY36H%7CB0BS1QB15L%7CB0DXPNVSSB%7CB0F9PJJLCT%7CB0G599TLD9%7CB0FS1SD28Q%7CB0GFWX988R%7CB0CF5PNVZH%7CB0FC327SXQ%7CB0D3LGQ841%7CB0GLPB158X%7CB0GZN9ZPRG%7CB0BQN2RMJF%7CB0DS2XNXZB%7CB088FM4QG4%7CB0F8BWZSFD%7CB0F8BW7YL7%7CB0DGV6TB8D%7CB0GZNFM1CT%7CB0D9R2KDY9%7CB0D4Z9HG1X%7CB0D8BT4BRN%7CB0F7M3YLVS%7CB0GXBBD73Q%7CB0GWD513TF%7CB0DGV465ZW%7CB0GLPFQQ38%7CB0CGZJDY84%7CB0GM167464%7CB0FC2XZ2JJ%7CB0GRV6L413%7CB0F9YV4KDD%7CB0DGV6RP7C%7CB0FN7X2YHZ%7CB0FQJTC86Q%7CB0F8HQVBQB%7CB0G2CD1LHF%7CB0F7M3Q8DV%7CB00KGZZ824%7CB0FDKRX5G9%7CB0GXL58V5T%7CB0GX9ZRTM6%7CB07GQD4K6L%7CB0FDPZ868C%7CB0DL4S61RP%7CB0CFYJM1CN%7CB0FCG2D3X7%7CB0DKJZ6F9Q%7CB0DV5JTG17%7CB0H8TCFL8X%7CB0DGLRPVB6%7CB0FHHKP966%7CB0H8KJS82H%7CB0DGX1VCWX%7CB0BKQRF51Z%7CB0GDR29F53%7CB01MF8MB65%7CB0C9V3437T%7CB08VS3YLRK%7CB07T5DKR5D%7CB0FM38MRWL%7CB0GGC7JYPP%7CB0DHV38WWD%7CB0DKJXWKH6%7CB0FPLP7SMZ%7CB0FVXNFQZ7%7CB09R24HMNW%7CB0CQJXC3SP%7CB09B5CPV71%7CB09R24JBYV%7CB0DZXX6SKP%7CB0BKQRQCGQ%7CB0D3DH8TSC%7CB0D6YPF4QF%7CB0FTZ519VK%7CB088FKCD4J%7CB0CQJWQWD9%7CB0FM2Y25HP%7CB0DS2Y94LS%7CB0FZ9T5JBR%7CB07KY3FNQP%7CB0BJDKG3GZ%7CB0DZXT72RY%7CB0F6XJCT9C%7CB0BKQTRCQV%7CB01DF29XFW%7CB0GVK3QFSG%7CB0FHHFY22M&pd_rd_w=seGxW&content-id=amzn1.sym.a5b9b33f-6139-4501-a35b-2ae21551acd3&pf_rd_p=a5b9b33f-6139-4501-a35b-2ae21551acd3&pf_rd_r=1F6H864RQ2KSW62VVB87&pd_rd_wg=5Ez9n&pd_rd_r=5ca5767d-c278-472a-a2e6-9fe02051a8a0&ref_=pd_hp_d_r_atf_unk",
-    "platform": "amazon",
-    "isActive": true,
-    "lastUpdated": "2026-10-31T19:31:02.518Z"
-  },
-  {
-    "id": "amazon_promo_scraped_13",
-    "title": "Under ₹499 Baby diapers",
-    "priceBadge": "Under ₹499",
-    "imageUrl": "/banners/card_scraped_13.png",
-    "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&k=baby%20diapers&dc=&crid=I9JVIVXUY2Q3&qid=1792312390&rnid=2485523031&sprefix=baby%20diapers%2Bw%2Caps%2C1016&ref=sr_nr_p_36_0_0&low-price=&high-price=480&pd_rd_w=DbR4J&content-id=amzn1.sym.bef7b543-d965-4a56-9354-48f8f01545b0&pf_rd_p=bef7b543-d965-4a56-9354-48f8f01545b0&pf_rd_r=1F6H864RQ2KSW62VVB87&pd_rd_wg=5Ez9n&pd_rd_r=5ca5767d-c278-472a-a2e6-9fe02051a8a0&ref_=pd_hp_d_r_atf_unk",
-    "platform": "amazon",
-    "isActive": true,
-    "lastUpdated": "2026-10-31T19:31:02.518Z"
+    "lastUpdated": "2026-11-19T20:15:36.080Z",
+    "videoUrl": "https://m.media-amazon.com/images/I/A1vCBNQi88L.mp4"
   },
   {
     "id": "amazon_promo_scraped_1",
-    "title": "Amazon Festival Deal 1",
-    "priceBadge": "Live Now",
+    "title": "Everything under ₹499 Fashion, home & more",
+    "priceBadge": "under ₹499",
     "imageUrl": "/banners/card_scraped_1.png",
-    "clickRedirectUrl": "https://www.amazon.in/events/greatindianfestival/?_encoding=UTF8&_encoding=UTF8&ref_=jupwdedleo&pd_rd_w=T0LMi&content-id=amzn1.sym.7fbea559-7c58-4891-b368-591b1c785ad0&pf_rd_p=7fbea559-7c58-4891-b368-591b1c785ad0&pf_rd_r=1F6H864RQ2KSW62VVB87&pd_rd_wg=5Ez9n&pd_rd_r=5ca5767d-c278-472a-a2e6-9fe02051a8a0",
+    "clickRedirectUrl": "https://www.amazon.in/b/?_encoding=UTF8&_encoding=UTF8&_encoding=UTF8&node=217099008031&ref_=pd_hp_mw_btf_unk&pd_rd_w=KrWvR&content-id=amzn1.sym.440616ef-15f5-42aa-8c33-dcfea0a264c4&pf_rd_p=440616ef-15f5-42aa-8c33-dcfea0a264c4&pf_rd_r=YWJRZGMYBD5EWMZ44V0K&pd_rd_wg=qnLNf&pd_rd_r=bca12608-88bf-4c5f-998f-5c6e6bc41547",
     "platform": "amazon",
-    "videoUrl": "https://m.media-amazon.com/images/I/B1Qt8b7MGqL.mp4",
+    "videoUrl": "https://m.media-amazon.com/images/I/B1bBfqqJnsL.mp4",
     "isActive": true,
-    "lastUpdated": "2026-10-31T19:31:02.519Z"
+    "lastUpdated": "2026-11-19T20:15:36.080Z"
   },
   {
-    "id": "amazon_promo_scraped_14",
-    "title": "Under ₹99 Fashion, home & more",
-    "priceBadge": "Under ₹99",
-    "imageUrl": "/banners/card_scraped_14.png",
-    "clickRedirectUrl": "https://www.amazon.in/b/?_encoding=UTF8&node=222836655031&pd_rd_w=qPqpy&content-id=amzn1.sym.a16d7c86-4571-4727-bef0-29333d9b0aec&pf_rd_p=a16d7c86-4571-4727-bef0-29333d9b0aec&pf_rd_r=1F6H864RQ2KSW62VVB87&pd_rd_wg=5Ez9n&pd_rd_r=5ca5767d-c278-472a-a2e6-9fe02051a8a0&ref_=pd_hp_d_r_atf_unk",
+    "id": "amazon_promo_scraped_10",
+    "title": "Under ₹499 Sports shoes",
+    "priceBadge": "Under ₹499",
+    "imageUrl": "/banners/card_scraped_13.png",
+    "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&i=shoes&rh=n%3A1983519031%2Cp_36%3A-50000&s=shoes&dc=&hidden-keywords=-jersey-shorts-clothing-bag-accessories-protector-socks-kids-slipper-flip-flop-sandal-formal-clog-thong-slipper-generic-slippers-B07DS7N2LL-chappal-socks-mojaris&qid=1788727799&rnid=4516629031&ref=sr_nr_p_36_0_0&pd_rd_w=phoxw&content-id=amzn1.sym.873d835d-2da7-48ea-93fb-bb298e7423a7&pf_rd_p=873d835d-2da7-48ea-93fb-bb298e7423a7&pf_rd_r=YWJRZGMYBD5EWMZ44V0K&pd_rd_wg=qnLNf&pd_rd_r=bca12608-88bf-4c5f-998f-5c6e6bc41547&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-10-31T19:31:02.520Z"
+    "lastUpdated": "2026-11-19T20:15:36.080Z",
+    "videoUrl": "https://m.media-amazon.com/images/I/C10ljfyb6JL.mp4"
+  },
+  {
+    "id": "amazon_promo_scraped_6",
+    "title": "Up to 80% off Clearance store",
+    "priceBadge": "Up to 80%",
+    "imageUrl": "/banners/card_scraped_6.png",
+    "clickRedirectUrl": "https://www.amazon.in/l/37303949031/?_encoding=UTF8&pd_rd_w=eOvq4&content-id=amzn1.sym.98eaa781-12d7-4f22-bfb8-45568a86084d&pf_rd_p=98eaa781-12d7-4f22-bfb8-45568a86084d&pf_rd_r=923YKV6NS4370BGTCCT7&pd_rd_wg=BfLLb&pd_rd_r=335f7b9a-9bd6-435d-809c-4b333c75eb3d&ref_=pd_hp_d_r_atf_unk",
+    "platform": "amazon",
+    "isActive": true,
+    "lastUpdated": "2026-11-19T20:15:36.080Z",
+    "videoUrl": "https://m.media-amazon.com/images/I/D1W382tqaKL.mp4"
+  },
+  {
+    "id": "amazon_promo_scraped_9",
+    "title": "Starting ₹199 Lighting essentials",
+    "priceBadge": "Starting ₹199",
+    "imageUrl": "/banners/card_scraped_8.png",
+    "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&k=wall%20lamps&i=kitchen&rh=n%3A976442031%2Cp_72%3A1318476031&dc=&ds=v1%3AMlGThrW4o1gaH%2F2PNTi7YUtDG3eg8MGG3S1xqCPqg1A&crid=KEYJKBMZ2AME&qid=1775072476&rnid=1318475031&sprefix=wall%20lamps%2Ckitchen%2C524&ref=sr_nr_p_72_1&pd_rd_w=hsU9x&content-id=amzn1.sym.f926ed0d-5061-4bad-a25f-d17da36d3711&pf_rd_p=f926ed0d-5061-4bad-a25f-d17da36d3711&pf_rd_r=BD3BJ4PXMW5WD7V67RQX&pd_rd_wg=7Iht6&pd_rd_r=2c92e6d2-dd5b-4137-9224-f190e27f3a9e&ref_=pd_hp_d_r_atf_unk",
+    "platform": "amazon",
+    "isActive": true,
+    "lastUpdated": "2026-11-19T20:15:36.090Z",
+    "videoUrl": "https://m.media-amazon.com/images/I/C1NKuyA09+L.mp4"
+  },
+  {
+    "id": "amazon_promo_scraped_2",
+    "title": "Under ₹999 Everyday kitchen essentials Play Unmute",
+    "priceBadge": "Under ₹999",
+    "imageUrl": "/banners/card_scraped_2.png",
+    "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&_encoding=UTF8&i=kitchen&bbn=220561432031&rh=n%3A220561432031%2Cp_85%3A10440599031%2Cp_36%3A-100000&dc=&qid=1794331795&rnid=3444809031&ref=sr_nr_p_36_0_0&ref_=pd_hp_d_r_atf_unk&pd_rd_w=67p2w&content-id=amzn1.sym.cf0b448e-6d10-4470-ad3e-692df3427792&pf_rd_p=cf0b448e-6d10-4470-ad3e-692df3427792&pf_rd_r=YWJRZGMYBD5EWMZ44V0K&pd_rd_wg=qnLNf&pd_rd_r=bca12608-88bf-4c5f-998f-5c6e6bc41547",
+    "platform": "amazon",
+    "isActive": true,
+    "lastUpdated": "2026-11-19T20:15:36.081Z",
+    "videoUrl": "https://m.media-amazon.com/images/I/C10ljfyb6JL.mp4"
   },
   {
     "id": "amazon_promo_scraped_5",
-    "title": "Starting ₹49 DIY hand tools",
-    "priceBadge": "Starting ₹49",
+    "title": "Shop popular deals 10% off 45% off 66% off 75% off",
+    "priceBadge": "Live Now",
     "imageUrl": "/banners/card_scraped_5.png",
-    "clickRedirectUrl": "https://www.amazon.in/b/?_encoding=UTF8&node=223489874031&pd_rd_w=kYSLs&content-id=amzn1.sym.43562c1f-8649-41c5-84d9-0235b48e0c07&pf_rd_p=43562c1f-8649-41c5-84d9-0235b48e0c07&pf_rd_r=1F6H864RQ2KSW62VVB87&pd_rd_wg=5Ez9n&pd_rd_r=5ca5767d-c278-472a-a2e6-9fe02051a8a0&ref_=pd_hp_d_r_atf_unk",
+    "clickRedirectUrl": "https://www.amazon.in/events/deals/?_encoding=UTF8&_encoding=UTF8&ref_=dealz_wd_pd_see_more&bubble-id=deals-contextual-link&dynamicBubble=%7B%2522collectionId%2522%3A%2522deals-contextual-link%2522%2C%2522departmentsIncluded%2522%3A%5B4859591031%2C1983633031%2C1380492031%2C1968120031%5D%7D&pd_rd_w=H3YlC&content-id=amzn1.sym.30f99614-79d7-4c06-9657-812ef583ee6e&pf_rd_p=30f99614-79d7-4c06-9657-812ef583ee6e&pf_rd_r=YWJRZGMYBD5EWMZ44V0K&pd_rd_wg=qnLNf&pd_rd_r=bca12608-88bf-4c5f-998f-5c6e6bc41547",
     "platform": "amazon",
-    "videoUrl": "https://m.media-amazon.com/images/I/C18Je7mZnBL.mp4",
     "isActive": true,
-    "lastUpdated": "2026-10-31T19:31:02.521Z"
+    "lastUpdated": "2026-11-19T20:15:36.085Z"
   },
   {
-    "id": "amazon_promo_scraped_8",
-    "title": "Women's fashion under ₹499",
-    "priceBadge": "under ₹499",
-    "imageUrl": "/banners/card_scraped_8.png",
-    "clickRedirectUrl": "https://www.amazon.in/b/?_encoding=UTF8&_encoding=UTF8&node=220683129031&discounts-widget=%2522%257B%255C%2522state%255C%2522%253A%257B%255C%2522refinementFilters%255C%2522%253A%257B%255C%2522departments%255C%2522%253A%255B%255C%25221571272031%252F1953602031%255C%2522%255D%257D%257D%252C%255C%2522version%255C%2522%253A1%257D%2522&pd_rd_w=Fnj5n&content-id=amzn1.sym.83f28340-522c-4e6b-9d6d-33a6a846d009&pf_rd_p=83f28340-522c-4e6b-9d6d-33a6a846d009&pf_rd_r=1F6H864RQ2KSW62VVB87&pd_rd_wg=5Ez9n&pd_rd_r=5ca5767d-c278-472a-a2e6-9fe02051a8a0&ref_=pd_hp_d_r_atf_unk",
+    "id": "amazon_promo_scraped_7",
+    "title": "Under ₹999 Casseroles",
+    "priceBadge": "Under ₹999",
+    "imageUrl": "/banners/card_scraped_7.png",
+    "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&_encoding=UTF8&k=casseroles&i=kitchen&rh=n%3A1380151031%2Cp_36%3A-99900&s=exact-aware-popularity-rank&qid=1794332455&rnid=3444809031&ref=sr_nr_p_36_0_0&ref_=pd_hp_d_r_atf_unk&pd_rd_w=5IHjK&content-id=amzn1.sym.43882936-3328-4137-8ae5-67c0742264cb&pf_rd_p=43882936-3328-4137-8ae5-67c0742264cb&pf_rd_r=YWJRZGMYBD5EWMZ44V0K&pd_rd_wg=qnLNf&pd_rd_r=bca12608-88bf-4c5f-998f-5c6e6bc41547",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-10-31T19:31:02.522Z"
+    "lastUpdated": "2026-11-19T20:15:36.086Z",
+    "videoUrl": "https://m.media-amazon.com/images/I/C1NKuyA09+L.mp4"
+  },
+  {
+    "id": "amazon_promo_scraped_12",
+    "title": "Shop deals ending soon 41% off 60% off 58% off 40% off",
+    "priceBadge": "Live Now",
+    "imageUrl": "/banners/card_scraped_12.png",
+    "clickRedirectUrl": "https://www.amazon.in/events/deals/?_encoding=UTF8&_encoding=UTF8&ref_=dealz_wd_des_see_more&bubble-id=deals-contextual-link&dynamicBubble=%7B%2522collectionId%2522%3A%2522deals-contextual-link%2522%2C%2522departmentsIncluded%2522%3A%5B3591284031%2C15759997031%5D%7D&pd_rd_w=mo3TH&content-id=amzn1.sym.38cc893f-13a3-4ba4-87c0-60d1ba1e86ed&pf_rd_p=38cc893f-13a3-4ba4-87c0-60d1ba1e86ed&pf_rd_r=YWJRZGMYBD5EWMZ44V0K&pd_rd_wg=qnLNf&pd_rd_r=bca12608-88bf-4c5f-998f-5c6e6bc41547",
+    "platform": "amazon",
+    "videoUrl": "https://m.media-amazon.com/images/I/D1W382tqaKL.mp4",
+    "isActive": true,
+    "lastUpdated": "2026-11-19T20:15:36.087Z"
   }
 ]

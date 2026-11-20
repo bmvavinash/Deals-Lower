@@ -1,0 +1,90 @@
+name: '⚡ Platform & Deal Notifications (Every 30 Mins)'
+
+on:
+  schedule:
+    # Runs every 30 minutes 24x7 to check platforms for active deals & trigger notifications
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: 'Deal or time slot to notify (all, auto, 12pm, 3pm, 5pm, 6pm, 8pm, 9pm, or custom deal name)'
+        required: false
+        default: 'all'
+        type: string
+      check_platforms:
+        description: 'Actively probe platforms for live deals before notifying (true/false)'
+        required: false
+        default: 'true'
+        type: string
+      force:
+        description: 'Force notification broadcast even if already sent today (true/false)'
+        required: false
+        default: 'false'
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  CI: 'true'
+  NODE_ENV: production
+  HEADLESS: 'true'
+
+jobs:
+  slot-deals-notifier:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: slot-deals-notifier-${{ github.event.inputs.slot || 'all' }}
+      cancel-in-progress: true
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Setup Chrome
+        uses: browser-actions/setup-chrome@v1
+        with:
+          chrome-version: 'stable'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install xvfb
+        run: sudo apt-get update && sudo apt-get install -y xvfb
+
+      - name: Check Platforms & Trigger Deal Notifications
+        run: >
+          xvfb-run --auto-servernum node actions/slot-deals-runner.js
+          --slot="${{ github.event.inputs.slot || 'all' }}"
+          --force="${{ github.event.inputs.force || 'false' }}"
+          ${{ github.event.inputs.check_platforms != 'false' && '--check-platforms' || '' }}
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          USERS_FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.USERS_FIREBASE_SERVICE_ACCOUNT_JSON }}
+          TELEGRAM_BOT_KEY: ${{ secrets.TELEGRAM_BOT_KEY }}
+          DEALS_GLOBAL_BOT_KEY: ${{ secrets.DEALS_GLOBAL_BOT_KEY }}
+          TELEGRAM_ALERT_BOT_TOKEN: ${{ secrets.TELEGRAM_ALERT_BOT_TOKEN }}
+          TELEGRAM_ALERT_CHAT_ID: ${{ secrets.TELEGRAM_ALERT_CHAT_ID }}
+
+      - name: Notify @notifyavi on Workflow Step Failure
+        if: failure()
+        run: >
+          node -e "
+          require('./services/notificationFailureAlertService').notifyNotificationFailure({
+            channel: 'GitHub Actions Workflow',
+            context: 'slot-deals-notifier.yml',
+            error: 'Scheduled workflow run failed on GitHub Actions'
+          }).then(() => process.exit(0));
+          "
+        env:
+          TELEGRAM_BOT_KEY: ${{ secrets.TELEGRAM_BOT_KEY }}
+          DEALS_GLOBAL_BOT_KEY: ${{ secrets.DEALS_GLOBAL_BOT_KEY }}
+          TELEGRAM_ALERT_BOT_TOKEN: ${{ secrets.TELEGRAM_ALERT_BOT_TOKEN }}
+          TELEGRAM_ALERT_CHAT_ID: ${{ secrets.TELEGRAM_ALERT_CHAT_ID }}

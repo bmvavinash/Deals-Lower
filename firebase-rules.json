@@ -16,7 +16,12 @@
         "categoryKey",
         "categoryGroup",
         "hierarchicalCategory/subcategory",
-        "storeType"
+        "storeType",
+        "dealSlot",
+        "dealDate",
+        "dealSlotKey",
+        "saleName",
+        "dealName"
       ]
     },
     "productdeals": {
@@ -33,7 +38,12 @@
         "categoryKey",
         "categoryGroup",
         "hierarchicalCategory/subcategory",
-        "storeType"
+        "storeType",
+        "dealSlot",
+        "dealDate",
+        "dealSlotKey",
+        "saleName",
+        "dealName"
       ],
       "$id": {
         ".read": true,
@@ -45,7 +55,12 @@
         "staticCategory",
         "categoryGroup",
         "staticSubcategory",
-        "staticStyle"
+        "staticStyle",
+        "dealSlot",
+        "dealDate",
+        "dealSlotKey",
+        "saleName",
+        "dealName"
       ],
       "$id": {
         ".read": true,

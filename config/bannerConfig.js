@@ -3,6 +3,7 @@ const { validateBannerUrl, validateBannerContent } = require("../utils/commonUti
 module.exports = {
   // Global banner extraction settings
   global: {
+    defaultVisibility: true, // Default newly extracted banners to active
     validateImages: true, // Flag to enable/disable image validation
     maxBannersPerPlatform: 15, // Maximum banners to extract per platform (reduced for better layout)
     extractionInterval: 3600000, // 1 hour in milliseconds

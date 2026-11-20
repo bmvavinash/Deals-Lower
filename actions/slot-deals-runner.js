@@ -1,0 +1,123 @@
+#!/usr/bin/env node
+'use strict';
+
+/**
+ * Runner: GitHub Actions / CLI Platform & Deal Notifier
+ * Supports:
+ * - `--check-platforms`: actively probes Amazon, Flipkart, Myntra & Ajio for ongoing live deals
+ * - `--slot=all` (default): sweeps all active today slots (12pm, 3pm, 5pm, 6pm, 8pm, 9pm, other deals)
+ * - `--slot=<name>`: targets a specific slot or custom deal name
+ * - Automatically alerts @notifyavi on fatal runner/notification failure
+ */
+
+require('dotenv').config();
+require('./setup-firebase');
+
+const {
+  checkAndNotifySlotDeals,
+  checkAndNotifyAllTodayDeals
+} = require('../services/slotDealsNotificationService');
+const { notifyNotificationFailure } = require('../services/notificationFailureAlertService');
+const {
+  getISTDateString,
+  getISTHour,
+  normalizeSlotName,
+  getCurrentOrClosestSlot,
+  getSlotDisplayMeta
+} = require('../utils/dealSlotUtils');
+
+function parseArgs() {
+  const args = process.argv.slice(2);
+  const options = {
+    slot: process.env.DEAL_SLOT || 'all',
+    force: false,
+    checkPlatforms: process.env.CHECK_PLATFORMS === 'true',
+    date: null
+  };
+
+  for (const arg of args) {
+    if (arg.startsWith('--slot=')) {
+      options.slot = arg.split('=')[1];
+    } else if (arg.startsWith('--force=')) {
+      options.force = arg.split('=')[1] === 'true';
+    } else if (arg === '--force') {
+      options.force = true;
+    } else if (arg === '--check-platforms' || arg === '--check-platforms=true') {
+      options.checkPlatforms = true;
+    } else if (arg.startsWith('--date=')) {
+      options.date = arg.split('=')[1];
+    }
+  }
+
+  return options;
+}
+
+async function main() {
+  const options = parseArgs();
+  const todayIST = options.date || getISTDateString();
+  const requestedSlot = (options.slot || 'all').trim();
+
+  // Hard timeout guard (12 minutes)
+  const timeoutId = setTimeout(async () => {
+    const msg = 'slot-deals-runner exceeded 12-minute runtime guard';
+    console.error(`[${new Date().toISOString()}] ❌ TIMEOUT: ${msg}`);
+    await notifyNotificationFailure({ channel: 'Slot Deals Runner', context: requestedSlot, error: msg });
+    process.exit(1);
+  }, 12 * 60 * 1000);
+
+  try {
+    let probeSummary = null;
+    if (options.checkPlatforms) {
+      console.log(`[${new Date().toISOString()}] 🔍 Probing platforms (Amazon, Flipkart, Myntra, Ajio) for live deals...`);
+      const { probePlatformsAndNotify } = require('../services/platformDealsProbeService');
+      probeSummary = await probePlatformsAndNotify({ force: options.force });
+      console.log(`[${new Date().toISOString()}] 📦 Platform Probe Summary:`, JSON.stringify(probeSummary));
+    }
+
+    if (requestedSlot.toLowerCase() === 'all') {
+      console.log(`[${new Date().toISOString()}] ⚡ Running All-Deals Notifier Sweep (date=${todayIST}, hour=${getISTHour()} IST, force=${options.force})`);
+      const sweepResult = await checkAndNotifyAllTodayDeals({
+        date: todayIST,
+        force: options.force,
+        // Avoid repeating promo card checks if platform probe just ran them
+        includePromoCards: !options.checkPlatforms
+      });
+
+      console.log(`[${new Date().toISOString()}] 📊 SWEEP RESULT:`, JSON.stringify({ probeSummary, sweepResult }, null, 2));
+      clearTimeout(timeoutId);
+      process.exit(0);
+    }
+
+    const activeSlot = requestedSlot.toLowerCase() === 'auto'
+      ? getCurrentOrClosestSlot()
+      : (normalizeSlotName(requestedSlot, { allowOther: true }) || getCurrentOrClosestSlot());
+    const slotInfo = getSlotDisplayMeta(activeSlot);
+
+    console.log(`[${new Date().toISOString()}] ⚡ Running Slot Deals Notifier: slot=${activeSlot} ("${slotInfo.label}"), date=${todayIST}`);
+
+    const result = await checkAndNotifySlotDeals({
+      slot: activeSlot,
+      date: todayIST,
+      force: options.force
+    });
+
+    console.log(`[${new Date().toISOString()}] 📊 RUNNER RESULT:`, JSON.stringify(result, null, 2));
+
+    clearTimeout(timeoutId);
+    process.exit(0);
+  } catch (error) {
+    console.error(`[${new Date().toISOString()}] ❌ ERROR in slot-deals-runner:`, error);
+    await notifyNotificationFailure({
+      channel: 'Slot Deals Runner',
+      context: `slot=${requestedSlot}, date=${todayIST}`,
+      error: error.message
+    });
+    clearTimeout(timeoutId);
+    process.exit(1);
+  }
+}
+
+process.on('SIGTERM', () => process.exit(0));
+process.on('SIGINT', () => process.exit(0));
+
+main();

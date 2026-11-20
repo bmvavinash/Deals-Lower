@@ -16,18 +16,19 @@ const logger = getModuleLogger('headless-product-extractor');
 
 // Known bot challenges, firewall blocks, or error titles that indicate extraction failure
 const BLOCKED_TITLE_PATTERNS = [
-  /^Access Denied/i,
-  /^Oops!\s*Something went wrong/i,
-  /^Robot Check/i,
-  /^Page Not Found/i,
-  /^403 Forbidden/i,
-  /^404 Not Found/i,
+  /Access Denied/i,
+  /Oops!\s*Something went wrong/i,
+  /Robot Check/i,
+  /Page Not Found/i,
+  /403 Forbidden/i,
+  /404 Not Found/i,
   /Attention Required!\s*\|\s*Cloudflare/i,
   /Just a moment\.\.\./i,
   /Security Verification/i,
   /^Blocked/i,
   /Challenge/i,
-  /Online Shopping India\s*\|\s*Buy Mobiles/i
+  /Online Shopping India\s*\|\s*Buy Mobiles/i,
+  /^Amazon\.in\s*$/i
 ];
 
 /**
@@ -299,6 +300,30 @@ async function extractProductOnServer(rawUrl, options = {}) {
             '';
   }
 
+  // Amazon high-res dynamic image fallback
+  if (!photo && platform === 'amazon') {
+    const dynamicImg = $('#landingImage, #main-image, img[data-a-dynamic-image]').first();
+    const dynamicAttr = dynamicImg.attr('data-a-dynamic-image');
+    if (dynamicAttr) {
+      try {
+        const parsed = JSON.parse(dynamicAttr);
+        const urls = Object.keys(parsed);
+        if (urls.length > 0) photo = urls[0];
+      } catch (_) {}
+    }
+    if (!photo) {
+      photo = dynamicImg.attr('data-old-hires') || dynamicImg.attr('src') || '';
+    }
+  }
+
+  // Filter out invalid/empty/data:image photos
+  if (typeof photo === 'string') {
+    photo = photo.trim();
+    if (photo.startsWith('data:image') || photo.includes('transparent-pixel') || photo.includes('no-image')) {
+      photo = '';
+    }
+  }
+
   // Extract Brand
   let brand = productJson.brand?.name || 
               productJson.brand || 
@@ -317,11 +342,18 @@ async function extractProductOnServer(rawUrl, options = {}) {
   const metaAvailability = String(meta['og:availability'] || meta['product:availability'] || meta['availability'] || '').toLowerCase();
   const isMetaOOS = metaAvailability.includes('out of stock') || metaAvailability.includes('oos') || metaAvailability.includes('soldout');
 
-  const isAmazonOOS = platform === 'amazon' && (
-    $('#availability').text().includes('Currently unavailable') ||
-    $('#availability').text().includes('out of stock') ||
+  const amazonAvailabilityText = $('#availability').text().trim().toLowerCase();
+  const isAmazonExplicitInStock = platform === 'amazon' && (
+    $('#add-to-cart-button').length > 0 ||
+    $('#buy-now-button').length > 0 ||
+    amazonAvailabilityText.includes('in stock') ||
+    amazonAvailabilityText.includes('in stock.')
+  );
+
+  const isAmazonOOS = platform === 'amazon' && !isAmazonExplicitInStock && (
+    amazonAvailabilityText.includes('currently unavailable') ||
+    amazonAvailabilityText.includes('out of stock') ||
     $('#outOfStock').length > 0 ||
-    responseHtml.includes('Currently unavailable.') ||
     responseHtml.includes("We don't know when or if this item will be back in stock.")
   );
 
@@ -352,31 +384,60 @@ async function extractProductOnServer(rawUrl, options = {}) {
   let discount = '';
 
   if (platform === 'amazon') {
-    // Current Selling Price
-    const priceRaw = $(
-      '#corePriceDisplay_desktop_feature_div .priceToPay span.a-offscreen, ' +
-      '#corePriceDisplay_mobile_feature_div .a-offscreen, ' +
-      '.priceToPay span.a-offscreen, ' +
-      'span.a-price:not(.a-text-price):not(.basisPrice) span.a-offscreen, ' +
-      'span.a-price.aok-align-center span.a-offscreen, ' +
-      '#apex_desktop .priceToPay span.a-offscreen, ' +
-      '#priceblock_ourprice, ' +
-      '#priceblock_dealprice'
-    ).first().text().trim();
-    price = cleanPrice(priceRaw);
+    // Current Selling Price - Check offscreen spans with actual text, or a-price-whole inside priceToPay, or apex accessibility label
+    const priceCandidates = [
+      $('#corePriceDisplay_desktop_feature_div .priceToPay span.a-offscreen'),
+      $('#apex-pricetopay-accessibility-label'),
+      $('#corePriceDisplay_desktop_feature_div .priceToPay .a-price-whole'),
+      $('.priceToPay .a-price-whole'),
+      $('#corePriceDisplay_mobile_feature_div .priceToPay .a-price-whole'),
+      $('#corePriceDisplay_mobile_feature_div .a-price-whole'),
+      $('.priceToPay span.a-offscreen'),
+      $('#apex_desktop .priceToPay span.a-offscreen'),
+      $('#apex_desktop .priceToPay .a-price-whole'),
+      $('span.a-price:not(.a-text-price):not(.basisPrice) span.a-offscreen'),
+      $('span.a-price:not(.a-text-price):not(.basisPrice) .a-price-whole'),
+      $('span.a-price.aok-align-center span.a-offscreen'),
+      $('#priceblock_ourprice'),
+      $('#priceblock_dealprice')
+    ];
 
-    // MRP (List price)
-    const mrpRaw = $(
-      '#corePriceDisplay_desktop_feature_div .a-text-price span.a-offscreen, ' +
-      'span.a-price.a-text-price[data-a-strike="true"] span.a-offscreen, ' +
-      'span.a-text-strike, ' +
-      'span.basisPrice span.a-offscreen, ' +
-      '#corePrice_desktop .a-text-price span.a-offscreen'
-    ).first().text().trim();
-    mrp = cleanPrice(mrpRaw);
+    for (const cand of priceCandidates) {
+      if (cand && cand.length > 0) {
+        const text = cand.first().text().trim();
+        const parsed = cleanPrice(text);
+        if (parsed && Number(parsed) > 0) {
+          price = parsed;
+          break;
+        }
+      }
+    }
+
+    // MRP (List price / strike price)
+    const mrpCandidates = [
+      $('#corePriceDisplay_desktop_feature_div .a-text-price span.a-offscreen'),
+      $('#corePriceDisplay_mobile_feature_div .a-text-price span.a-offscreen'),
+      $('span.a-price.a-text-price[data-a-strike="true"] span.a-offscreen'),
+      $('span.a-price.a-text-price[data-a-strike="true"] .a-price-whole'),
+      $('span.a-text-strike'),
+      $('span.basisPrice span.a-offscreen'),
+      $('#corePrice_desktop .a-text-price span.a-offscreen'),
+      $('#corePriceDisplay_mobile_feature_div span.a-offscreen')
+    ];
+
+    for (const cand of mrpCandidates) {
+      if (cand && cand.length > 0) {
+        const text = cand.first().text().trim();
+        const parsed = cleanPrice(text);
+        if (parsed && Number(parsed) > 0 && (!price || Number(parsed) >= Number(price))) {
+          mrp = parsed;
+          break;
+        }
+      }
+    }
 
     // Savings percentage
-    const discRaw = $('#corePriceDisplay_desktop_feature_div .savingsPercentage, .savingsPercentage').first().text().trim();
+    const discRaw = $('#corePriceDisplay_desktop_feature_div .savingsPercentage, #corePriceDisplay_mobile_feature_div .savingsPercentage, .savingsPercentage').first().text().trim();
     if (discRaw) {
       discount = discRaw.replace(/[^\d%]/g, '');
     }
@@ -459,12 +520,13 @@ async function extractProductOnServer(rawUrl, options = {}) {
   }
 
   // --- Strict Validation of Extracted Details ---
-  const isValidTitle = Boolean(title && title.trim().length >= 3 && title !== `Product ${productCode}`);
-  const isValidPhoto = Boolean(photo && typeof photo === 'string' && (photo.startsWith('http://') || photo.startsWith('https://')));
+  const isBlockedTitle = BLOCKED_TITLE_PATTERNS.some(regex => regex.test(title));
+  const isValidTitle = Boolean(title && title.trim().length >= 3 && title !== `Product ${productCode}` && !isBlockedTitle);
+  const isValidPhoto = Boolean(photo && typeof photo === 'string' && (photo.startsWith('http://') || photo.startsWith('https://')) && !photo.includes('no-image') && !photo.includes('placeholder'));
   const isValidPrice = Boolean(price && Number(price) > 0);
 
   const missingFields = [];
-  if (!isValidTitle) missingFields.push('title');
+  if (!isValidTitle) missingFields.push(isBlockedTitle ? `title ('${title}' is a merchant block / error)` : 'title');
   if (!isValidPhoto) missingFields.push('image/photo URL');
   if (!isValidPrice && !isOutOfStock) missingFields.push('price (item is not marked out of stock)');
 
@@ -513,8 +575,42 @@ async function extractProductOnServer(rawUrl, options = {}) {
 
   // 5. Persist validated product to Firebase Realtime Database
   const todayDate = getformattedDate();
+
+  // Category-aware abnormal price check & Telegram alert to @notifyavi
+  try {
+    const { checkAndAlertAbnormalPrice } = require('./abnormalPriceAlertService');
+    await checkAndAlertAbnormalPrice({
+      productCode,
+      title,
+      price,
+      mrp,
+      discount,
+      categoryGroup: meta?.category || '',
+      storeType: platform,
+      productUrl: resolvedUrl,
+      photo
+    });
+  } catch (alertErr) {
+    logger.warn('Abnormal price alert check error:', { error: alertErr.message });
+  }
+
+  // Allocate or resolve unique productNumber for YouTube & social sharing
+  let productNumber = null;
+  try {
+    const { getOrCreateProductNumber } = require("./productNumberService");
+    productNumber = await getOrCreateProductNumber(productCode, {
+      title,
+      price,
+      storeType: platform,
+      dealUrl: `https://lowerdeal.com/p/${productCode}`
+    });
+  } catch (numErr) {
+    logger.warn("Failed to assign productNumber on server", { error: numErr.message });
+  }
+
   const productPayload = {
     productCode,
+    productNumber: productNumber || undefined,
     title,
     productText: title,
     price: price ? String(price) : '',
@@ -547,6 +643,7 @@ async function extractProductOnServer(rawUrl, options = {}) {
       status: 'success',
       processedOn: 'server',
       productCode,
+      productNumber: productNumber || productPayload.productNumber || null,
       lowerdealUrl: `https://lowerdeal.com/p/${productCode}`,
       affiliateUrl: affiliateLinks.avinashbmv || affiliateLinks.avinashbmvINR || resolvedUrl,
       data: productPayload,

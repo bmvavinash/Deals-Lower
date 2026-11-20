@@ -399,6 +399,93 @@ async function autoCreateBundleIfNeeded(results, validUrls, options = {}) {
   }
 }
 
+
+/**
+ * Stitches multiline/wrapped URLs, strips line numbering, decodes and sanitizes URLs
+ * Recursively extracts URLs from strings, arrays of strings, nested arrays, and objects
+ */
+function extractAndFixUrls(rawInput) {
+  if (!rawInput) return [];
+  const textChunks = [];
+
+  function collect(input) {
+    if (!input) return;
+    if (Array.isArray(input)) {
+      for (const item of input) collect(item);
+    } else if (typeof input === 'string') {
+      textChunks.push(input);
+    } else if (typeof input === 'object') {
+      if (input.url) collect(input.url);
+      if (input.urls) collect(input.urls);
+      if (input.link) collect(input.link);
+      if (input.links) collect(input.links);
+      if (input.productUrl) collect(input.productUrl);
+      if (input.dealUrl) collect(input.dealUrl);
+      if (input.originalUrl) collect(input.originalUrl);
+      if (Array.isArray(input.products)) collect(input.products);
+      if (Array.isArray(input.items)) collect(input.items);
+    }
+  }
+
+  collect(rawInput);
+
+  const collectedUrls = [];
+  for (const chunk of textChunks) {
+    if (!chunk || typeof chunk !== 'string') continue;
+    const rawLines = chunk.split(/[\r\n]+/);
+    let currentAssembledUrl = '';
+    for (const rawLine of rawLines) {
+      let line = rawLine.trim();
+      if (!line) continue;
+      // Strip leading numbering like "1 ", "2. ", "3) "
+      line = line.replace(/^\d+[\.\s\:\-\)]+/, '').trim();
+      if (!line) continue;
+
+      const startsWithScheme = /^https?:\/\//i.test(line);
+      const startsWithDomain = /^(www\.|amazon\.|amzn\.|flipkart\.|fkrt\.|ajio\.|myntra\.|myntr\.|jiomart\.|reliancedigital\.)/i.test(line);
+      const isNewUrl = startsWithScheme || startsWithDomain;
+
+      if (isNewUrl) {
+        if (currentAssembledUrl) collectedUrls.push(currentAssembledUrl);
+        currentAssembledUrl = line;
+      } else if (currentAssembledUrl) {
+        if (currentAssembledUrl.endsWith('/') && line.startsWith('/')) {
+          currentAssembledUrl += line.slice(1);
+        } else {
+          currentAssembledUrl += line;
+        }
+      } else {
+        currentAssembledUrl = line;
+      }
+    }
+    if (currentAssembledUrl) collectedUrls.push(currentAssembledUrl);
+  }
+
+  const finalUrls = [];
+  for (const raw of collectedUrls) {
+    // Split by whitespace or comma when followed by http/www or token boundary
+    const tokens = raw.split(/\s+|,\s*(?=https?:\/\/|www\.)/);
+    for (let token of tokens) {
+      token = token.trim();
+      if (!token) continue;
+      token = token.replace(/^[<"'([{\s]+|[>"')\]}\s]+$/g, '');
+      token = token.replace(/[;,.]\s*$/, '');
+      if (!token.startsWith('http://') && !token.startsWith('https://')) {
+        token = 'https://' + token;
+      }
+      try {
+        const parsed = new URL(token);
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+          if (parsed.hostname.includes('.')) {
+            finalUrls.push(parsed.href);
+          }
+        }
+      } catch (_) {}
+    }
+  }
+  return [...new Set(finalUrls)];
+}
+
 router.post('/process-product', async (req, res) => {
   let driver = null;
   try {
@@ -421,33 +508,8 @@ router.post('/process-product', async (req, res) => {
 
     const { url: reqUrl, urls: reqUrls, postProduct = false, saleName = null } = req.body || {};
     
-    // Extract all URLs from url or urls (string, array, or newline/comma separated)
-    let rawUrls = [];
-    if (Array.isArray(reqUrls)) {
-      rawUrls = reqUrls;
-    } else if (typeof reqUrls === 'string' && reqUrls.trim()) {
-      rawUrls = reqUrls.split(/[\r\n,]+/).map(u => u.trim()).filter(Boolean);
-    } else if (Array.isArray(reqUrl)) {
-      rawUrls = reqUrl;
-    } else if (typeof reqUrl === 'string' && reqUrl.trim()) {
-      rawUrls = reqUrl.split(/[\r\n,]+/).map(u => u.trim()).filter(Boolean);
-    }
-
-    const validUrls = rawUrls.map(u => {
-      let clean = String(u).trim();
-      if (!clean.startsWith('http://') && !clean.startsWith('https://')) {
-        clean = `https://${clean}`;
-      }
-      return clean;
-    }).filter(u => {
-      try {
-        const p = new URL(u);
-        return p.protocol === 'http:' || p.protocol === 'https:';
-      } catch {
-        return false;
-      }
-    });
-
+    // Extract and fix all URLs (stitches broken multiline URLs, removes line numbers, trims tokens)
+    const validUrls = extractAndFixUrls([reqUrls, reqUrl, req.body]);
     if (validUrls.length === 0) {
       return res.status(400).json({
         success: false,
@@ -474,8 +536,13 @@ router.post('/process-product', async (req, res) => {
       // Process URLs in strict sequence to guarantee chronological push IDs in Firebase RTDB (FIFO order)
       const results = [];
       for (const singleUrl of validUrls) {
-        const r = await processProductUrlOnCloud(singleUrl, { postProduct, saleName });
-        results.push(r);
+        try {
+          const r = await processProductUrlOnCloud(singleUrl, { postProduct, saleName });
+          results.push(r || { originalUrl: singleUrl, success: false, status: 'error', error: 'Empty response' });
+        } catch (itemErr) {
+          logger.error('Error processing single URL on cloud', { url: singleUrl, error: itemErr.message });
+          results.push({ originalUrl: singleUrl, success: false, status: 'error', error: itemErr.message, message: itemErr.message });
+        }
       }
 
       const lowerdealUrls = results.map(r => r.lowerdealUrl).filter(Boolean);
@@ -551,8 +618,8 @@ router.post('/process-product', async (req, res) => {
         responsePayload.queuedId = firstResult.queuedId;
         responsePayload.targetDaemon = firstResult.targetDaemon;
         responsePayload.isDaemonAlive = firstResult.isDaemonAlive;
-        responsePayload.isLocalAlive = Boolean(firstResult.isLocalAlive);
-        responsePayload.isOracleAlive = Boolean(firstResult.isOracleAlive);
+        responsePayload.isLocalAlive = firstResult.isLocalAlive !== undefined ? Boolean(firstResult.isLocalAlive) : true;
+        responsePayload.isOracleAlive = firstResult.isOracleAlive !== undefined ? Boolean(firstResult.isOracleAlive) : true;
         responsePayload.outOfStock = Boolean(firstResult.outOfStock);
         responsePayload.inStock = firstResult.inStock !== undefined ? firstResult.inStock : !firstResult.outOfStock;
         responsePayload.availability = firstResult.availability || (firstResult.outOfStock ? 'OutOfStock' : 'InStock');
@@ -570,8 +637,13 @@ router.post('/process-product', async (req, res) => {
     if (validUrls.length > 1) {
       const results = [];
       for (const singleUrl of validUrls) {
-        const r = await processProductUrlOnCloud(singleUrl, { postProduct, saleName });
-        results.push(r);
+        try {
+          const r = await processProductUrlOnCloud(singleUrl, { postProduct, saleName });
+          results.push(r || { originalUrl: singleUrl, success: false, status: 'error', error: 'Empty response' });
+        } catch (itemErr) {
+          logger.error('Error processing single URL on cloud', { url: singleUrl, error: itemErr.message });
+          results.push({ originalUrl: singleUrl, success: false, status: 'error', error: itemErr.message, message: itemErr.message });
+        }
       }
       const lowerdealUrls = results.map(r => r.lowerdealUrl).filter(Boolean);
       const successful = results.filter(r => r.success);
@@ -597,6 +669,7 @@ router.post('/process-product', async (req, res) => {
       }
 
       const firstResult = results[0] || {};
+      const productNumbers = results.map(r => r.productNumber).filter(Boolean);
       const localAutoBundle = await autoCreateBundleIfNeeded(results, validUrls, {
         saleName,
         force: Boolean(req.body && req.body.createBundle)
@@ -613,11 +686,15 @@ router.post('/process-product', async (req, res) => {
         queuedId: queuedIds[0] || null,
         queuedIds,
         queuedItems,
+        targetDaemon: queuedItems[0]?.targetDaemon || firstResult.targetDaemon || (firstResult.isLocalAlive ? 'local' : 'oracle') || 'local',
         lowerdealUrl: lowerdealUrls[0] || null,
         lowerdealUrls,
         bundleId: localAutoBundle ? localAutoBundle.bundleId : null,
         bundleUrl: localAutoBundle ? localAutoBundle.bundleUrl : null,
         bundle: localAutoBundle || null,
+        productCode: firstResult.productCode || null,
+        productNumber: firstResult.productNumber || productNumbers[0] || null,
+        productNumbers,
         results,
         message: summaryMessage
       };
@@ -1057,6 +1134,36 @@ router.get('/by-number/:productNumber', async (req, res) => {
     });
   } catch (err) {
     logger.error('Error in /by-number/:productNumber', { error: err.message });
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * GET /api/deals/youtube-products (and alias /api/deals/product-numbers)
+ * Returns all YouTube-tagged deals sorted strictly descending by productNumber
+ * so the newest videos / recent products appear at the top.
+ */
+router.get(['/youtube-products', '/product-numbers'], async (req, res) => {
+  try {
+    const { getAllProductNumbers } = require('../../../services/productNumberService');
+    const { store, search, inStockOnly, limit, offset, forceRefresh } = req.query;
+    const result = await getAllProductNumbers({
+      store,
+      search,
+      inStockOnly: inStockOnly === 'true' || inStockOnly === '1',
+      limit: limit ? parseInt(limit, 10) : undefined,
+      offset: offset ? parseInt(offset, 10) : 0,
+      forceRefresh: forceRefresh === 'true' || forceRefresh === '1'
+    });
+
+    return res.json({
+      success: true,
+      total: result.total,
+      count: result.items.length,
+      data: result.items
+    });
+  } catch (err) {
+    logger.error('Error in /youtube-products', { error: err.message });
     return res.status(500).json({ success: false, error: err.message });
   }
 });
@@ -1785,6 +1892,16 @@ router.get('/', async (req, res, next) => {
       );
     }
 
+    // Filter by deal slot if specified (e.g. ?slot=12pm) - Strictly matches today's IST date
+    if (req.query.slot) {
+      const { normalizeSlotName, getISTDateString, isSlotDealValidForToday } = require('../../../utils/dealSlotUtils');
+      const normSlot = normalizeSlotName(req.query.slot);
+      if (normSlot) {
+        const targetDate = queryDate || date || getISTDateString();
+        dealsArray = dealsArray.filter(deal => isSlotDealValidForToday(deal, normSlot, targetDate));
+      }
+    }
+
     // Relevance scoring helper
     const getRelevanceScore = (product) => {
       let score = 0;
@@ -2177,15 +2294,108 @@ router.get('/search', async (req, res, next) => {
 });
 
 /**
+ * Helper to handle slot deals requests (filtering by slot and strictly by today's date in IST)
+ */
+async function handleSlotDealsRequest(req, res, slotName) {
+  try {
+    const { normalizeSlotName, getISTDateString, getSlotDisplayMeta } = require('../../../utils/dealSlotUtils');
+    const { fetchSlotDeals } = require('../../../services/slotDealsNotificationService');
+    
+    const normSlot = normalizeSlotName(slotName, { allowOther: true });
+    if (!normSlot) {
+      return res.json({ success: true, slot: slotName, data: [], count: 0, totalCount: 0 });
+    }
+    const todayIST = req.query.date || getISTDateString();
+    const limit = Number(req.query.limit || 100);
+
+    const products = await fetchSlotDeals(normSlot, todayIST);
+    const sliced = products.slice(0, limit);
+
+    return res.json({
+      success: true,
+      slot: normSlot,
+      date: todayIST,
+      isSlotDeal: true,
+      slotConfig: getSlotDisplayMeta(normSlot),
+      data: sliced,
+      count: sliced.length,
+      totalCount: products.length
+    });
+  } catch (error) {
+    logger.error('Error fetching slot deals', { slotName, error: error.message });
+    return res.status(500).json({ success: false, error: 'Failed to fetch slot deals' });
+  }
+}
+
+/**
+ * GET /api/deals/slots/summary
+ * Returns summary of today's time slots, current active slot, and deal counts
+ */
+router.get('/slots/summary', async (req, res, next) => {
+  try {
+    const { getISTDateString, getISTHour, getCurrentOrClosestSlot, SLOT_CONFIG, VALID_SLOTS } = require('../../../utils/dealSlotUtils');
+    const { fetchSlotDeals } = require('../../../services/slotDealsNotificationService');
+    
+    const todayIST = req.query.date || getISTDateString();
+    const currentHour = getISTHour();
+    const activeSlot = getCurrentOrClosestSlot();
+
+    const slotsSummary = await Promise.all(
+      VALID_SLOTS.map(async (slotKey) => {
+        const config = SLOT_CONFIG[slotKey] || {};
+        const deals = await fetchSlotDeals(slotKey, todayIST).catch(() => []);
+        const isLive = activeSlot === slotKey;
+        return {
+          slot: slotKey,
+          label: config.label || slotKey.toUpperCase(),
+          hour: config.hour,
+          count: deals.length,
+          isLive,
+          redirectUrl: `/sale/${slotKey}`
+        };
+      })
+    );
+
+    res.json({
+      success: true,
+      date: todayIST,
+      currentHour,
+      activeSlot,
+      slots: slotsSummary
+    });
+  } catch (error) {
+    logger.error('Error getting slots summary:', error.message);
+    res.status(500).json({ success: false, error: 'Failed to get slots summary' });
+  }
+});
+
+/**
+ * GET /api/deals/slot/:slotName
+ * Get products matching a specific time slot (e.g. 12pm, 3pm, 6pm, 8pm)
+ * Strictly filters out older deals from past days.
+ */
+router.get('/slot/:slotName', async (req, res, next) => {
+  const { slotName } = req.params;
+  return handleSlotDealsRequest(req, res, slotName);
+});
+
+/**
  * GET /api/deals/sale/:saleName
- * Get products matching a specific sale name
+ * Get products matching a specific sale name OR time slot name (12pm, 3pm, etc.)
  */
 router.get('/sale/:saleName', async (req, res, next) => {
   try {
     const { saleName } = req.params;
     const { limit = 100 } = req.query;
+    const { normalizeSlotName } = require('../../../utils/dealSlotUtils');
+
+    // If saleName is a slot (e.g. 12pm, 3pm, 6pm, 8pm), route to slot handler
+    const detectedSlot = normalizeSlotName(saleName, { allowOther: true });
+    if (detectedSlot) {
+      return handleSlotDealsRequest(req, res, detectedSlot);
+    }
     
-    // Check both standard deals and static productdeals
+    // Standard sale name query
     const [dealsSnap, staticSnap] = await Promise.all([
       productDealsDB.dealsRef
         .orderByChild('saleName')

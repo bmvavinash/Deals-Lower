@@ -1,0 +1,92 @@
+{
+  "deals": {
+    "enabled": false,
+    "defaultChannel": "general",
+    "channels": {
+      "general": {
+        "enabled": false,
+        "name": "",
+        "channelId": "",
+        "channelUrl": ""
+      },
+      "amazon": {
+        "enabled": false,
+        "name": "",
+        "channelId": "",
+        "channelUrl": ""
+      },
+      "flipkart": {
+        "enabled": false,
+        "name": "",
+        "channelId": "",
+        "channelUrl": ""
+      },
+      "myntra": {
+        "enabled": false,
+        "name": "",
+        "channelId": "",
+        "channelUrl": ""
+      },
+      "ajio": {
+        "enabled": false,
+        "name": "",
+        "channelId": "",
+        "channelUrl": ""
+      },
+      "electronics": {
+        "enabled": false,
+        "name": "",
+        "channelId": "",
+        "channelUrl": ""
+      },
+      "fashion": {
+        "enabled": false,
+        "name": "",
+        "channelId": "",
+        "channelUrl": ""
+      },
+      "slot_deals": {
+        "enabled": false,
+        "name": "",
+        "channelId": "",
+        "channelUrl": ""
+      }
+    },
+    "executionTarget": "local",
+    "debuggerPort": 9222,
+    "delayMs": 4000
+  },
+  "stocks": {
+    "enabled": false,
+    "defaultChannel": "general",
+    "channels": {
+      "general": {
+        "enabled": false,
+        "name": "",
+        "channelId": "",
+        "channelUrl": ""
+      },
+      "high_conviction": {
+        "enabled": false,
+        "name": "",
+        "channelId": "",
+        "channelUrl": ""
+      },
+      "buy_trades": {
+        "enabled": false,
+        "name": "",
+        "channelId": "",
+        "channelUrl": ""
+      },
+      "sell_trades": {
+        "enabled": false,
+        "name": "",
+        "channelId": "",
+        "channelUrl": ""
+      }
+    },
+    "executionTarget": "local",
+    "debuggerPort": 9222,
+    "delayMs": 4000
+  }
+}

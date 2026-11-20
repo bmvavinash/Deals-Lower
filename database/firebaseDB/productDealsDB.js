@@ -1,3 +1,28 @@
+/**
+ * Validates whether a price change is realistic and plausible.
+ * Filters out EMI installment rates (e.g. ₹498 for a ₹47,490 TV), coupons, delivery fees, or scraping artifacts.
+ */
+function isPlausiblePriceChange(oldPrice, newPrice, mrp) {
+  const prev = Number(oldPrice);
+  const cur = Number(newPrice);
+  const mrpVal = Number(mrp);
+
+  if (isNaN(prev) || prev <= 0 || isNaN(cur) || cur <= 0) return false;
+
+  // 1. Extreme price jump guard: A deal ending price increase is rarely more than 2.5x - 3.0x.
+  if (cur / prev > 3.0) return false;
+
+  // 2. High-value product guard: If current price or MRP is >= 5,000, previous price cannot be < 1,000
+  const ref = Math.max(cur, !isNaN(mrpVal) ? mrpVal : 0);
+  if (ref >= 5000 && prev < 1000) return false;
+  if (ref >= 20000 && prev < 3000) return false;
+
+  // 3. MRP percentage guard: If MRP is >= 2000, oldPrice must be at least 15% of MRP
+  if (!isNaN(mrpVal) && mrpVal >= 2000 && (prev / mrpVal) < 0.15) return false;
+
+  return true;
+}
+
 const admin = require('firebase-admin');
 const constants = require('../../config/constants.js');
 const config = require('../../config/config.js');
@@ -28,7 +53,8 @@ if (!defaultApp) {
 			serviceAccount = require(`${constants.pathToFile}/${filePath}.json`);
 		} catch (e) {
 			console.error(`Firebase credentials file not found at ${constants.pathToFile}/${filePath}.json and no FIREBASE_SERVICE_ACCOUNT_JSON env variable provided.`);
-			throw e;
+			// Missing credentials handled gracefully
+			return;
 		}
 	}
 	const dbUrl = DB_Name === 'lowerdealhub' 
@@ -43,7 +69,7 @@ if (!defaultApp) {
 	console.log(`Firebase already initialized for ${DB_Name}`);
 }
 
-const db = admin.database();
+const db = admin.apps.length ? admin.database() : null;
 
 function generateAmazonAffiliateUrl(url, productCode = null) {
     try {
@@ -108,6 +134,8 @@ class ProductDealsDB {
 			const searchIndexUpdates = {};
 			let createdCount = 0;
 			let updatedCount = 0;
+			let priceReducedCount = 0;
+			let missedDealsCount = 0;
 			const now = getISTTimestamp();
 			
 			const targetRef = targetDb === 'productdeals' ? this.productdealsRef : (targetDb === 'productdeals_static' ? this.staticRef : this.dealsRef);
@@ -133,6 +161,14 @@ class ProductDealsDB {
 						const val = snapshot.val();
 						if (val) {
 							existingRecords[safeKey] = val;
+						} else {
+							// Also check alternative ref (dealsRef vs productdealsRef) so previous price is reliably found
+							const altRef = targetDb === 'productdeals' ? this.dealsRef : this.productdealsRef;
+							try {
+								const altSnap = await altRef.child(safeKey).once('value');
+								const altVal = altSnap.val();
+								if (altVal) existingRecords[safeKey] = altVal;
+							} catch (_) {}
 						}
 					} catch (e) {
 						logger.warn('Failed to fetch existing record for key (timed out or connection error)', { safeKey, error: e.message });
@@ -441,6 +477,15 @@ class ProductDealsDB {
 					sourceUrl: product.sourceUrl || "",
 					matchId: product.matchId || "",
 					
+					// Slot deals and sale attributes
+					dealSlot: product.dealSlot || "",
+					dealDate: product.dealDate || "",
+					dealSlotKey: product.dealSlotKey || "",
+					isSlotDeal: product.isSlotDeal || false,
+					dealLabel: product.dealLabel || "",
+					dealExpiresAt: product.dealExpiresAt || "",
+					saleName: product.saleName || "",
+					
 					// Extracted attributes
 					attributes: product.attributes || null
 				};
@@ -454,6 +499,68 @@ class ProductDealsDB {
 				for (const field of customSpecFields) {
 					if (product[field] !== undefined) {
 						normalized[field] = product[field];
+					}
+				}
+
+				if (!isNewRecord && existingProduct) {
+					const oldPrice = parseFloat(String(existingProduct.price || existingProduct.dealPrice || '').replace(/[^0-9.]/g, '')) || 0;
+					const newPrice = parseFloat(String(normalized.price || '').replace(/[^0-9.]/g, '')) || 0;
+					const mrp = parseFloat(String(normalized.mrp || existingProduct.mrp || '').replace(/[^0-9.]/g, '')) || 0;
+
+					if (oldPrice > 0 && newPrice > 0 && Math.abs(oldPrice - newPrice) >= 1) {
+						if (newPrice > oldPrice) {
+							if (isPlausiblePriceChange(oldPrice, newPrice, mrp)) {
+								// Price Increased -> Valid Missed Deal
+								normalized.isMissedDeal = true;
+								normalized.isExpired = true;
+								normalized.dealStatus = 'missed';
+								normalized.dealBadge = 'Missed Deal';
+								normalized.previousPrice = oldPrice;
+								normalized.dealPrice = existingProduct.dealPrice || oldPrice;
+								normalized.currentPrice = newPrice;
+								normalized.missedSavings = Math.round(newPrice - oldPrice);
+								normalized.isPriceDrop = false;
+								missedDealsCount++;
+								logger.info('Detected price increase (Missed Deal): ' + safeKey, { oldPrice, newPrice, missedSavings: normalized.missedSavings });
+							} else {
+								// Implausible price jump (e.g. EMI installment or corrupted legacy price) -> Cleanly reset
+								logger.warn('Ignored implausible price increase (glitch/EMI artifact) for missed deal: ' + safeKey, { oldPrice, newPrice, mrp });
+								normalized.isMissedDeal = false;
+								normalized.isExpired = false;
+								normalized.dealStatus = 'active';
+								normalized.dealBadge = null;
+								normalized.previousPrice = null;
+								normalized.dealPrice = null;
+								normalized.missedSavings = null;
+								normalized.currentPrice = newPrice;
+								normalized.isPriceDrop = false;
+							}
+						} else if (newPrice < oldPrice) {
+							// Price Reduced -> Price Reduced / Price Drop
+							normalized.isPriceDrop = true;
+							normalized.isMissedDeal = false;
+							normalized.isExpired = false;
+							normalized.dealStatus = 'active';
+							normalized.dealBadge = 'Price Reduced';
+							normalized.previousPrice = oldPrice;
+							normalized.currentPrice = newPrice;
+							normalized.price = newPrice;
+							normalized.offerPrice = newPrice;
+							normalized.priceDropAmount = Math.round(oldPrice - newPrice);
+							normalized.priceDropPercent = Math.round(((oldPrice - newPrice) / oldPrice) * 100);
+							priceReducedCount++;
+							logger.info('Detected price decrease (Price Reduced): ' + safeKey, { oldPrice, newPrice, priceDropAmount: normalized.priceDropAmount, priceDropPercent: normalized.priceDropPercent });
+						}
+					} else {
+						if (existingProduct.isMissedDeal) normalized.isMissedDeal = existingProduct.isMissedDeal;
+						if (existingProduct.isPriceDrop) normalized.isPriceDrop = existingProduct.isPriceDrop;
+						if (existingProduct.dealBadge) normalized.dealBadge = existingProduct.dealBadge;
+						if (existingProduct.dealStatus) normalized.dealStatus = existingProduct.dealStatus;
+						if (existingProduct.previousPrice) normalized.previousPrice = existingProduct.previousPrice;
+						if (existingProduct.missedSavings) normalized.missedSavings = existingProduct.missedSavings;
+						if (existingProduct.priceDropAmount) normalized.priceDropAmount = existingProduct.priceDropAmount;
+						if (existingProduct.priceDropPercent) normalized.priceDropPercent = existingProduct.priceDropPercent;
+						if (existingProduct.dealPrice) normalized.dealPrice = existingProduct.dealPrice;
 					}
 				}
 				
@@ -497,7 +604,9 @@ class ProductDealsDB {
 				count: totalCount,
 				created: createdCount,
 				updated: updatedCount,
-				failed: failedCount
+				failed: failedCount,
+				priceReducedCount,
+				missedDealsCount
 			};
 		} catch (error) {
 			logger.error('bulkUpsertProducts error', { error: error.message, stack: error.stack });
@@ -513,7 +622,7 @@ class ProductDealsDB {
 			if (isIndexUpdated) {
 				try {
 					const { uploadSearchIndexToR2 } = require('../../scripts/uploadSearchIndexToR2');
-					uploadSearchIndexToR2().catch(err => logger.error('Cloudflare R2 index upload failed (background finally)', { error: err.message }));
+					await uploadSearchIndexToR2().catch(err => logger.error('Cloudflare R2 index upload failed (background finally)', { error: err.message }));
 				} catch (r2Err) {
 					logger.warn('Could not load Cloudflare R2 upload script in finally', { error: r2Err.message });
 				}

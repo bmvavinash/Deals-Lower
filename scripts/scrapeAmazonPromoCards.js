@@ -157,7 +157,8 @@ async function scrapeAmazonPromoCards() {
           priceBadge,
           imageUrl: cardImageUrl,
           clickRedirectUrl: href,
-          platform: 'amazon'
+          platform: 'amazon',
+          ...(is8PM ? { slot: '8pm' } : isHandpicked ? { slot: '3pm' } : {})
         };
 
         if (videoSrc) {
@@ -179,6 +180,7 @@ async function scrapeAmazonPromoCards() {
     // Always ensure the 8PM promo card (with its labeled GIF and destination URL) is present & updated
     upsertPromoCard(masterCards, {
       id: 'amazon_8pm_promo',
+      slot: '8pm',
       title: '8PM Deals Live Now',
       tagline: 'Powered by SAMSUNG Galaxy | intel Core ULTRA',
       priceBadge: 'Live Now',
@@ -206,7 +208,7 @@ async function scrapeAmazonPromoCards() {
       console.log(`\n🎉 Successfully processed & deduplicated ${masterCards.length} promotional cards!`);
       console.log(`📁 Saved metadata to ${OUTPUT_JSON_FILE}`);
 
-      // Sync to Firebase RTDB if available
+      // Sync to Firebase RTDB if available (use .update() on meta so lastSaleAlert/lastAlertsByCard are preserved)
       try {
         let admin;
         try { admin = require('firebase-admin'); } catch {}
@@ -215,7 +217,7 @@ async function scrapeAmazonPromoCards() {
         }
         if (admin && admin.apps && admin.apps.length > 0) {
           await admin.database().ref('amazon_promo_cards').set(masterCards);
-          await admin.database().ref('amazon_promo_cards_meta').set({
+          await admin.database().ref('amazon_promo_cards_meta').update({
             count: masterCards.length,
             lastUpdated: new Date().toISOString(),
             source: 'scraper_upsert'
@@ -226,25 +228,13 @@ async function scrapeAmazonPromoCards() {
         console.warn('Firebase RTDB sync warning:', fbErr.message);
       }
 
-      // Broadcast Web Push notification for any Live sale cards
+      // Trigger notifications for active live sale, timed slot, or deal promo cards
       try {
-        const liveCards = masterCards.filter(c => c.isActive && (c.title?.toLowerCase().includes('live') || c.badge?.toLowerCase().includes('live') || c.dealType === 'live_sale'));
-        if (liveCards.length > 0) {
-          const { broadcastWebPush } = require('../services/webPushService');
-          const topCard = liveCards[0];
-          await broadcastWebPush({
-            title: `🔥 ${topCard.title || 'New Sale'} is LIVE! | LowerDeal`,
-            body: `${topCard.badge || 'Limited-time sale'} is now live on lowerdeal.com. Check out exclusive deals!`,
-            link: 'https://lowerdeal.com',
-            extraData: {
-              saleName: topCard.title || 'Live Sale',
-              badge: topCard.badge || ''
-            }
-          });
-          console.log(`📢 Dispatched Web Push notification for live sale: ${topCard.title}`);
-        }
-      } catch (pushErr) {
-        console.warn('Web push notification broadcast warning:', pushErr.message);
+        const { triggerNotificationsForActivePromoCards } = require('../services/saleLiveNotificationService');
+        const promoNotifRes = await triggerNotificationsForActivePromoCards(masterCards);
+        console.log(`📢 Promo card notifications checked: notified=${promoNotifRes.notifiedCount}, skipped=${promoNotifRes.skippedCount}`);
+      } catch (notifErr) {
+        console.warn('Sale live notification broadcast warning:', notifErr.message);
       }
 
       return masterCards;

@@ -7,7 +7,14 @@ const {
   updateLastBulkRun,
   updatePlatformState
 } = require('../../../database/firebaseDB/schedulerStateDB');
-const { runBulkUpdateAll } = require('../../../scripts/bulkUpdateAllPlatforms');
+// Lazy-load runBulkUpdateAll to prevent importing batchProductExtractor/puppeteer on server boot
+let _runBulkUpdateAll = null;
+function runBulkUpdateAll() {
+  if (!_runBulkUpdateAll) {
+    _runBulkUpdateAll = require('../../../scripts/bulkUpdateAllPlatforms').runBulkUpdateAll;
+  }
+  return _runBulkUpdateAll(...arguments);
+}
 
 const logger = getModuleLogger('scheduler-api');
 
@@ -26,8 +33,8 @@ let schedulerState = {
  */
 router.get('/status', async (req, res, next) => {
   try {
-    const stateSummary = await getStateSummary();
     const state = await loadState();
+    const stateSummary = await getStateSummary(state);
     
     res.json({
       success: true,
@@ -35,7 +42,7 @@ router.get('/status', async (req, res, next) => {
         ...schedulerState,
         ...stateSummary,
         state: state,
-        isActive: !schedulerState.isPaused && !schedulerState.isRunning
+        isActive: !schedulerState.isPaused && state?.isActive !== false
       }
     });
   } catch (error) {

@@ -13,11 +13,16 @@
 
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 
-const admin = require('firebase-admin');
-const { exec } = require('child_process');
 const path = require('path');
+const fs = require('fs');
 const os = require('os');
+const { exec } = require('child_process');
 const cron = require('node-cron');
+
+// Load environment variables from .env
+require('dotenv').config({ path: path.join(__dirname, '../.env') });
+
+const admin = require('firebase-admin');
 const constants = require('../config/constants');
 const config = require('../config/config');
 const { getModuleLogger } = require('../logger/logger');
@@ -27,19 +32,85 @@ const logger = getModuleLogger('local-daemon');
 // 1. Parse command-line arguments
 let runnerRole = 'all';
 let processStaleCommands = false;
+let daemonType = (process.env.DAEMON_TYPE || '').toLowerCase();
+let explicitWhatsAppFlag = null;
 
 const args = process.argv.slice(2);
 for (let i = 0; i < args.length; i++) {
   if ((args[i] === '--role' || args[i] === '-r') && args[i + 1]) {
     runnerRole = args[i + 1].toLowerCase();
     i++;
+  } else if ((args[i] === '--type' || args[i] === '-t') && args[i + 1]) {
+    daemonType = args[i + 1].toLowerCase();
+    i++;
   } else if (args[i] === '--force-stale') {
     processStaleCommands = true;
+  } else if (args[i] === '--whatsapp') {
+    explicitWhatsAppFlag = true;
+  } else if (args[i] === '--no-whatsapp') {
+    explicitWhatsAppFlag = false;
   }
 }
 
+if (!daemonType) {
+  if (os.platform() === 'linux' || os.hostname().includes('deals-backend') || process.env.ORACLE_VM === 'true') {
+    daemonType = 'oracle';
+  } else {
+    daemonType = 'local';
+  }
+}
+if (process.env.WHATSAPP_ENABLED === 'true') explicitWhatsAppFlag = true;
+if (process.env.WHATSAPP_ENABLED === 'false') explicitWhatsAppFlag = false;
+
+// Dynamic device capability probe (Port 9222 / 9223 reachability & Web WhatsApp session)
+let cachedCapabilities = { chrome9222: false, chromePort: null, hasWhatsApp: false, lastProbe: 0 };
+async function probeDeviceCapabilities(forceFresh = false) {
+  const now = Date.now();
+  if (!forceFresh && (now - cachedCapabilities.lastProbe < 10000)) {
+    return cachedCapabilities;
+  }
+
+  let chrome9222 = false;
+  let chromePort = null;
+  let hasWhatsApp = false;
+
+  const fetch = globalThis.fetch || require('node-fetch');
+  const portsToTry = [9222, 9223];
+
+  for (const p of portsToTry) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${p}/json/version`, { timeout: 1500 });
+      if (res.ok) {
+        chrome9222 = true;
+        if (!chromePort) chromePort = p;
+        try {
+          const listRes = await fetch(`http://127.0.0.1:${p}/json/list`, { timeout: 1500 });
+          if (listRes.ok) {
+            const tabs = await listRes.json();
+            if (Array.isArray(tabs)) {
+              if (tabs.some(t => t.url && t.url.includes('web.whatsapp.com'))) {
+                hasWhatsApp = true;
+              }
+            }
+          }
+        } catch (_) {}
+      }
+    } catch (_) {}
+  }
+
+  if (explicitWhatsAppFlag !== null) {
+    hasWhatsApp = explicitWhatsAppFlag;
+  }
+
+  cachedCapabilities = { chrome9222, chromePort, hasWhatsApp, lastProbe: now };
+  return cachedCapabilities;
+}
+
 logger.info('====================================================');
-logger.info('🌟 DEALS OPTIMISED - HYBRID LOCAL DAEMON ACTIVE 🌟');
+logger.info('🌟 DEALS OPTIMISED - HYBRID DAEMON ACTIVE 🌟');
+const instanceId = process.env.DAEMON_INSTANCE_ID || `${daemonType}-${os.hostname()}-${process.pid}`;
+logger.info(`Daemon Type: ${daemonType.toUpperCase()} (${os.hostname()} - ${os.platform()})`);
+logger.info(`Instance ID: ${instanceId}`);
 logger.info(`Execution Role: ${runnerRole.toUpperCase()}`);
 logger.info(`Force Run Stale Triggers: ${processStaleCommands}`);
 logger.info('====================================================');
@@ -48,18 +119,53 @@ logger.info('====================================================');
 const dbname = constants.postingTypesConfig[constants.type].DB;
 const DB_Name = config.DATABASE_CONFIG[`${dbname}_NAME`];
 const filePath = config.DATABASE_CONFIG[`${dbname}_TOKEN_FILE`];
-const serviceAccount = require(`${constants.pathToFile}/${filePath}.json`);
+let serviceAccount = null;
+if (process.env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+  try {
+    serviceAccount = typeof process.env.FIREBASE_SERVICE_ACCOUNT_JSON === 'object'
+      ? process.env.FIREBASE_SERVICE_ACCOUNT_JSON
+      : JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON);
+  } catch (e) {
+    logger.warn('Failed to parse FIREBASE_SERVICE_ACCOUNT_JSON:', e.message);
+  }
+}
+
+if (!serviceAccount) {
+  const candidatePaths = [
+    process.env.FIREBASE_SERVICE_ACCOUNT_PATH,
+    process.env.KEYS_DIR_PATH ? path.join(process.env.KEYS_DIR_PATH, `${filePath}.json`) : null,
+    path.join(os.homedir(), 'keys', `${filePath}.json`),
+    path.join('/home/ubuntu/keys', `${filePath}.json`),
+    path.join(__dirname, '../config', `${filePath}.json`),
+    path.join(__dirname, '../../config', `${filePath}.json`),
+    `${constants.pathToFile}/${filePath}.json`
+  ].filter(Boolean);
+
+  for (const cp of candidatePaths) {
+    try {
+      if (fs.existsSync(cp)) {
+        serviceAccount = require(cp);
+        break;
+      }
+    } catch (_) {}
+  }
+}
 
 const defaultApp = admin.apps.find(app => app.name === '[DEFAULT]');
 if (!defaultApp) {
-  const databaseURL = DB_Name === 'lowerdealhub' 
-    ? `https://${DB_Name}-default-rtdb.asia-southeast1.firebasedatabase.app`
-    : `https://${DB_Name}-default-rtdb.firebaseio.com`;
-    
-  admin.initializeApp({
-    credential: admin.credential.cert(serviceAccount),
-    databaseURL: databaseURL
-  });
+  if (serviceAccount) {
+    const databaseURL = DB_Name === 'lowerdealhub' 
+      ? `https://${DB_Name}-default-rtdb.asia-southeast1.firebasedatabase.app`
+      : `https://${DB_Name}-default-rtdb.firebaseio.com`;
+      
+    admin.initializeApp({
+      credential: admin.credential.cert(serviceAccount),
+      databaseURL: databaseURL
+    });
+  } else {
+    logger.error('CRITICAL: No Firebase credentials found for localDaemon!');
+    process.exit(1);
+  }
 }
 
 const db = admin.database();
@@ -67,36 +173,283 @@ const queueRef = db.ref('commandsQueue');
 const configRef = db.ref('schedulerConfig');
 
 /**
- * Starts listening to the Firebase command queue
+ * Starts listening to the Firebase command queue with strictly sequential execution (1 at a time)
  */
 function startCommandListener() {
-  logger.info(`🚀 Queue listener started for role: [${runnerRole.toUpperCase()}]`);
+  logger.info(`🚀 Sequential Queue listener started for [${daemonType.toUpperCase()}] (role: [${runnerRole.toUpperCase()}])`);
 
-  queueRef.orderByChild('status').equalTo('pending').on('child_added', async (snapshot) => {
+  // Independent execution channels: Interactive priority commands NEVER wait for background crons!
+  const priorityExecutionQueue = [];
+  const normalExecutionQueue = [];
+  let isPriorityExecuting = false;
+  let isNormalExecuting = false;
+  const currentlyExecutingKeys = new Set();
+
+  const executeCommandItem = (key, commandData) => {
+    return new Promise(async (resolve) => {
+      logger.info(`📥 Pulling queued execution request: "${commandData.name}" (${commandData.id})`);
+
+      // Verify command is still pending before locking (prevents race condition between daemons)
+      let freshVal = null;
+      try {
+        const freshSnap = await queueRef.child(key).once('value');
+        freshVal = freshSnap.val();
+      } catch (checkErr) {
+        logger.warn(`Failed to inspect fresh command status for ${key}:`, checkErr.message);
+      }
+
+      if (!freshVal || freshVal.status !== 'pending') {
+        logger.info(`Command ${key} was already claimed by another runner (${freshVal?.executorId || freshVal?.status || 'unknown'}). Skipping.`);
+        return resolve();
+      }
+
+      // Check targetDaemon against fresh data
+      const currentTarget = freshVal.targetDaemon || 'all';
+      const now = Date.now();
+      const createdAt = new Date(freshVal.createdAt || 0).getTime();
+      const isSingleProd = Boolean(
+        (freshVal.command && freshVal.command.includes('processSingleProduct.js')) ||
+        freshVal.isSingleProduct ||
+        freshVal.productCode
+      );
+      const isInteractive = freshVal.triggeredBy === 'api' || 
+                            freshVal.triggeredBy === 'dashboard' || 
+                            freshVal.priority === 1 || 
+                            isSingleProd;
+      const isStalePending = freshVal.status === 'pending' && (now - createdAt > 10000);
+
+      if (currentTarget === 'local' && daemonType !== 'local') {
+        logger.info(`Command ${key} requires local Chrome (9222), skipping for ${daemonType}.`);
+        return resolve();
+      }
+      if (currentTarget !== 'all' && currentTarget !== daemonType && !isInteractive && !isStalePending) {
+        logger.info(`Command ${key} is targeted to ${currentTarget}, skipping for ${daemonType}.`);
+        return resolve();
+      }
+
+      // Check WhatsApp requirement & device capability
+      const cmdStr = (commandData.command || freshVal.command || '').toLowerCase();
+      const requiresWhatsApp = Boolean(
+        commandData.requiresWhatsApp || 
+        freshVal.requiresWhatsApp || 
+        commandData.channel === 'whatsapp' || 
+        freshVal.channel === 'whatsapp' || 
+        cmdStr.includes('whatsapp')
+      );
+
+      if (requiresWhatsApp) {
+        const caps = await probeDeviceCapabilities();
+        if (!caps.hasWhatsApp) {
+          logger.info(`⏭️ [CAPABILITY ROUTING] Command "${commandData.name || key}" requires WhatsApp Web, but this machine (${os.hostname()}) does not have an active WhatsApp session on Port 9222. Leaving in queue for a WhatsApp-connected device.`);
+          return resolve();
+        }
+      }
+
+      // Atomically claim the command in RTDB using a Firebase transaction (multi-device safe)
+      let lockAcquired = false;
+      try {
+        const txnResult = await queueRef.child(key).transaction((current) => {
+          if (!current || current.status !== 'pending') {
+            return undefined; // Abort: already claimed or completed by peer device
+          }
+          current.status = 'running';
+          current.startedAt = new Date().toISOString();
+          current.executorId = instanceId;
+          current.executorType = daemonType;
+          current.executorHost = os.hostname();
+          if (commandData.productCode || (freshVal && freshVal.productCode)) {
+            current.productCode = commandData.productCode || freshVal.productCode;
+          }
+          return current;
+        });
+        lockAcquired = txnResult.committed;
+      } catch (err) {
+        logger.error(`Failed to atomically claim command ${key}:`, err);
+        return resolve();
+      }
+
+      if (!lockAcquired) {
+        logger.info(`⚡ Multi-device coordination: Command ${key} was claimed by peer device. Skipping.`);
+        return resolve();
+      }
+
+      logger.info(`⚙️ Running command on [${daemonType.toUpperCase()}]: "${commandData.command}"`);
+
+      // Adaptive watchdog: 7 minutes for single product extraction, 15 minutes for bulk updates
+      const watchdogTimeoutMs = isSingleProd ? 7 * 60 * 1000 : 15 * 60 * 1000;
+      let hasFinished = false;
+      const watchdogTimer = setTimeout(async () => {
+        if (hasFinished) return;
+        hasFinished = true;
+        logger.error(`🚨 Watchdog Alert: Command "${commandData.name}" exceeded max runtime (${isSingleProd ? 7 : 15} mins). Killing process tree...`);
+        try {
+          if (child && child.pid) {
+            if (process.platform === 'win32') {
+              exec(`taskkill /F /T /PID ${child.pid} >nul 2>&1`);
+            } else {
+              exec(`pkill -P ${child.pid} >/dev/null 2>&1; kill -9 ${child.pid} >/dev/null 2>&1 || true`);
+            }
+          }
+          child.kill('SIGKILL');
+        } catch (_) {}
+        try {
+          await queueRef.child(key).update({
+            status: 'failed',
+            error: `Watchdog Timeout: Terminated after ${isSingleProd ? 7 : 15} minutes of runtime`,
+            executorType: daemonType,
+            completedAt: new Date().toISOString()
+          });
+        } catch (err) {
+          logger.error('Failed to update timed out command in DB', err);
+        }
+        resolve();
+      }, watchdogTimeoutMs);
+
+      const child = exec(commandData.command, { cwd: path.join(__dirname, '../'), maxBuffer: 1024 * 1024 * 50 }, async (error, stdout, stderr) => {
+        if (hasFinished) return;
+        hasFinished = true;
+        clearTimeout(watchdogTimer);
+        const completedAt = new Date().toISOString();
+        
+        if (error) {
+          logger.error(`❌ Command run failed on [${daemonType.toUpperCase()}]: "${commandData.name}"`, error);
+          try {
+            await queueRef.child(key).update({
+              status: 'failed',
+              error: error.message,
+              stderr: stderr || '',
+              stdout: stdout || '',
+              executorType: daemonType,
+              completedAt
+            });
+          } catch (e) {
+            logger.error('Failed to update failed status in RTDB', e);
+          }
+          return resolve();
+        }
+
+        logger.info(`✅ Command completed successfully on [${daemonType.toUpperCase()}]: "${commandData.name}"`);
+        try {
+          await queueRef.child(key).update({
+            status: 'completed',
+            stdout: stdout || '',
+            stderr: stderr || '',
+            executorType: daemonType,
+            completedAt
+          });
+        } catch (e) {
+          logger.error('Failed to update completed status in RTDB', e);
+        }
+        resolve();
+      });
+
+      child.stdout.on('data', (data) => console.log(`[EXEC LOG] ${data.toString().trim()}`));
+      child.stderr.on('data', (data) => console.error(`[EXEC ERR] ${data.toString().trim()}`));
+    });
+  };
+
+  // Dedicated High-Priority Pipeline: Executes process-product requests immediately
+  const triggerPriorityNext = async () => {
+    if (isPriorityExecuting) return;
+    const item = priorityExecutionQueue.shift();
+    if (!item) return;
+
+    isPriorityExecuting = true;
+    const { key, commandData } = item;
+    currentlyExecutingKeys.add(key);
+    try {
+      await executeCommandItem(key, commandData);
+    } catch (e) {
+      logger.error('Error executing priority command', e);
+    } finally {
+      currentlyExecutingKeys.delete(key);
+      isPriorityExecuting = false;
+      setImmediate(triggerPriorityNext);
+      // Once priority tasks drain, trigger normal queue if waiting
+      if (priorityExecutionQueue.length === 0) {
+        setImmediate(triggerNormalNext);
+      }
+    }
+  };
+
+  // Dedicated Background Normal Pipeline: Runs crons/batch updates, always yields to priority tasks
+  const triggerNormalNext = async () => {
+    if (isNormalExecuting) return;
+    // Always yield immediately to any interactive priority requests
+    if (priorityExecutionQueue.length > 0 || isPriorityExecuting) {
+      return;
+    }
+    const item = normalExecutionQueue.shift();
+    if (!item) return;
+
+    isNormalExecuting = true;
+    const { key, commandData } = item;
+    currentlyExecutingKeys.add(key);
+    try {
+      await executeCommandItem(key, commandData);
+    } catch (e) {
+      logger.error('Error executing normal command', e);
+    } finally {
+      currentlyExecutingKeys.delete(key);
+      isNormalExecuting = false;
+      setImmediate(triggerNormalNext);
+    }
+  };
+
+  const handleCommandCandidate = async (snapshot) => {
     const key = snapshot.key;
     const commandData = snapshot.val();
+    if (!commandData || commandData.status !== 'pending') return;
 
-    if (!commandData) return;
-
-    // 1. Filter command by role (skip if this runner represents another role)
+    // 1. Filter command by role (supports 'all' wildcard)
     const commandRole = commandData.role || 'all';
-    if (runnerRole !== 'all' && commandRole !== runnerRole) {
-      logger.debug(`Skipping command ${commandData.id} (requires: ${commandRole}, we are: ${runnerRole})`);
+    if (runnerRole !== 'all' && commandRole !== 'all' && commandRole !== runnerRole) {
+      logger.debug(`Skipping command ${commandData.id || key} (requires: ${commandRole}, we are: ${runnerRole})`);
       return;
     }
 
-    // 2. Cooldown check / Expiration check for offline triggers
-    const createdAt = new Date(commandData.createdAt).getTime();
     const now = Date.now();
-    const expirationThresholdMs = 30 * 60 * 1000; // 30 minutes
-    
-    if (!processStaleCommands && (now - createdAt > expirationThresholdMs)) {
-      logger.warn(`⚠️ Skipping stale trigger command ${commandData.id} (queued at ${commandData.createdAt}, older than 30 mins)`);
+    const createdAt = new Date(commandData.createdAt || 0).getTime();
+    const isSingleProduct = Boolean(
+      (commandData.command && commandData.command.includes('processSingleProduct.js')) ||
+      commandData.isSingleProduct ||
+      commandData.productCode
+    );
+    const isInteractive = commandData.triggeredBy === 'api' || 
+                          commandData.triggeredBy === 'dashboard' || 
+                          commandData.priority === 1 || 
+                          isSingleProduct;
+
+    // 2. Avoid duplicate enqueueing if already executing or already in queue
+    if (currentlyExecutingKeys.has(key) || 
+        priorityExecutionQueue.some(item => item.key === key) || 
+        normalExecutionQueue.some(item => item.key === key)) {
+      return;
+    }
+
+    // 3. Filter command by targetDaemon with cross-daemon auto-adoption
+    const target = commandData.targetDaemon || 'all';
+    const isStalePending = commandData.status === 'pending' && (now - createdAt > 10000);
+
+    if (target !== 'all' && target !== daemonType) {
+      // Topmost priority: Interactive process-product commands are adopted instantly by online daemon
+      if (isInteractive || isStalePending) {
+        logger.info(`⚡ [AUTO-ADOPTION] Adopting priority command ${commandData.id || key} (targeted to: [${target.toUpperCase()}]) immediately on [${daemonType.toUpperCase()}].`);
+      } else {
+        logger.debug(`Skipping background command ${commandData.id || key} (targeted to: ${target}, we are: ${daemonType})`);
+        return;
+      }
+    }
+
+    // 4. Cooldown check / Expiration check for background offline triggers ONLY
+    // Interactive single products NEVER expire! They must ALWAYS be processed as topmost priority.
+    if (!isInteractive && !processStaleCommands && (now - createdAt > 20 * 60 * 1000)) {
+      logger.warn(`⚠️ Skipping stale background trigger command ${commandData.id || key} (older than 20 mins)`);
       try {
         await queueRef.child(key).update({
           status: 'expired',
           expiredAt: new Date().toISOString(),
-          notes: 'Runner daemon was offline when triggered. Stale command expired automatically.'
+          notes: 'Runner daemon was offline when triggered. Stale background command expired automatically.'
         });
       } catch (err) {
         logger.error(`Failed to mark command as expired: ${key}`, err);
@@ -104,67 +457,59 @@ function startCommandListener() {
       return;
     }
 
-    logger.info(`📥 Pulling queued execution request: "${commandData.name}" (${commandData.id})`);
-
-    // Lock the command instantly to avoid duplicate runner pickup
-    try {
-      await queueRef.child(key).update({
-        status: 'running',
-        startedAt: new Date().toISOString(),
-        executorId: 'local-runner-' + runnerRole
-      });
-    } catch (err) {
-      logger.error(`Failed to lock command ${key}:`, err);
-      return;
+    // Dispatch to dedicated pipeline
+    if (isInteractive) {
+      logger.info(`⚡ Enqueuing [TOPMOST PRIORITY FIFO] for [${daemonType.toUpperCase()}]: ${commandData.name || key}`);
+      priorityExecutionQueue.push({ key, commandData });
+      triggerPriorityNext();
+    } else {
+      logger.info(`📥 Enqueuing [BACKGROUND FIFO] for [${daemonType.toUpperCase()}]: ${commandData.name || key}`);
+      normalExecutionQueue.push({ key, commandData });
+      triggerNormalNext();
     }
+  };
 
-    logger.info(`⚙️ Running command: "${commandData.command}"`);
+  queueRef.orderByChild('status').equalTo('pending').on('child_added', handleCommandCandidate);
+  queueRef.on('child_changed', handleCommandCandidate);
 
-    // Execute script locally with a 30-minute watchdog timer to prevent hangs
-    const watchdogTimeoutMs = 30 * 60 * 1000;
-    const watchdogTimer = setTimeout(async () => {
-      logger.error(`🚨 Watchdog Alert: Command "${commandData.name}" has exceeded max runtime of 30 minutes. Killing child process...`);
-      child.kill('SIGKILL');
-      try {
-        await queueRef.child(key).update({
-          status: 'failed',
-          error: 'Watchdog Timeout: Terminated after 30 minutes of inactivity',
-          completedAt: new Date().toISOString()
-        });
-      } catch (err) {
-        logger.error('Failed to update timed out command in DB', err);
-      }
-    }, watchdogTimeoutMs);
-
-    const child = exec(commandData.command, { cwd: path.join(__dirname, '../'), maxBuffer: 1024 * 1024 * 50 }, async (error, stdout, stderr) => {
-      clearTimeout(watchdogTimer);
-      const completedAt = new Date().toISOString();
-      
-      if (error) {
-        logger.error(`❌ Local command run failed: "${commandData.name}"`, error);
-        await queueRef.child(key).update({
-          status: 'failed',
-          error: error.message,
-          stderr: stderr || '',
-          stdout: stdout || '',
-          completedAt
-        });
-        return;
+  // Proactive self-healing periodic sweep every 15s to guarantee 0% dropped commands
+  // and auto-recover tasks if a worker device goes down
+  setInterval(async () => {
+    try {
+      // 1. Process pending commands
+      const snap = await queueRef.orderByChild('status').equalTo('pending').limitToLast(25).once('value');
+      if (snap.exists()) {
+        const items = snap.val();
+        for (const [key, val] of Object.entries(items)) {
+          if (val && val.status === 'pending') {
+            handleCommandCandidate({ key, val: () => val });
+          }
+        }
       }
 
-      logger.info(`✅ Local command completed successfully: "${commandData.name}"`);
-      await queueRef.child(key).update({
-        status: 'completed',
-        stdout: stdout || '',
-        stderr: stderr || '',
-        completedAt
-      });
-    });
-
-    // Output logs directly to terminal so capthas / actions can be observed
-    child.stdout.on('data', (data) => console.log(`[EXEC LOG] ${data.toString().trim()}`));
-    child.stderr.on('data', (data) => console.error(`[EXEC ERR] ${data.toString().trim()}`));
-  });
+      // 2. Multi-device failover: Auto-recover orphaned running commands if executor device died
+      const runningSnap = await queueRef.orderByChild('status').equalTo('running').limitToLast(10).once('value');
+      if (runningSnap.exists()) {
+        const runningItems = runningSnap.val();
+        const now = Date.now();
+        for (const [key, item] of Object.entries(runningItems)) {
+          if (item && item.startedAt) {
+            const ageMs = now - new Date(item.startedAt).getTime();
+            // If running for > 8 mins and executor is another host
+            if (ageMs > 8 * 60 * 1000 && item.executorHost !== os.hostname()) {
+              logger.warn(`⚠️ [FAILOVER] Orphaned command detected: "${item.name}" (${key}) started ${Math.round(ageMs / 60000)}m ago by ${item.executorId}. Resetting to pending for peer recovery...`);
+              await queueRef.child(key).update({
+                status: 'pending',
+                recoveredAt: new Date().toISOString(),
+                recoveredBy: instanceId,
+                previousExecutor: item.executorId
+              });
+            }
+          }
+        }
+      }
+    } catch (_) {}
+  }, 15000);
 }
 
 /**
@@ -202,8 +547,36 @@ function rescheduleJobs(schedulerConfig) {
   logger.info(`Schedules Updated - Active Deals Mode: ${isActiveDeals}`);
   logger.info(`Intervals - Bulk: ${bulkInterval}h, Bot: ${botInterval}h, Favorites: ${favoritesInterval}h, DB Updates: ${dbInterval}h, Banners: ${bannersInterval}h, Deal Tracker: ${dealsTrackingInterval}h`);
 
-  const triggerLocalJob = (jobName, commandLine) => {
-    logger.info(`⏰ Triggering scheduled cron job: "${jobName}"`);
+  const triggerLocalJob = async (jobName, commandLine, lockTtlMs = 600000) => {
+    // Distributed Cron Lock using Firebase RTDB transaction
+    const lockKey = jobName.toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+    const lockRef = db.ref(`cron_locks/${lockKey}`);
+    const now = Date.now();
+    let lockAcquired = false;
+
+    try {
+      const txnRes = await lockRef.transaction((current) => {
+        if (current && current.lockedUntil && current.lockedUntil > now) {
+          return undefined; // Job is locked / ran by peer daemon
+        }
+        return {
+          lockedBy: instanceId,
+          lockedHost: os.hostname(),
+          lockedAt: new Date().toISOString(),
+          lockedUntil: now + lockTtlMs
+        };
+      });
+      lockAcquired = txnRes.committed;
+    } catch (e) {
+      logger.warn(`Distributed lock check error for "${jobName}": ${e.message}`);
+    }
+
+    if (!lockAcquired) {
+      logger.info(`⏭️ [CRON REDUNDANCY] "${jobName}" is already executed/locked by peer daemon instance. Skipping duplicate run on ${os.hostname()}.`);
+      return;
+    }
+
+    logger.info(`⏰ Triggering scheduled cron job: "${jobName}" (Lock acquired by ${instanceId})`);
     exec(commandLine, { cwd: path.join(__dirname, '../'), maxBuffer: 1024 * 1024 * 50 }, (error, stdout, stderr) => {
       if (error) {
         logger.error(`Cron job "${jobName}" execution failed:`, error.message);
@@ -212,6 +585,16 @@ function rescheduleJobs(schedulerConfig) {
       logger.info(`Cron job "${jobName}" completed successfully.`);
     });
   };
+
+  // 0. Slot & Deal Web Notifier sweep (runs every 15 minutes; zero Chrome needed, idempotent per IST day)
+  if (runnerRole === 'all' || runnerRole === 'promoCards' || runnerRole === 'bot') {
+    const slotCronExpr = schedulerConfig.slotDealsCron || '*/15 * * * *';
+    const job = cron.schedule(slotCronExpr, () => {
+      triggerLocalJob('Slot & Deal Web Notifier', 'node actions/slot-deals-runner.js --slot=all --check-platforms');
+    });
+    activeCronJobs.set('slotDealsNotifier', job);
+    logger.info(`[Slot & Deal Web Notifier] scheduled on cron: "${slotCronExpr}"`);
+  }
 
   // 1. Bulk updates scheduler (Role: bulk)
   if (runnerRole === 'all' || runnerRole === 'bulk') {
@@ -267,7 +650,7 @@ function rescheduleJobs(schedulerConfig) {
   if (runnerRole === 'all' || runnerRole === 'dealsTracking') {
     const cronExpr = getCronExpression(dealsTrackingInterval);
     const job = cron.schedule(cronExpr, () => {
-      triggerLocalJob('Active Deals Tracking', 'node scripts/trackActiveDeals.js');
+      triggerLocalJob('Active Deals Tracking', 'node scripts/scrapeLiveDeals.js');
     });
     activeCronJobs.set('dealsTracking', job);
     logger.info(`[Active Deals Tracking] scheduled on cron: "${cronExpr}"`);
@@ -316,26 +699,59 @@ function startConfigListener() {
 }
 
 function startHeartbeat() {
-  logger.info('💖 Starting local daemon heartbeat updater...');
+  logger.info(`💖 Starting [${daemonType.toUpperCase()}] daemon heartbeat updater (${instanceId})...`);
+  let instanceDisconnectSetup = false;
   
   const writeHeartbeat = async () => {
     try {
-      await db.ref('daemonHeartbeat').set({
+      const caps = await probeDeviceCapabilities();
+      const hbData = {
         timestamp: new Date().toISOString(),
         role: runnerRole,
+        type: daemonType,
         status: 'active',
         pid: process.pid,
         platform: os.platform(),
         hostname: os.hostname(),
+        instanceId,
+        uptimeSeconds: Math.round(process.uptime()),
+        capabilities: {
+          chrome9222: caps.chrome9222,
+          chromePort: caps.chromePort,
+          whatsapp: caps.hasWhatsApp
+        },
         memoryUsage: {
           rss: Math.round(process.memoryUsage().rss / (1024 * 1024)) + ' MB',
           heapTotal: Math.round(process.memoryUsage().heapTotal / (1024 * 1024)) + ' MB',
           heapUsed: Math.round(process.memoryUsage().heapUsed / (1024 * 1024)) + ' MB'
         }
+      };
+
+      // 1. Multi-device instance registry: daemons/instances/${instanceId}
+      const instanceRef = db.ref(`daemons/instances/${instanceId}`);
+      await instanceRef.set({
+        ...hbData,
+        lastPing: Date.now()
       });
-      logger.info('💖 Daemon heartbeat successfully updated in Firebase.');
+
+      if (!instanceDisconnectSetup) {
+        instanceDisconnectSetup = true;
+        instanceRef.onDisconnect().update({
+          status: 'disconnected',
+          disconnectedAt: new Date().toISOString()
+        });
+      }
+
+      // 2. Write to specific daemon path: daemons/oracle or daemons/local
+      await db.ref(`daemons/${daemonType}`).set(hbData);
+      // 3. Also write to dedicated role-specific heartbeat key
+      await db.ref(daemonType === 'oracle' ? 'oracleHeartbeat' : 'localHeartbeat').set(hbData);
+      // 4. Keep legacy heartbeat key updated for backwards compatibility
+      await db.ref('daemonHeartbeat').set(hbData);
+
+      logger.info(`💖 [${daemonType.toUpperCase()}] Daemon heartbeat successfully updated in Firebase (${instanceId}).`);
     } catch (e) {
-      logger.warn('Failed to write daemon heartbeat to Firebase', { error: e.message });
+      logger.warn(`Failed to write [${daemonType}] daemon heartbeat to Firebase`, { error: e.message });
     }
   };
 
@@ -390,7 +806,34 @@ async function selfHealStaleExecution(isBoot = false) {
   }
 }
 
+function cleanupStaleTempProfiles() {
+  try {
+    const tempDir = os.tmpdir();
+    const files = fs.readdirSync(tempDir);
+    const now = Date.now();
+    let cleaned = 0;
+    for (const file of files) {
+      if (file.startsWith('scoped_dir') || file.startsWith('chrome_')) {
+        const fullPath = path.join(tempDir, file);
+        try {
+          const stat = fs.statSync(fullPath);
+          if (now - stat.mtimeMs > 60 * 60 * 1000) { // older than 1 hour
+            fs.rmSync(fullPath, { recursive: true, force: true });
+            cleaned++;
+          }
+        } catch (_) {}
+      }
+    }
+    if (cleaned > 0) {
+      logger.info(`🧹 Cleaned up ${cleaned} stale temp browser profile directories from ${tempDir}`);
+    }
+  } catch (err) {
+    logger.warn('Temp directory cleanup warning:', err.message);
+  }
+}
+
 async function main() {
+  cleanupStaleTempProfiles();
   await selfHealStaleExecution(true);
   startCommandListener();
   startConfigListener();
@@ -398,6 +841,8 @@ async function main() {
   
   // Continuously check for hung/stuck executions every 60 seconds
   setInterval(() => selfHealStaleExecution(false), 60000);
+  // Periodically clean stale temp browser profiles every 30 minutes
+  setInterval(cleanupStaleTempProfiles, 30 * 60 * 1000);
 }
 
 // Start the daemon
