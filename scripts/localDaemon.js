@@ -26,6 +26,11 @@ const admin = require('firebase-admin');
 const constants = require('../config/constants');
 const config = require('../config/config');
 const { getModuleLogger } = require('../logger/logger');
+const {
+  initializeScheduledTasks,
+  checkAndClaimScheduledTask,
+  executeTask
+} = require('../services/distributedSchedulerService');
 
 const logger = getModuleLogger('local-daemon');
 
@@ -577,7 +582,26 @@ function rescheduleJobs(schedulerConfig) {
     }
 
     logger.info(`⏰ Triggering scheduled cron job: "${jobName}" (Lock acquired by ${instanceId})`);
+    db.ref(`scheduledTasks/${lockKey}`).update({
+      status: 'running',
+      claimedBy: instanceId,
+      claimedType: daemonType,
+      claimedAt: now
+    }).catch(() => {});
+
     exec(commandLine, { cwd: path.join(__dirname, '../'), maxBuffer: 1024 * 1024 * 50 }, (error, stdout, stderr) => {
+      const durationMs = Date.now() - now;
+      db.ref(`scheduledTasks/${lockKey}`).update({
+        status: 'idle',
+        lastRunAt: Date.now(),
+        lastRunBy: instanceId,
+        lastRunType: daemonType,
+        lastDurationMs: durationMs,
+        lastSuccess: !error,
+        lastError: error ? error.message : null,
+        nextRunAt: Date.now() + lockTtlMs
+      }).catch(() => {});
+
       if (error) {
         logger.error(`Cron job "${jobName}" execution failed:`, error.message);
         return;
@@ -832,12 +856,56 @@ function cleanupStaleTempProfiles() {
   }
 }
 
+let schedulerPollerInterval = null;
+
+/**
+ * Initializes and continuously polls the centralized /scheduledTasks node in Firebase RTDB.
+ * Enforces multi-tier priority: Local (0m delay) -> GitHub Actions (3m delay) -> Oracle VM (6m failover).
+ */
+function startDistributedScheduler() {
+  logger.info(`📅 Initializing Distributed Failover Scheduler for [${daemonType.toUpperCase()}]...`);
+  initializeScheduledTasks(db);
+
+  let isCheckingScheduledTasks = false;
+  // Local polls every 20 seconds, Oracle polls every 30 seconds
+  const pollIntervalMs = daemonType === 'local' ? 20000 : 30000;
+
+  schedulerPollerInterval = setInterval(async () => {
+    if (isCheckingScheduledTasks) return;
+    isCheckingScheduledTasks = true;
+    try {
+      const caps = await probeDeviceCapabilities();
+      const claimedTask = await checkAndClaimScheduledTask({
+        db,
+        daemonType,
+        instanceId,
+        capabilities: caps
+      });
+
+      if (claimedTask) {
+        logger.info(`⚡ Running scheduled task "${claimedTask.name}" on [${daemonType.toUpperCase()}]...`);
+        await executeTask(claimedTask, {
+          db,
+          instanceId,
+          daemonType,
+          projectRoot: path.join(__dirname, '../')
+        });
+      }
+    } catch (schedErr) {
+      logger.warn('Distributed scheduler poller warning:', schedErr.message);
+    } finally {
+      isCheckingScheduledTasks = false;
+    }
+  }, pollIntervalMs);
+}
+
 async function main() {
   cleanupStaleTempProfiles();
   await selfHealStaleExecution(true);
   startCommandListener();
   startConfigListener();
   startHeartbeat();
+  startDistributedScheduler();
   
   // Continuously check for hung/stuck executions every 60 seconds
   setInterval(() => selfHealStaleExecution(false), 60000);
@@ -851,6 +919,7 @@ main();
 // Handle process termination gracefully
 process.on('SIGINT', () => {
   logger.info('Stopping local daemon...');
+  if (schedulerPollerInterval) clearInterval(schedulerPollerInterval);
   queueRef.off();
   configRef.off();
   for (const [name, job] of activeCronJobs) {

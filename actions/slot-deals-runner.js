@@ -52,6 +52,23 @@ function parseArgs() {
   return options;
 }
 
+async function recordScheduledTaskCompletion() {
+  try {
+    const admin = require('firebase-admin');
+    if (admin.apps.length > 0) {
+      const runnerType = process.env.GITHUB_ACTIONS === 'true' ? 'github-actions' : (process.env.DAEMON_TYPE || 'local');
+      const now = Date.now();
+      await admin.database().ref('scheduledTasks/slot_deals_notifier').update({
+        status: 'idle',
+        lastRunAt: now,
+        lastRunBy: runnerType,
+        lastSuccess: true,
+        nextRunAt: now + (15 * 60 * 1000)
+      });
+    }
+  } catch (_) {}
+}
+
 async function main() {
   const options = parseArgs();
   const todayIST = options.date || getISTDateString();
@@ -85,6 +102,7 @@ async function main() {
 
       console.log(`[${new Date().toISOString()}] 📊 SWEEP RESULT:`, JSON.stringify({ probeSummary, sweepResult }, null, 2));
       clearTimeout(timeoutId);
+      await recordScheduledTaskCompletion();
       process.exit(0);
     }
 
@@ -104,6 +122,7 @@ async function main() {
     console.log(`[${new Date().toISOString()}] 📊 RUNNER RESULT:`, JSON.stringify(result, null, 2));
 
     clearTimeout(timeoutId);
+    await recordScheduledTaskCompletion();
     process.exit(0);
   } catch (error) {
     console.error(`[${new Date().toISOString()}] ❌ ERROR in slot-deals-runner:`, error);
