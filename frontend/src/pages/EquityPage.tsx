@@ -503,7 +503,7 @@ const EquityPage: React.FC = () => {
         setDataSnapshotTimestamp(new Date().toISOString());
         const nowTime = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
         setLiveUpdatedNotice({ time: nowTime, count: loadedSignals.length });
-        setTimeout(() => setLiveUpdatedNotice(null), 8000);
+        setTimeout(() => setLiveUpdatedNotice(null), 4000);
 
         // Persist fresh live data to browser cache
         equityCache.saveDashboardData({
@@ -1626,68 +1626,20 @@ const EquityPage: React.FC = () => {
         </div>
       )}
 
-      {/* 2.1 Live Data Refreshed Success Banner */}
+      {/* 2.1 Live Data Refreshed Small Top Label */}
       {liveUpdatedNotice && (
-        <div className="live-data-success-banner">
-          <div className="live-data-success-icon">✅</div>
-          <div className="live-data-success-text">
-            <strong>Live Market Data Refreshed!</strong> Synced with latest {liveUpdatedNotice.count} stock calls and live CMP quotes at {liveUpdatedNotice.time}.
-          </div>
-          <button 
-            className="btn-dismiss-toast"
-            onClick={() => setLiveUpdatedNotice(null)}
-            title="Dismiss notification"
-          >
-            ✕
-          </button>
-        </div>
-      )}
-
-      {/* 2.0 Offline Static Backup & Browser Caching Notice Banner */}
-      {isOldData && (
-        <div className="offline-data-banner">
-          <div className="offline-data-banner-content">
-            <div className="offline-data-banner-title">
-              <span className="offline-icon">📦</span>
-              <strong>Showing Offline Snapshot (Old Data: {formatCacheTimestamp(dataSnapshotTimestamp)})</strong>
-              <span className="offline-badge-pill">
-                {cacheSource === 'browser_cache' ? 'Browser Cache' : 'Static Backup'}
-              </span>
-            </div>
-            <div className="offline-data-banner-desc">
-              All 79 signals, 16 best insights, and portfolio holdings are loaded from local snapshot. Live backend updates will auto-sync and refresh CMP quotes in the background.
-            </div>
-          </div>
-          <div className="offline-data-banner-actions">
-            <button
-              className="btn-recheck-sync"
-              onClick={() => {
-                fetchDashboardData(false);
-                fetchPortfolioData(false);
-                stocksAPI.refreshQuotes(true).catch(() => {});
-              }}
-              title="Query live server now"
+        <div className="live-data-label-row">
+          <span className="live-data-small-label">
+            <span className="live-dot"></span>
+            <span>Live Data Refreshed ({liveUpdatedNotice.count} calls • {liveUpdatedNotice.time})</span>
+            <button 
+              className="btn-dismiss-small-label"
+              onClick={() => setLiveUpdatedNotice(null)}
+              title="Dismiss"
             >
-              🔄 Refresh Live Data
+              ✕
             </button>
-          </div>
-        </div>
-      )}
-
-      {/* 2.1 Live Data Refreshed Success Banner */}
-      {liveUpdatedNotice && (
-        <div className="live-data-success-banner">
-          <div className="live-data-success-icon">✅</div>
-          <div className="live-data-success-text">
-            <strong>Live Market Data Refreshed!</strong> Synced with latest {liveUpdatedNotice.count} stock calls and live CMP quotes at {liveUpdatedNotice.time}.
-          </div>
-          <button 
-            className="btn-dismiss-toast"
-            onClick={() => setLiveUpdatedNotice(null)}
-            title="Dismiss notification"
-          >
-            ✕
-          </button>
+          </span>
         </div>
       )}
 
