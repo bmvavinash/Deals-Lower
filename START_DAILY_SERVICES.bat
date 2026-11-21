@@ -11,14 +11,14 @@ REM 1. Ensure Chrome profile directories exist
 if not exist "C:\selenum\ChromeProfile" mkdir "C:\selenum\ChromeProfile"
 if not exist "C:\selenum\ChromeStocksProfile" mkdir "C:\selenum\ChromeStocksProfile"
 
-REM 2. Launch Chrome Debugger on Port 9222 (Deals & ExtraPe Automation)
-echo [1/7] Launching Chrome Port 9222 for Deals Scraper & ExtraPe...
-start "" "C:\Program Files\Google\Chrome\Application\chrome.exe" --remote-debugging-port=9222 --user-data-dir="C:\selenum\ChromeProfile" --remote-allow-origins=* --no-first-run --no-default-browser-check --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding "https://www.extrape.com/login"
+REM 2. Launch Chrome Debugger on Port 9222 (Deals: WhatsApp Deals Posting & ExtraPe Affiliate Automation)
+echo [1/7] Launching Chrome Port 9222 for Deals WhatsApp Posting & ExtraPe...
+start "" "C:\Program Files\Google\Chrome\Application\chrome.exe" --remote-debugging-port=9222 --user-data-dir="C:\selenum\ChromeProfile" --remote-allow-origins=* --no-first-run --no-default-browser-check --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding "https://web.whatsapp.com" "https://www.extrape.com/login"
 
 timeout /t 2 /nobreak >nul
 
-REM 3. Launch Chrome Debugger on Port 9223 (Stocks / WhatsApp Web / Google Sheets)
-echo [2/7] Launching Chrome Port 9223 for Stocks & WhatsApp...
+REM 3. Launch Chrome Debugger on Port 9223 (Stocks: WhatsApp Recommendations Scraping & Google Sheets)
+echo [2/7] Launching Chrome Port 9223 for Stocks WhatsApp Scraping & Google Sheets...
 start "" "C:\Program Files\Google\Chrome\Application\chrome.exe" --remote-debugging-port=9223 --user-data-dir="C:\selenum\ChromeStocksProfile" --remote-allow-origins=* --no-first-run --no-default-browser-check --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding "https://web.whatsapp.com"
 
 timeout /t 2 /nobreak >nul

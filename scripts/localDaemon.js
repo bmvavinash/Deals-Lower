@@ -67,8 +67,17 @@ if (!daemonType) {
 if (process.env.WHATSAPP_ENABLED === 'true') explicitWhatsAppFlag = true;
 if (process.env.WHATSAPP_ENABLED === 'false') explicitWhatsAppFlag = false;
 
-// Dynamic device capability probe (Port 9222 / 9223 reachability & Web WhatsApp session)
-let cachedCapabilities = { chrome9222: false, chromePort: null, hasWhatsApp: false, lastProbe: 0 };
+// Dynamic device capability probe (Port 9222 for Deals posting & Port 9223 for Stocks scraping)
+let cachedCapabilities = {
+  chrome9222: false,
+  chrome9223: false,
+  dealsWhatsApp: false,   // Port 9222: Deals WhatsApp for posting deals
+  stocksWhatsApp: false,  // Port 9223: Stocks WhatsApp for scraping recommendations
+  hasWhatsApp: false,     // Either WhatsApp session active
+  chromePort: null,
+  lastProbe: 0
+};
+
 async function probeDeviceCapabilities(forceFresh = false) {
   const now = Date.now();
   if (!forceFresh && (now - cachedCapabilities.lastProbe < 10000)) {
@@ -76,38 +85,67 @@ async function probeDeviceCapabilities(forceFresh = false) {
   }
 
   let chrome9222 = false;
+  let chrome9223 = false;
+  let dealsWhatsApp = false;
+  let stocksWhatsApp = false;
   let chromePort = null;
-  let hasWhatsApp = false;
 
   const fetch = globalThis.fetch || require('node-fetch');
-  const portsToTry = [9222, 9223];
 
-  for (const p of portsToTry) {
-    try {
-      const res = await fetch(`http://127.0.0.1:${p}/json/version`, { timeout: 1500 });
-      if (res.ok) {
-        chrome9222 = true;
-        if (!chromePort) chromePort = p;
-        try {
-          const listRes = await fetch(`http://127.0.0.1:${p}/json/list`, { timeout: 1500 });
-          if (listRes.ok) {
-            const tabs = await listRes.json();
-            if (Array.isArray(tabs)) {
-              if (tabs.some(t => t.url && t.url.includes('web.whatsapp.com'))) {
-                hasWhatsApp = true;
-              }
-            }
+  // 1. Probe Port 9222 (Deals: WhatsApp posting & ExtraPe)
+  try {
+    const res9222 = await fetch('http://127.0.0.1:9222/json/version', { timeout: 1500 });
+    if (res9222.ok) {
+      chrome9222 = true;
+      if (!chromePort) chromePort = 9222;
+      try {
+        const listRes = await fetch('http://127.0.0.1:9222/json/list', { timeout: 1500 });
+        if (listRes.ok) {
+          const tabs = await listRes.json();
+          if (Array.isArray(tabs) && tabs.some(t => t.url && t.url.includes('web.whatsapp.com'))) {
+            dealsWhatsApp = true;
           }
-        } catch (_) {}
-      }
-    } catch (_) {}
-  }
+        }
+      } catch (_) {}
+    }
+  } catch (_) {}
 
+  // 2. Probe Port 9223 (Stocks: WhatsApp scraping & Google Sheets)
+  try {
+    const res9223 = await fetch('http://127.0.0.1:9223/json/version', { timeout: 1500 });
+    if (res9223.ok) {
+      chrome9223 = true;
+      if (!chromePort) chromePort = 9223;
+      try {
+        const listRes = await fetch('http://127.0.0.1:9223/json/list', { timeout: 1500 });
+        if (listRes.ok) {
+          const tabs = await listRes.json();
+          if (Array.isArray(tabs) && tabs.some(t => t.url && t.url.includes('web.whatsapp.com'))) {
+            stocksWhatsApp = true;
+          }
+        }
+      } catch (_) {}
+    }
+  } catch (_) {}
+
+  let hasWhatsApp = dealsWhatsApp || stocksWhatsApp;
   if (explicitWhatsAppFlag !== null) {
     hasWhatsApp = explicitWhatsAppFlag;
+    if (explicitWhatsAppFlag) {
+      dealsWhatsApp = true;
+      stocksWhatsApp = true;
+    }
   }
 
-  cachedCapabilities = { chrome9222, chromePort, hasWhatsApp, lastProbe: now };
+  cachedCapabilities = {
+    chrome9222,
+    chrome9223,
+    dealsWhatsApp,
+    stocksWhatsApp,
+    hasWhatsApp,
+    chromePort,
+    lastProbe: now
+  };
   return cachedCapabilities;
 }
 
@@ -232,8 +270,9 @@ function startCommandListener() {
         return resolve();
       }
 
-      // Check WhatsApp requirement & device capability
+      // Check WhatsApp requirement & device capability (Port 9222 for Deals posting vs Port 9223 for Stocks scraping)
       const cmdStr = (commandData.command || freshVal.command || '').toLowerCase();
+      const isStocksCmd = cmdStr.includes('stock') || (commandData.role === 'stocks') || (freshVal && freshVal.role === 'stocks');
       const requiresWhatsApp = Boolean(
         commandData.requiresWhatsApp || 
         freshVal.requiresWhatsApp || 
@@ -244,8 +283,10 @@ function startCommandListener() {
 
       if (requiresWhatsApp) {
         const caps = await probeDeviceCapabilities();
-        if (!caps.hasWhatsApp) {
-          logger.info(`⏭️ [CAPABILITY ROUTING] Command "${commandData.name || key}" requires WhatsApp Web, but this machine (${os.hostname()}) does not have an active WhatsApp session on Port 9222. Leaving in queue for a WhatsApp-connected device.`);
+        const hasSession = isStocksCmd ? caps.stocksWhatsApp : caps.dealsWhatsApp;
+        const targetDesc = isStocksCmd ? 'Port 9223 (Stocks Scraping)' : 'Port 9222 (Deals Posting)';
+        if (!hasSession && !caps.hasWhatsApp && explicitWhatsAppFlag !== true) {
+          logger.info(`⏭️ [CAPABILITY ROUTING] Command "${commandData.name || key}" requires WhatsApp Web on ${targetDesc}, but active session was not found on this machine (${os.hostname()}). Leaving in queue for a WhatsApp-connected device.`);
           return resolve();
         }
       }
@@ -741,8 +782,11 @@ function startHeartbeat() {
         uptimeSeconds: Math.round(process.uptime()),
         capabilities: {
           chrome9222: caps.chrome9222,
+          chrome9223: caps.chrome9223,
+          dealsWhatsApp: caps.dealsWhatsApp,
+          stocksWhatsApp: caps.stocksWhatsApp,
           chromePort: caps.chromePort,
-          whatsapp: caps.hasWhatsApp
+          whatsapp: caps.dealsWhatsApp || caps.stocksWhatsApp
         },
         memoryUsage: {
           rss: Math.round(process.memoryUsage().rss / (1024 * 1024)) + ' MB',
