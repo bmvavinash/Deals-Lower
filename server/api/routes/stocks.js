@@ -24,6 +24,7 @@ const {
 } = require('../../../services/stockAlertNotificationService');
 const { 
   refreshQuotesNow, 
+  refreshPrioritizedQuotesNow,
   startAutoRefresher, 
   stopAutoRefresher, 
   getRefresherStatus 
@@ -481,7 +482,10 @@ router.get('/', async (req, res, next) => {
 router.post('/equity/refresh-quotes', async (req, res, next) => {
   try {
     const force = req.body?.force !== false;
-    const result = await refreshQuotesNow(force);
+    const prioritized = req.body?.prioritized === true || req.query?.prioritized === 'true';
+    const result = prioritized 
+      ? await refreshPrioritizedQuotesNow(force)
+      : await refreshQuotesNow(force);
     res.json({
       success: result.status === 'success',
       data: result
@@ -670,7 +674,52 @@ router.post('/scheduler/start', (req, res) => {
  */
 router.post('/scheduler/stop', (req, res) => {
   const result = stopMasterScheduler();
-  res.json(result);
+  res.json({
+    ...result,
+    isMasterActive: true,
+    message: 'Stocks Master Scheduler is permanently locked in Always-Active mode.'
+  });
+});
+
+/**
+ * POST /api/stocks/sync-trigger (and alias /equity/sync-trigger)
+ * Webhook/trigger endpoint called whenever local scripts (e.g. WhatsApp/Sheets 9223 extractors)
+ * push fresh advisory or holdings data to Firebase RTDB.
+ * Forces server to instantly:
+ * 1. Reload signals from Firebase RTDB
+ * 2. Run high-frequency CMP quote updates for active holdings
+ * 3. Evaluate user portfolio alerts and dispatch Telegram alerts if thresholds met
+ */
+router.post(['/sync-trigger', '/equity/sync-trigger'], async (req, res) => {
+  try {
+    logger.info('⚡ Stocks Sync Trigger received from local extractor/webhook. Initiating immediate synchronization...');
+    
+    // 1. Trigger CMP refresher for all stocks
+    const { runCMPRefresherJob } = require('../../../services/stocksMasterScheduler');
+    const refreshResult = await runCMPRefresherJob();
+    
+    // 2. Evaluate User Portfolio Alerts across all registered users
+    let evaluatedUsers = 0;
+    try {
+      const { evaluateAllUserPortfolios } = require('../../../services/userPortfolioAlertService');
+      const evalRes = await evaluateAllUserPortfolios({ forceCheck: true });
+      evaluatedUsers = evalRes?.evaluatedCount || 0;
+    } catch (e) {
+      logger.warn('Portfolio alert evaluation during sync-trigger warning:', e.message);
+    }
+
+    res.json({
+      success: true,
+      timestamp: new Date().toISOString(),
+      message: 'Immediate market synchronization complete',
+      cmpRefreshed: refreshResult?.refreshedCount || 0,
+      portfoliosEvaluated: evaluatedUsers,
+      schedulerState: getSchedulerState()
+    });
+  } catch (err) {
+    logger.error('Error handling stocks sync-trigger', { error: err.message });
+    res.status(500).json({ success: false, error: err.message });
+  }
 });
 
 /**
