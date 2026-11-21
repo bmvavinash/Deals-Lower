@@ -3,9 +3,9 @@ const { getModuleLogger } = require('../logger/logger');
 
 const logger = getModuleLogger('marketQuoteService');
 
-// In-memory quote cache (TTL: 30 seconds)
+// In-memory quote cache (TTL: 10 seconds for high-frequency 15s live prioritized polling)
 const quoteCache = new Map();
-const CACHE_TTL_MS = 30 * 1000;
+const CACHE_TTL_MS = 10 * 1000;
 
 // Common company name / alias to NSE ticker symbol mapping
 const COMPANY_TICKER_MAP = {

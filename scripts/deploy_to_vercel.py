@@ -69,17 +69,28 @@ def main():
         }
     )
 
-    try:
-        res = urllib.request.urlopen(req)
-        dep = json.loads(res.read())
-        dep_id = dep.get("id")
-        dep_url = dep.get("url")
-        print(f"📦 Deployment created: {dep_id}")
-        print(f"🌐 Build URL: https://{dep_url}")
-        print("⏳ Waiting for build completion...")
-    except urllib.error.HTTPError as e:
-        err_msg = e.read().decode("utf-8")
-        print(f"❌ Vercel API Error ({e.code}): {err_msg}")
+    dep_id = None
+    dep_url = None
+    for attempt in range(3):
+        try:
+            res = urllib.request.urlopen(req, timeout=15)
+            dep = json.loads(res.read())
+            dep_id = dep.get("id")
+            dep_url = dep.get("url")
+            print(f"📦 Deployment created: {dep_id}")
+            print(f"🌐 Build URL: https://{dep_url}")
+            print("⏳ Waiting for build completion...")
+            break
+        except (urllib.error.HTTPError) as e:
+            err_msg = e.read().decode("utf-8")
+            print(f"❌ Vercel API Error ({e.code}): {err_msg}")
+            sys.exit(1)
+        except Exception as conn_err:
+            print(f"⚠️ Connection issue on attempt {attempt + 1}: {conn_err}. Retrying in 2s...")
+            time.sleep(2)
+
+    if not dep_id:
+        print("❌ Could not create deployment after 3 attempts.")
         sys.exit(1)
 
     # 2. Poll deployment status

@@ -190,8 +190,8 @@ const EquityPage: React.FC = () => {
     typeof window !== 'undefined' && window.innerWidth <= 768 ? 'cards' : 'table'
   );
 
-  // Refresh timer state (default: 30s)
-  const [autoRefreshIntervalSec, setAutoRefreshIntervalSec] = useState<number>(30);
+  // Refresh timer state (default: 15s high-frequency prioritized)
+  const [autoRefreshIntervalSec, setAutoRefreshIntervalSec] = useState<number>(15);
   const [lastRefreshedAt, setLastRefreshedAt] = useState<Date>(new Date());
 
   // Navigation tab & search
@@ -1782,9 +1782,9 @@ const EquityPage: React.FC = () => {
             className="filter-select"
             style={{ padding: '4px 8px', fontSize: '12px' }}
           >
-            <option value={5}>Every 5s</option>
             <option value={10}>Every 10s</option>
-            <option value={30}>Every 30s (Default)</option>
+            <option value={15}>Every 15s (Default - Prioritized)</option>
+            <option value={30}>Every 30s</option>
             <option value={60}>Every 1m</option>
             <option value={0}>Off</option>
           </select>
@@ -1806,13 +1806,14 @@ const EquityPage: React.FC = () => {
             <span className={`status-pill ${isOldData ? 'old' : 'live'}`}>
               {isOldData ? '📦 Old Data' : '🟢 Live Market Data'}
             </span>
+            <span className="scheduler-tag">⚡ CMP: 15s Prioritized (9AM–3:30PM)</span>
+            <span className="scheduler-tag">⭐ Tier: Portfolio + 3–5★</span>
             <span className="scheduler-tag">💬 WA: 3m (9223)</span>
-            <span className="scheduler-tag">⚡ CMP: 2m (9AM–3:30PM)</span>
             <span className="scheduler-tag">📊 Sheets: 5m (9223)</span>
-            <span className="scheduler-tag tg-tag">📱 TG Fallback: Ingesting 24/7</span>
+            <span className="scheduler-tag tg-tag">📱 TG Fallback: 24/7</span>
           </div>
           <div className="scheduler-subtitle">
-            Always-on 24/7 background worker ({schedulerState?.environment || 'Cloud/Oracle'}). Auto-wakes at 09:00 AM IST for live CMP polling and advisory ingestion. Pause disabled to guarantee continuous market signals.
+            Always-on 24/7 background worker ({schedulerState?.environment || 'Cloud/Oracle'}). High-speed 15s live CMP streaming for portfolio holdings and 3–5★ convictions during market hours. Full catalog sweeps every 1 minute.
           </div>
         </div>
         <div className="scheduler-actions">

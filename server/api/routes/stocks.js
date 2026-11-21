@@ -24,6 +24,7 @@ const {
 } = require('../../../services/stockAlertNotificationService');
 const { 
   refreshQuotesNow, 
+  refreshPrioritizedQuotesNow,
   startAutoRefresher, 
   stopAutoRefresher, 
   getRefresherStatus 
@@ -481,7 +482,10 @@ router.get('/', async (req, res, next) => {
 router.post('/equity/refresh-quotes', async (req, res, next) => {
   try {
     const force = req.body?.force !== false;
-    const result = await refreshQuotesNow(force);
+    const prioritized = req.body?.prioritized === true || req.query?.prioritized === 'true';
+    const result = prioritized 
+      ? await refreshPrioritizedQuotesNow(force)
+      : await refreshQuotesNow(force);
     res.json({
       success: result.status === 'success',
       data: result
