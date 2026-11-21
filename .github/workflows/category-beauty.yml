@@ -26,7 +26,7 @@ env:
 jobs:
   category-beauty:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 15
     concurrency:
       group: category-beauty-personal-care
       cancel-in-progress: true
@@ -49,6 +49,7 @@ jobs:
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
           CATEGORY: ${{ github.event.inputs.category || 'beauty-personal-care' }}
           TARGET_QUERY: ${{ github.event.inputs.target_query || '' }}
-          TIMEOUT_MINUTES: '85'
-          MAX_BATCH_DURATION_MS: '4800000'
+          TIMEOUT_MINUTES: '10'
+          MAX_BATCH_DURATION_MS: '600000'
+
 

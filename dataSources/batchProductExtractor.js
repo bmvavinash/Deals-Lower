@@ -10,9 +10,6 @@ const { findMatchingHierarchy, generateHierarchicalKey } = require('../config/ca
 const { DynamicCategoryExtractor } = require('../utils/dynamicCategoryExtractor');
 const { missingDetailsTracker } = require('../utils/missingDetailsTracker');
 const { storeMap } = require('../config/const');
-// #region agent log
-fetch('http://127.0.0.1:7243/ingest/3efbc81e-9538-4d65-80a7-bcca86ddef6e',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'batchProductExtractor.js:11',message:'storeMap import check',data:{storeMap_type:typeof storeMap,storeMap_isUndefined:storeMap===undefined,storeMap_keys:storeMap?Object.keys(storeMap).join(','):'N/A'},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'B'})}).catch(()=>{});
-// #endregion
 
 // Validate storeMap at module load time
 if (!storeMap || typeof storeMap !== 'object') {
