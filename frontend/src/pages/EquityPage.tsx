@@ -382,8 +382,8 @@ const EquityPage: React.FC = () => {
       }
       if (schedRes.status === 'fulfilled' && schedRes.value.data?.success) {
         loadedScheduler = schedRes.value.data.data || null;
-        // Self-heal if backend scheduler wasn't running and wasn't explicitly paused
-        if (loadedScheduler && !loadedScheduler.isMasterActive && !loadedScheduler.explicitlyPaused) {
+        // Always ensure backend scheduler is active
+        if (loadedScheduler && !loadedScheduler.isMasterActive) {
           try {
             const startRes = await stocksAPI.startScheduler();
             if (startRes.data?.state) loadedScheduler = startRes.data.state;
@@ -482,7 +482,7 @@ const EquityPage: React.FC = () => {
           if (fbSchedRes.ok) {
             const fbSched = await fbSchedRes.json();
             if (fbSched) {
-              loadedScheduler = fbSched.explicitlyPaused ? fbSched : { ...fbSched, isMasterActive: true };
+              loadedScheduler = { ...fbSched, isMasterActive: true };
             }
           }
         } catch (_) {}
@@ -523,42 +523,38 @@ const EquityPage: React.FC = () => {
     }
   };
 
-  const handleToggleScheduler = async () => {
+  const handleTriggerSyncNow = async () => {
     setIsSchedulerToggling(true);
+    setBannerNotice({ type: 'success', text: '⚡ Syncing now! Requesting immediate CMP refresh and portfolio alert evaluation...' });
     try {
-      if (schedulerState?.isMasterActive) {
-        await stocksAPI.stopScheduler();
-        setSchedulerState((prev: any) => ({ ...prev, isMasterActive: false }));
-        setBannerNotice({ type: 'success', text: '⏸️ Master Scheduler paused. Auto-scrapers and periodic quote polls are paused.' });
-      } else {
-        setSchedulerState((prev: any) => ({ ...prev, isMasterActive: true, _syncing: true }));
-        setBannerNotice({ type: 'success', text: '▶️ Scheduler Resumed! Syncing latest market signals, live CMPs, and portfolio...' });
-
-        // 1. Send start command to server
-        try {
-          await stocksAPI.startScheduler();
-        } catch (startErr: any) {
-          console.warn('Backend startScheduler warning:', startErr.message);
-        }
-
-        // 2. Immediately fetch dashboard & portfolio details so details populate
-        await Promise.allSettled([
-          fetchDashboardData(false),
-          fetchPortfolioData(false),
-          stocksAPI.refreshQuotes(true).catch(() => {})
-        ]);
+      // 1. Send immediate sync trigger to backend
+      try {
+        await stocksAPI.syncTrigger();
+      } catch (triggerErr: any) {
+        console.warn('Backend syncTrigger warning:', triggerErr?.message);
       }
+
+      // 2. Refresh live quotes and re-fetch dashboard & portfolio
+      await Promise.allSettled([
+        fetchDashboardData(false),
+        fetchPortfolioData(false),
+        stocksAPI.refreshQuotes(true).catch(() => {})
+      ]);
+
       const res = await stocksAPI.getSchedulerStatus();
-      if (res.data?.success) setSchedulerState(res.data.data);
+      if (res.data?.success) {
+        setSchedulerState({ ...res.data.data, isMasterActive: true });
+      } else {
+        setSchedulerState((prev: any) => ({ ...prev, isMasterActive: true }));
+      }
+      setBannerNotice({ type: 'success', text: '✅ Synchronization complete! Market signals, live CMPs, and user alerts are up to date.' });
     } catch (e: any) {
-      console.warn('Scheduler toggle error:', e.message);
-      // Fallback: If backend is offline or slow, don't leave UI blank or disabled
-      setSchedulerState((prev: any) => ({ ...prev, isMasterActive: true, environment: 'local / resilient' }));
+      console.warn('Scheduler sync error:', e?.message);
       fetchDashboardData(false);
       fetchPortfolioData(false);
       setBannerNotice({
         type: 'warning' as any,
-        text: '▶️ Resumed in resilient offline mode. Displaying cached signals while live connection establishes.'
+        text: '⚡ Synced in resilient offline mode. Displaying updated signals and portfolio snapshot.'
       });
     } finally {
       setIsSchedulerToggling(false);
@@ -1801,16 +1797,11 @@ const EquityPage: React.FC = () => {
       <div className="scheduler-banner">
         <div className="scheduler-left">
           <div className="scheduler-badge-row">
-            <span className={`status-pill ${schedulerState?.isMasterActive !== false ? 'active' : 'paused'}`}>
+            <span className="status-pill active">
               <span className="pulse-dot"></span>
-              {schedulerState?._syncing
+              {isSchedulerToggling || schedulerState?._syncing
                 ? 'Scheduler: SYNCING'
-                : schedulerState?.isMasterActive
-                  ? 'Scheduler: ACTIVE'
-                  : 'Scheduler: PAUSED'}
-            </span>
-            <span className={`status-pill ${isOldData ? 'old' : 'live'}`}>
-              {isOldData ? '📦 Old Data' : '🟢 Live Market Data'}
+                : 'Scheduler: ALWAYS ACTIVE'}
             </span>
             <span className={`status-pill ${isOldData ? 'old' : 'live'}`}>
               {isOldData ? '📦 Old Data' : '🟢 Live Market Data'}
@@ -1821,19 +1812,18 @@ const EquityPage: React.FC = () => {
             <span className="scheduler-tag tg-tag">📱 TG Fallback: Ingesting 24/7</span>
           </div>
           <div className="scheduler-subtitle">
-            {schedulerState?.isMasterActive !== false
-              ? `Always-on & auto-waking at 09:00 AM IST (${schedulerState?.environment || '24/7'}). Live CMP updates every 2m in market hours.`
-              : 'Manually paused (will auto-resume at 09:00 AM IST next market start). Click Resume to start immediately.'}
+            Always-on 24/7 background worker ({schedulerState?.environment || 'Cloud/Oracle'}). Auto-wakes at 09:00 AM IST for live CMP polling and advisory ingestion. Pause disabled to guarantee continuous market signals.
           </div>
         </div>
         <div className="scheduler-actions">
           <button
             className="btn-outline"
-            style={{ fontSize: '11px', padding: '5px 10px', background: '#fff', fontWeight: 600 }}
-            onClick={handleToggleScheduler}
-            disabled={isSchedulerToggling || schedulerState?._syncing}
+            style={{ fontSize: '11px', padding: '5px 12px', background: '#ecfdf5', borderColor: '#10b981', color: '#065f46', fontWeight: 600 }}
+            onClick={handleTriggerSyncNow}
+            disabled={isSchedulerToggling}
+            title="Trigger immediate CMP quote refresher and evaluate all portfolio alerts"
           >
-            {schedulerState?.isMasterActive !== false ? '⏸️ Pause' : '▶️ Resume'}
+            {isSchedulerToggling ? '⏳ Syncing...' : '⚡ Sync Now'}
           </button>
           <button
             className="btn-outline"

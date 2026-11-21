@@ -271,6 +271,7 @@ export const stocksAPI = {
   getWhatsAppFeed: (limit?: number) => api.get('/stocks/equity/whatsapp-feed', { params: limit ? { limit } : undefined }),
   getSheetSnapshots: () => api.get('/stocks/equity/sheet-snapshots'),
   triggerCheck: () => api.post('/stocks/equity/trigger-check'),
+  syncTrigger: () => api.post('/stocks/sync-trigger'),
   refreshQuotes: (force?: boolean) => api.post('/stocks/equity/refresh-quotes', { force }),
   getRefresherStatus: () => api.get('/stocks/equity/refresher-status'),
   startRefresher: (intervalSeconds?: number) => api.post('/stocks/equity/refresher-start', { intervalSeconds }),

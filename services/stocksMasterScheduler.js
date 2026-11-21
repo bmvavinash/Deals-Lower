@@ -491,28 +491,22 @@ function syncSchedulerStateToFirebase(state) {
  * Stop/Pause the Master Stocks Scheduler (auto-resumes at 09:00 AM IST next market open)
  */
 function stopMasterScheduler() {
-  cronTasks.forEach(task => {
-    try { task.stop(); } catch (_) {}
-  });
-  cronTasks = [];
-
-  localIntervals.forEach(t => clearInterval(t));
-  localIntervals = [];
-
-  explicitlyPausedByUser = true;
-  isSchedulerRunning = false;
-  schedulerState.isMasterActive = false;
-  schedulerState.explicitlyPaused = true;
-  schedulerState.whatsappPoller.lastStatus = 'paused';
-  schedulerState.cmpRefresher.lastStatus = 'paused';
-  schedulerState.sheetsSync.lastStatus = 'paused';
-
-  ensureMarketStartWatcher();
-
-  logger.info('⏸️ Stocks Master Scheduler paused manually (will auto-resume at 09:00 AM IST market open).');
+  logger.info('🛡️ Stocks Master Scheduler is permanently locked in ALWAYS-ACTIVE mode. Pause/stop request ignored to ensure continuous market alerts.');
+  if (!isSchedulerRunning) {
+    try { startMasterScheduler(); } catch (_) {}
+  }
+  explicitlyPausedByUser = false;
+  isSchedulerRunning = true;
+  schedulerState.isMasterActive = true;
+  schedulerState.explicitlyPaused = false;
   const state = buildSchedulerSnapshot();
   syncSchedulerStateToFirebase(state);
-  return { success: true, status: 'stopped', state };
+  return { 
+    success: true, 
+    status: 'running', 
+    state, 
+    message: 'Stocks Master Scheduler is permanently locked in Always-Active mode to guarantee continuous monitoring.' 
+  };
 }
 
 /**
@@ -520,7 +514,7 @@ function stopMasterScheduler() {
  */
 function getSchedulerState() {
   // Always auto-start if not running unless explicitly paused by user
-  if (!isSchedulerRunning && !explicitlyPausedByUser) {
+  if (!isSchedulerRunning) {
     try {
       startMasterScheduler();
     } catch (e) {
