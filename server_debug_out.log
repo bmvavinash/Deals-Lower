@@ -1,0 +1,52 @@
+=== BULK UPDATES + API MODE (Telegram datasources disabled) ===
+Type: general
+General Type: bulkUpdate
+Source: deals
+Environment: production
+Bulk Updates: ENABLED
+Mode: Bulk Updates + API (no Telegram datasource)
+==================================================
+env in config is  production
+2026-11-21 17:43:15 [[32MINFO[39M] [api-server]: Centrally initializing Firebase Admin in local development mode. 
+Initializing Firebase with DB: lowerdealhub, Token File: lowerdealhub-firebase-adminsdk-fbsvc-fa13fd2614
+Firebase already initialized for lowerdealhub
+2026-11-21 17:43:15 [[32MINFO[39M] [userPortfolioDB]: Loaded 1 user portfolios from local backup. 
+2026-11-21 17:43:15 [[32MINFO[39M] [userPortfolioDB]: Loaded 0 telegram user mappings from local backup. 
+2026-11-21 17:43:15 [[32MINFO[39M] [executionTracker]: API server mode: attaching child listeners on executionTracking (current & queue) 
+[dotenv@17.2.2] injecting env (14) from .env -- tip: ⚙️  load multiple .env files with { path: ['.env.local', '.env'] }
+[dotenv@17.2.2] injecting env (0) from .env -- tip: 🔐 prevent building .env in docker: https://dotenvx.com/prebuild
+2026-11-21 17:43:15 [[32MINFO[39M] [newsReviewsDB]: News DB configuration loaded {
+  "NEWS_DB_NAME": "deals-backend-paapi",
+  "NEWS_DB_TOKEN_FILE": "deals-backend-paapi-firebase-adminsdk-fbsvc-7b5e1f4158",
+  "fromEnv": true,
+  "envValue": "deals-backend-paapi"
+}
+Constructed service account path: C:\Users\anila\keys\dealshub-users-firebase-adminsdk-fbsvc-0c2dfa3c00.json
+2026-11-21 17:43:15 [[32MINFO[39M] [api-server]: API Server boot services initializing for port 3003... 
+2026-11-21 17:43:15 [[31MERROR[39M] [api-server]: Failed to start Notification Queue Worker {
+  "error": "editTelegramMessage is not defined"
+}
+2026-11-21 17:43:15 [[32MINFO[39M] [api-server]: Autonomous Keep-Alive Self-Ping scheduled every 5 minutes. 
+2026-11-21 17:43:15 [[32MINFO[39M] [stocksMasterScheduler]: 🚀 Starting Stocks Master Scheduler in [local (PC Port 9223)] mode: 
+2026-11-21 17:43:15 [[32MINFO[39M] [stocksMasterScheduler]:   • Prioritized CMP Refresher: Every 15 seconds (Holdings + 3-5★, Mon-Fri 09:00-15:30 IST) 
+2026-11-21 17:43:15 [[32MINFO[39M] [stocksMasterScheduler]:   • Full Catalog CMP Sweep: Every 1 minute 
+2026-11-21 17:43:15 [[32MINFO[39M] [stocksMasterScheduler]:   • Morning Auto-Wake: Every weekday at 09:00 AM IST 
+2026-11-21 17:43:15 [[32MINFO[39M] [stocksMasterScheduler]:   • Telegram Ingestion Poller: 24/7 continuous (Listening for forwarded trades in @dealsequity) 
+2026-11-21 17:43:15 [[32MINFO[39M] [telegramTradeIngestionService]: Telegram Trade Ingestion: Polling skipped on shared deals bot token to prevent 409 Conflict with Lowerdeal Live Deals. 
+2026-11-21 17:43:16 [[32MINFO[39M] [stocksMasterScheduler]:   • WhatsApp Ingestion: Every 3 minutes (Port 9223) 
+2026-11-21 17:43:16 [[32MINFO[39M] [stocksMasterScheduler]:   • Google Sheets Sync: Every 5 minutes (Port 9223) 
+2026-11-21 17:43:16 [[32MINFO[39M] [api-server]: 🚀 Stocks Master Scheduler auto-started on server boot. 
+2026-11-21 17:43:16 [[32MINFO[39M] [api-server]: ⚡ API Server immediately bound and listening on 0.0.0.0:3003 {
+  "port": 3003,
+  "environment": "production"
+}
+2026-11-21 17:43:16 [[32MINFO[39M] [api-server]: 💖 Local Daemon is already active and healthy. 
+2026-11-21 17:43:21 [[32MINFO[39M] [stocksMasterScheduler]: [Scheduler] ⏰ Running 3-min WhatsApp Poller on Chrome Port 9223 (Run #1)... 
+2026-11-21 17:43:21 [[32MINFO[39M] [whatsappLiveExtractor]: Connecting via CDP to Chrome port 9223 for multi-group WhatsApp extraction (SOIC 3yr Research, Watchlist model)... 
+2026-11-21 17:43:21 [[32MINFO[39M] [stocksMasterScheduler]: [Scheduler] ⚡ Running CMP Refresher Job (Market Open: false, Run #1)... 
+2026-11-21 17:43:21 [[31MERROR[39M] [whatsappLiveExtractor]: Multi-group WhatsApp extraction failed: {
+  "error": "connect ECONNREFUSED 127.0.0.1:9223"
+}
+2026-11-21 17:43:21 [[32MINFO[39M] [stocksMultiDB]: Deduplicating 94 Firebase signals to deterministic canonical IDs... 
+2026-11-21 17:43:21 [[32MINFO[39M] [stocksMultiDB]: Successfully purged duplicates from Firebase. Reduced from 94 to 94 signals. 
+2026-11-21 17:43:21 [[32MINFO[39M] [marketQuoteRefresher]: Refreshing live quotes for 79 distinct stocks (79 signals)... 

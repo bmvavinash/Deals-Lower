@@ -1,0 +1,111 @@
+=== BULK UPDATES + API MODE (Telegram datasources disabled) ===
+Type: general
+General Type: bulkUpdate
+Source: deals
+Environment: production
+Bulk Updates: ENABLED
+Mode: Bulk Updates + API (no Telegram datasource)
+==================================================
+env in config is  production
+2026-11-18 10:04:26 [[32MINFO[39M] [api-server]: Centrally initializing Firebase Admin from secret path: C:/Users/anila/keys/lowerdealhub-firebase-adminsdk-fbsvc-fa13fd2614.json 
+2026-11-18 10:04:27 [[32MINFO[39M] [api-server]: Firebase Admin successfully initialized centrally. 
+2026-11-18 10:04:27 [[32MINFO[39M] [api-server]: API server / Cloud environment detected. Skipping background Notification Queue Worker. 
+2026-11-18 10:04:27 [[32MINFO[39M] [api-server]: API server keep-alive managed by external Oracle VM & cron-job.org pingers. 
+2026-11-18 10:04:27 [[32MINFO[39M] [api-server]: API server mode detected. Skipping Local Daemon auto-start helper (managed externally via PM2). 
+2026-11-18 10:04:27 [[32MINFO[39M] [api-server]: ⚡ API Server immediately bound and listening on 0.0.0.0:3003 {
+  "port": 3003,
+  "environment": "production"
+}
+2026-11-18 10:04:30 [[32MINFO[39M] [stocksMasterScheduler]: 🚀 Starting Stocks Master Scheduler in [local (PC Port 9223)] mode: 
+2026-11-18 10:04:30 [[32MINFO[39M] [stocksMasterScheduler]:   • Live CMP Refresher: Every 2 minutes (Market hours: Mon-Fri 09:00-15:30 IST) 
+2026-11-18 10:04:30 [[32MINFO[39M] [stocksMasterScheduler]:   • Morning Auto-Wake: Every weekday at 09:00 AM IST 
+2026-11-18 10:04:30 [[32MINFO[39M] [stocksMasterScheduler]:   • Telegram Ingestion Poller: 24/7 continuous (Listening for forwarded trades in @dealsequity) 
+2026-11-18 10:04:30 [[32MINFO[39M] [telegramTradeIngestionService]: Telegram Trade Ingestion: Polling skipped on shared deals bot token to prevent 409 Conflict with Lowerdeal Live Deals. 
+2026-11-18 10:04:30 [[32MINFO[39M] [stocksMasterScheduler]:   • WhatsApp Ingestion: Every 3 minutes (Port 9223) 
+2026-11-18 10:04:30 [[32MINFO[39M] [stocksMasterScheduler]:   • Google Sheets Sync: Every 5 minutes (Port 9223) 
+2026-11-18 10:04:30 [[32MINFO[39M] [api-server]: 🚀 Stocks Master Scheduler auto-started on server boot. 
+2026-11-18 10:04:31 [[32MINFO[39M] [daemonWatchdogService]: Starting autonomous DaemonWatchdogService (evaluating every 45s)... 
+2026-11-18 10:04:31 [[32MINFO[39M] [api-server]: 🛡️ Daemon Watchdog Service auto-started. 
+2026-11-18 10:04:35 [[32MINFO[39M] [stocksMasterScheduler]: [Scheduler] ⏰ Running 3-min WhatsApp Poller on Chrome Port 9223 (Run #1)... 
+2026-11-18 10:04:35 [[32MINFO[39M] [whatsappLiveExtractor]: Connecting via CDP to Chrome port 9223 for WhatsApp extraction... 
+2026-11-18 10:04:35 [[32MINFO[39M] [stocksMasterScheduler]: [Scheduler] ⚡ Running CMP Refresher Job (Market Open: true, Run #1)... 
+2026-11-18 10:04:35 [[31MERROR[39M] [whatsappLiveExtractor]: WhatsApp extraction failed: {
+  "error": "WhatsApp Web tab not found among 2 Chrome page tab(s) on port 9223."
+}
+2026-11-18 10:04:36 [[32MINFO[39M] [stocksMultiDB]: Deduplicating 94 Firebase signals to deterministic canonical IDs... 
+2026-11-18 10:04:36 [[32MINFO[39M] [stocksMultiDB]: Successfully purged duplicates from Firebase. Reduced from 94 to 94 signals. 
+2026-11-18 10:04:36 [[32MINFO[39M] [marketQuoteRefresher]: Refreshing live quotes for 79 distinct stocks (79 signals)... 
+2026-11-18 10:04:36 [[32MINFO[39M] [daemonWatchdogService]: Telegram alert dispatched to @notifyavi 
+2026-11-18 10:04:36 [[32MINFO[39M] [portalNotificationDB]: Saved portal notification daemon_offline_alert: [error] localDaemon is Offline 
+2026-11-18 10:04:39 [[32MINFO[39M] [stockInsightsAggregator]: Generating best equity insights... 
+2026-11-18 10:04:39 [[32MINFO[39M] [marketQuoteRefresher]: ✅ Successfully refreshed CMP for 78/79 stocks in 3800ms (Run #1). 
+2026-11-18 10:04:39 [[32MINFO[39M] [stocksMasterScheduler]: [Scheduler] ✅ CMP Refresher complete: 78 stocks refreshed. 
+2026-11-18 10:04:39 [[32MINFO[39M] [stocksMultiDB]: Deduplicating 94 Firebase signals to deterministic canonical IDs... 
+2026-11-18 10:04:39 [[32MINFO[39M] [stocksMultiDB]: Successfully purged duplicates from Firebase. Reduced from 94 to 94 signals. 
+2026-11-18 10:04:39 [[32MINFO[39M] [stockInsightsAggregator]: Generated 15 actionable insights. 
+2026-11-18 10:04:42 [[32MINFO[39M] [stocksMasterScheduler]: [Scheduler] 📊 Running 5-min Google Sheet Sync on Chrome Port 9223 (Run #1)... 
+2026-11-18 10:04:42 [[32MINFO[39M] [googleSheetLiveExtractor]: Connecting via CDP (ports 9223, 9222) for Google Sheet extraction... 
+2026-11-18 10:04:42 [[33MWARN[39M] [googleSheetLiveExtractor]: Chrome port 9223 is not signed into Google Sheets ("Google Sheets: Sign-in"). 
+2026-11-18 10:04:42 [[33MWARN[39M] [googleSheetLiveExtractor]: Google Sheets requires sign-in on Chrome 9223 (please sign into Google once in Chrome 9223/9222 or keep the Sheet open). 
+Initializing Firebase with DB: lowerdealhub, Token File: lowerdealhub-firebase-adminsdk-fbsvc-fa13fd2614
+Firebase already initialized for lowerdealhub
+2026-11-18 10:04:54 [[32MINFO[39M] [api-server]: ⚡ Lazy-loaded route module on demand in 97ms: ./routes/deals 
+Constructed service account path: C:\Users\anila\keys\dealshub-users-firebase-adminsdk-fbsvc-0c2dfa3c00.json
+2026-11-18 10:04:54 [[32MINFO[39M] [slot-deals-notification-service]: ⚡ Returning 20 disk-cached slot deals for 8pm 
+2026-11-18 10:05:00 [[32MINFO[39M] [stocksMasterScheduler]: [Scheduler] 📊 Running 5-min Google Sheet Sync on Chrome Port 9223 (Run #2)... 
+2026-11-18 10:05:00 [[32MINFO[39M] [googleSheetLiveExtractor]: Connecting via CDP (ports 9223, 9222) for Google Sheet extraction... 
+2026-11-18 10:05:00 [[33MWARN[39M] [googleSheetLiveExtractor]: Chrome port 9223 is not signed into Google Sheets ("Google Sheets: Sign-in"). 
+2026-11-18 10:05:00 [[33MWARN[39M] [googleSheetLiveExtractor]: Google Sheets requires sign-in on Chrome 9223 (please sign into Google once in Chrome 9223/9222 or keep the Sheet open). 
+2026-11-18 10:05:18 [[32MINFO[39M] [daemonWatchdogService]: Telegram alert dispatched to @notifyavi 
+2026-11-18 10:05:19 [[32MINFO[39M] [portalNotificationDB]: Saved portal notification daemon_recovered_1794976519003: [success] localDaemon Connected 
+2026-11-18 10:05:19 [[32MINFO[39M] [daemonWatchdogService]: Detected local daemon instance online: local-Lenovo-PC-44472 on Lenovo-PC 
+2026-11-18 10:06:00 [[32MINFO[39M] [stocksMasterScheduler]: [Scheduler] ⚡ Running CMP Refresher Job (Market Open: true, Run #2)... 
+2026-11-18 10:06:00 [[32MINFO[39M] [stocksMasterScheduler]: [Scheduler] ⏰ Running 3-min WhatsApp Poller on Chrome Port 9223 (Run #2)... 
+2026-11-18 10:06:00 [[32MINFO[39M] [whatsappLiveExtractor]: Connecting via CDP to Chrome port 9223 for WhatsApp extraction... 
+2026-11-18 10:06:00 [[31MERROR[39M] [whatsappLiveExtractor]: WhatsApp extraction failed: {
+  "error": "WhatsApp Web tab not found among 2 Chrome page tab(s) on port 9223."
+}
+2026-11-18 10:06:00 [[32MINFO[39M] [stocksMultiDB]: Deduplicating 94 Firebase signals to deterministic canonical IDs... 
+2026-11-18 10:06:00 [[32MINFO[39M] [stocksMultiDB]: Successfully purged duplicates from Firebase. Reduced from 94 to 94 signals. 
+2026-11-18 10:06:00 [[32MINFO[39M] [marketQuoteRefresher]: Refreshing live quotes for 79 distinct stocks (79 signals)... 
+2026-11-18 10:06:03 [[32MINFO[39M] [stockInsightsAggregator]: Generating best equity insights... 
+2026-11-18 10:06:03 [[32MINFO[39M] [marketQuoteRefresher]: ✅ Successfully refreshed CMP for 78/79 stocks in 3158ms (Run #2). 
+2026-11-18 10:06:03 [[32MINFO[39M] [stocksMasterScheduler]: [Scheduler] ✅ CMP Refresher complete: 78 stocks refreshed. 
+2026-11-18 10:06:03 [[32MINFO[39M] [stocksMultiDB]: Deduplicating 94 Firebase signals to deterministic canonical IDs... 
+2026-11-18 10:06:03 [[32MINFO[39M] [stocksMultiDB]: Successfully purged duplicates from Firebase. Reduced from 94 to 94 signals. 
+2026-11-18 10:06:03 [[32MINFO[39M] [stockInsightsAggregator]: Generated 15 actionable insights. 
+2026-11-18 10:08:00 [[32MINFO[39M] [stocksMasterScheduler]: [Scheduler] ⚡ Running CMP Refresher Job (Market Open: true, Run #3)... 
+2026-11-18 10:08:00 [[32MINFO[39M] [stocksMultiDB]: Deduplicating 94 Firebase signals to deterministic canonical IDs... 
+2026-11-18 10:08:00 [[32MINFO[39M] [stocksMultiDB]: Successfully purged duplicates from Firebase. Reduced from 94 to 94 signals. 
+2026-11-18 10:08:00 [[32MINFO[39M] [marketQuoteRefresher]: Refreshing live quotes for 79 distinct stocks (79 signals)... 
+2026-11-18 10:08:05 [[32MINFO[39M] [stockInsightsAggregator]: Generating best equity insights... 
+2026-11-18 10:08:05 [[32MINFO[39M] [marketQuoteRefresher]: ✅ Successfully refreshed CMP for 78/79 stocks in 5822ms (Run #3). 
+2026-11-18 10:08:05 [[32MINFO[39M] [stocksMasterScheduler]: [Scheduler] ✅ CMP Refresher complete: 78 stocks refreshed. 
+2026-11-18 10:08:06 [[32MINFO[39M] [stocksMultiDB]: Deduplicating 94 Firebase signals to deterministic canonical IDs... 
+2026-11-18 10:08:06 [[32MINFO[39M] [stocksMultiDB]: Successfully purged duplicates from Firebase. Reduced from 94 to 94 signals. 
+2026-11-18 10:08:06 [[32MINFO[39M] [stockInsightsAggregator]: Generated 15 actionable insights. 
+2026-11-18 10:09:00 [[32MINFO[39M] [stocksMasterScheduler]: [Scheduler] ⏰ Running 3-min WhatsApp Poller on Chrome Port 9223 (Run #3)... 
+2026-11-18 10:09:00 [[32MINFO[39M] [whatsappLiveExtractor]: Connecting via CDP to Chrome port 9223 for WhatsApp extraction... 
+2026-11-18 10:09:00 [[31MERROR[39M] [whatsappLiveExtractor]: WhatsApp extraction failed: {
+  "error": "WhatsApp Web tab not found among 2 Chrome page tab(s) on port 9223."
+}
+2026-11-18 10:09:12 [[32MINFO[39M] [api-server]: ⚡ Lazy-loaded route module on demand in 5ms: ./routes/stocks 
+2026-11-18 10:09:24 [[32MINFO[39M] [api-server]: ⚡ Lazy-loaded route module on demand in 18ms: ./routes/favorites 
+2026-11-18 10:09:24 [[32MINFO[39M] [executionTracker]: API server mode: attaching child listeners on executionTracking (current & queue) 
+2026-11-18 10:09:24 [[32MINFO[39M] [api-server]: ⚡ Lazy-loaded route module on demand in 148ms: ./routes/banners 
+2026-11-18 10:10:00 [[32MINFO[39M] [stocksMasterScheduler]: [Scheduler] ⚡ Running CMP Refresher Job (Market Open: true, Run #4)... 
+2026-11-18 10:10:00 [[32MINFO[39M] [stocksMasterScheduler]: [Scheduler] 📊 Running 5-min Google Sheet Sync on Chrome Port 9223 (Run #3)... 
+2026-11-18 10:10:00 [[32MINFO[39M] [googleSheetLiveExtractor]: Connecting via CDP (ports 9223, 9222) for Google Sheet extraction... 
+2026-11-18 10:10:00 [[33MWARN[39M] [googleSheetLiveExtractor]: Chrome port 9223 is not signed into Google Sheets ("Google Sheets: Sign-in"). 
+2026-11-18 10:10:00 [[33MWARN[39M] [googleSheetLiveExtractor]: Google Sheets requires sign-in on Chrome 9223 (please sign into Google once in Chrome 9223/9222 or keep the Sheet open). 
+2026-11-18 10:10:02 [[33MWARN[39M] [stocksMultiDB]: Could not read from Firebase, returning local cache {
+  "error": "Firebase read timed out after 2500ms"
+}
+2026-11-18 10:10:02 [[32MINFO[39M] [marketQuoteRefresher]: Refreshing live quotes for 79 distinct stocks (79 signals)... 
+2026-11-18 10:10:05 [[32MINFO[39M] [stockInsightsAggregator]: Generating best equity insights... 
+2026-11-18 10:10:05 [[32MINFO[39M] [marketQuoteRefresher]: ✅ Successfully refreshed CMP for 78/79 stocks in 5110ms (Run #4). 
+2026-11-18 10:10:05 [[32MINFO[39M] [stocksMasterScheduler]: [Scheduler] ✅ CMP Refresher complete: 78 stocks refreshed. 
+2026-11-18 10:10:07 [[33MWARN[39M] [stocksMultiDB]: Could not read from Firebase, returning local cache {
+  "error": "Firebase read timed out after 2500ms"
+}
+2026-11-18 10:10:07 [[32MINFO[39M] [stockInsightsAggregator]: Generated 15 actionable insights. 

@@ -768,9 +768,29 @@ const {
   updateStrategySettings,
   addOrUpdateHolding,
   deleteHolding,
-  bulkImportHoldings
+  bulkImportHoldings,
+  getAllUserPortfolios
 } = require('../../../database/userPortfolioDB');
 const { evaluateUserPortfolio } = require('../../../services/userPortfolioAlertService');
+
+/**
+ * GET /api/stocks/portfolio/users
+ * List all known user portfolios
+ */
+router.get('/portfolio/users', async (req, res) => {
+  try {
+    const list = (getAllUserPortfolios() || []).map(p => ({
+      userId: p.userId,
+      telegramUsername: p.strategy?.telegramUsername || p.telegram?.username || '',
+      holdingsCount: (p.holdings || []).length,
+      updatedAt: p.updatedAt
+    }));
+    res.json({ success: true, count: list.length, data: list });
+  } catch (error) {
+    logger.error('Error listing user portfolios:', { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
 
 /**
  * GET /api/stocks/portfolio

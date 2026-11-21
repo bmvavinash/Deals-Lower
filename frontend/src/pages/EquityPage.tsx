@@ -206,6 +206,19 @@ const EquityPage: React.FC = () => {
       return 'default_user';
     }
   });
+  const [availableUsers, setAvailableUsers] = useState<string[]>(() => {
+    try {
+      const stored = localStorage.getItem('stocks_portfolio_user_list');
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          if (!parsed.includes('default_user')) parsed.unshift('default_user');
+          return parsed;
+        }
+      }
+    } catch (_) {}
+    return ['default_user'];
+  });
   const [initialPortfolioCached] = useState(() => equityCache.getInitialPortfolioData(currentUserId));
   const [portfolioData, setPortfolioData] = useState<any>(() => initialPortfolioCached.portfolioData);
   const [portfolioInsights, setPortfolioInsights] = useState<any>(() => initialPortfolioCached.portfolioInsights);
@@ -635,6 +648,39 @@ const EquityPage: React.FC = () => {
   useEffect(() => {
     fetchPortfolioData(true);
   }, [currentUserId]);
+
+  useEffect(() => {
+    stocksAPI.getPortfolioUsers()
+      .then((res: any) => {
+        if (res.data?.success && Array.isArray(res.data.data)) {
+          const userIds = res.data.data.map((u: any) => u.userId).filter(Boolean);
+          setAvailableUsers(prev => {
+            const combined = Array.from(new Set([...prev, ...userIds]));
+            try { localStorage.setItem('stocks_portfolio_user_list', JSON.stringify(combined)); } catch (_) {}
+            return combined;
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleSwitchUser = (newUserId: string) => {
+    const trimmed = (newUserId || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+    if (!trimmed || trimmed === currentUserId) return;
+    try {
+      localStorage.setItem('stocks_portfolio_user_id', trimmed);
+    } catch (_) {}
+    setAvailableUsers(prev => {
+      const next = prev.includes(trimmed) ? prev : [...prev, trimmed];
+      try { localStorage.setItem('stocks_portfolio_user_list', JSON.stringify(next)); } catch (_) {}
+      return next;
+    });
+    setCurrentUserId(trimmed);
+    setBannerNotice({
+      type: 'success',
+      text: `👤 Switched to user profile "${trimmed}". Loading portfolio holdings and alerts...`
+    });
+  };
 
   const handleOpenAddHolding = () => {
     setEditingHoldingId(null);
@@ -2579,8 +2625,45 @@ const EquityPage: React.FC = () => {
           {/* Header Bar */}
           <div className="portfolio-header-bar">
             <div className="portfolio-user-info">
-              <div className="portfolio-user-badge">
-                👤 User: <strong>{currentUserId}</strong>
+              <div className="portfolio-user-badge user-switcher-badge">
+                <span title="User Profile">👤</span>
+                <span style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>Profile:</span>
+                <select
+                  className="user-select-dropdown"
+                  value={currentUserId}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === '__add_new__') {
+                      const newName = window.prompt('Enter new User Profile ID / Name (e.g. rajesh, demo_user, family_portfolio):');
+                      if (newName && newName.trim()) {
+                        handleSwitchUser(newName);
+                      }
+                    } else {
+                      handleSwitchUser(val);
+                    }
+                  }}
+                  title="Switch user portfolio profile or create a new one"
+                >
+                  {availableUsers.map((u) => (
+                    <option key={u} value={u}>
+                      {u === 'default_user' ? 'default_user (Main)' : u}
+                    </option>
+                  ))}
+                  <option value="__add_new__">➕ + Add New Profile...</option>
+                </select>
+                <button
+                  type="button"
+                  className="btn-add-user-quick"
+                  onClick={() => {
+                    const newName = window.prompt('Enter new User Profile ID / Name (e.g. rajesh, demo_user, family_portfolio):');
+                    if (newName && newName.trim()) {
+                      handleSwitchUser(newName);
+                    }
+                  }}
+                  title="Create a new user portfolio"
+                >
+                  + Add User
+                </button>
               </div>
               {portfolioData?.telegram?.username ? (
                 <a

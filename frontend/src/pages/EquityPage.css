@@ -2009,6 +2009,50 @@
   border: 1px solid #bfdbfe;
 }
 
+.portfolio-user-badge.user-switcher-badge {
+  padding: 4px 8px 4px 10px;
+  background: #f0f7ff;
+  border: 1px solid #93c5fd;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.user-select-dropdown {
+  background: #ffffff;
+  border: 1px solid #bfdbfe;
+  color: #1e3a8a;
+  font-weight: 700;
+  font-size: 13px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.user-select-dropdown:focus {
+  border-color: #3b82f6;
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
+}
+
+.btn-add-user-quick {
+  background: #2563eb;
+  color: #ffffff;
+  border: none;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease;
+  white-space: nowrap;
+}
+
+.btn-add-user-quick:hover {
+  background: #1d4ed8;
+}
+
 .portfolio-telegram-badge {
   display: inline-flex;
   align-items: center;

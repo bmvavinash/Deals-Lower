@@ -107,24 +107,24 @@
     ],
     "alertsHistory": [
       {
-        "id": "alt_1795263143570",
-        "symbol": "HDFCLIFE",
-        "alertType": "BUY_DIP",
-        "cmp": 524.9,
-        "weightedAvgBuyPrice": 650,
-        "pnlPercent": -19.2,
-        "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-21T12:12:23.570Z"
-      },
-      {
-        "id": "alt_1795263142386",
+        "id": "alt_1795241305141",
         "symbol": "REDINGTON",
         "alertType": "ADVISORY_EXIT",
-        "cmp": 332,
+        "cmp": 331.3,
         "weightedAvgBuyPrice": 290,
-        "pnlPercent": 14.5,
+        "pnlPercent": 14.2,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-21T12:12:22.386Z"
+        "sentAt": "2026-11-21T06:08:25.141Z"
+      },
+      {
+        "id": "alt_1795241304187",
+        "symbol": "VENUSPIPES",
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 1711.7,
+        "weightedAvgBuyPrice": 1650,
+        "pnlPercent": 3.7,
+        "deliveredVia": "channel_mention",
+        "sentAt": "2026-11-21T06:08:24.187Z"
       },
       {
         "id": "alt_1795193227306",
@@ -388,6 +388,6 @@
       }
     ],
     "createdAt": "2026-11-12T18:47:29.520Z",
-    "updatedAt": "2026-11-21T12:12:23.570Z"
+    "updatedAt": "2026-11-21T06:08:25.141Z"
   }
 }
