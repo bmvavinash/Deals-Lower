@@ -380,7 +380,12 @@ export const executionAPI = {
   getLogs: (file?: string) => api.get('/execution/logs', { params: { file } }),
   getGithubActions: () => api.get('/execution/github-actions'),
   triggerGithubAction: (data: { actionName?: string; category?: string; target_query?: string; dispatchTarget?: string; githubToken?: string }) => 
-    api.post('/execution/github-actions/trigger', data)
+    api.post('/execution/github-actions/trigger', data),
+  getScheduledTasks: () => api.get('/execution/scheduled-tasks'),
+  triggerScheduledTask: (taskId: string) => api.post(`/execution/scheduled-tasks/${taskId}/trigger`),
+  toggleScheduledTask: (taskId: string) => api.post(`/execution/scheduled-tasks/${taskId}/toggle`),
+  updateScheduledTask: (taskId: string, data: { intervalMinutes?: number; enabled?: boolean }) => 
+    api.put(`/execution/scheduled-tasks/${taskId}`, data)
 };
 
 // Banners API

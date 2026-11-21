@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from 'react-query';
 import { schedulerAPI, executionAPI } from '../services/api';
+import DistributedSchedulersDashboard from '../components/Execution/DistributedSchedulersDashboard';
 import './SchedulerPage.css';
 
 interface HeartbeatData {
@@ -193,6 +194,9 @@ const SchedulerPage: React.FC = () => {
         <h1>Scheduler & Daemon Monitor</h1>
         <p className="page-subtitle">Configure cron intervals, monitor execution status, read terminal log streams, and manage the runner daemon.</p>
       </div>
+
+      {/* Multi-Tier Priority Schedulers Dashboard */}
+      <DistributedSchedulersDashboard autoRefresh={true} />
 
       {/* Heartbeat Monitoring Card */}
       <div className={`daemon-heartbeat-card ${heartbeat?.isDaemonAlive ? 'alive' : 'offline'}`}>

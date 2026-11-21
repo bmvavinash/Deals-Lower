@@ -3,6 +3,7 @@ import { useQuery } from 'react-query';
 import { executionAPI } from '../services/api';
 import PipelineView from '../components/Execution/PipelineView';
 import GithubActionsManager from '../components/Execution/GithubActionsManager';
+import DistributedSchedulersDashboard from '../components/Execution/DistributedSchedulersDashboard';
 import './ExecutionMonitor.css';
 
 interface Execution {
@@ -251,6 +252,9 @@ const ExecutionMonitor: React.FC = () => {
           </label>
         </div>
       </div>
+
+      {/* Distributed Priority Schedulers Dashboard (Upcoming, Current & Past) */}
+      <DistributedSchedulersDashboard autoRefresh={autoRefresh} />
 
       {/* Currently Running Banner */}
       {currentExec ? (

@@ -38,7 +38,7 @@ const DEFAULT_SCHEDULED_TASKS = {
     id: 'amazon_promo_cards',
     name: 'Amazon Promo Cards Extraction',
     command: 'node actions/amazon-promo-cards-runner.js',
-    intervalMinutes: 60,
+    intervalMinutes: 45,
     requiresWhatsApp: false,
     timeoutMs: 15 * 60 * 1000,
     priorityChain: {
@@ -51,7 +51,7 @@ const DEFAULT_SCHEDULED_TASKS = {
     id: 'favorites_service',
     name: 'Favorites Service',
     command: 'node scripts/runFavoritesService.js',
-    intervalMinutes: 60,
+    intervalMinutes: 30,
     requiresWhatsApp: false,
     timeoutMs: 15 * 60 * 1000,
     priorityChain: {
@@ -64,7 +64,7 @@ const DEFAULT_SCHEDULED_TASKS = {
     id: 'stale_db_updates',
     name: 'Stale DB Updates',
     command: 'node scripts/updateStaleProducts.js',
-    intervalMinutes: 120,
+    intervalMinutes: 45,
     requiresWhatsApp: false,
     timeoutMs: 20 * 60 * 1000,
     priorityChain: {
@@ -77,7 +77,7 @@ const DEFAULT_SCHEDULED_TASKS = {
     id: 'bulk_updates',
     name: 'Bulk Updates',
     command: 'node scripts/runBatchProducts.js website',
-    intervalMinutes: 180,
+    intervalMinutes: 45,
     requiresWhatsApp: false,
     timeoutMs: 30 * 60 * 1000,
     priorityChain: {
@@ -90,7 +90,7 @@ const DEFAULT_SCHEDULED_TASKS = {
     id: 'banners_extraction',
     name: 'Banners Extraction',
     command: 'node scripts/automateBannerExtraction.js',
-    intervalMinutes: 240,
+    intervalMinutes: 60,
     requiresWhatsApp: false,
     timeoutMs: 25 * 60 * 1000,
     priorityChain: {
@@ -103,7 +103,7 @@ const DEFAULT_SCHEDULED_TASKS = {
     id: 'telegram_bot',
     name: 'Telegram Bot Processing',
     command: 'node run_telegram_bot.js',
-    intervalMinutes: 180,
+    intervalMinutes: 30,
     requiresWhatsApp: false,
     timeoutMs: 15 * 60 * 1000,
     priorityChain: {
@@ -163,7 +163,7 @@ async function initializeScheduledTasks(db) {
         const cur = existing[taskId];
         updates[`${taskId}/command`] = def.command;
         updates[`${taskId}/name`] = def.name;
-        updates[`${taskId}/intervalMinutes`] = cur.intervalMinutes || def.intervalMinutes;
+        updates[`${taskId}/intervalMinutes`] = def.intervalMinutes;
         updates[`${taskId}/priorityChain`] = def.priorityChain;
         updates[`${taskId}/timeoutMs`] = def.timeoutMs;
         if (!cur.nextRunAt) {
@@ -173,6 +173,10 @@ async function initializeScheduledTasks(db) {
           updates[`${taskId}/status`] = 'idle';
         }
       }
+    }
+
+    if (existing['slot___deal_web_notifier']) {
+      updates['slot___deal_web_notifier'] = null;
     }
 
     if (Object.keys(updates).length > 0) {
@@ -311,6 +315,39 @@ async function completeScheduledTask({ db, taskId, instanceId, daemonType, succe
       completedAt: new Date().toISOString()
     });
 
+    // Record execution entry in scheduledTaskHistory
+    try {
+      const historyRef = db.ref('scheduledTaskHistory');
+      const newEntryRef = historyRef.push();
+      await newEntryRef.set({
+        id: newEntryRef.key,
+        taskId,
+        name: task.name || taskId,
+        command: task.command || '',
+        executedBy: instanceId,
+        daemonType,
+        hostname: os.hostname(),
+        durationMs,
+        success,
+        error: error ? String(error).slice(0, 500) : null,
+        timestamp: now,
+        completedAt: new Date(now).toISOString()
+      });
+
+      // Keep only latest 100 history items
+      const totalCountSnap = await historyRef.once('value');
+      const allHistory = totalCountSnap.val() || {};
+      const keys = Object.keys(allHistory);
+      if (keys.length > 100) {
+        const toDelete = keys.slice(0, keys.length - 100);
+        const delUpdates = {};
+        for (const k of toDelete) delUpdates[k] = null;
+        await historyRef.update(delUpdates);
+      }
+    } catch (hErr) {
+      logger.warn('Failed to record scheduledTaskHistory entry:', hErr.message);
+    }
+
     // Also update legacy cron lock for backward compatibility
     const legacyKey = taskId.toLowerCase().replace(/[^a-z0-9_-]/g, '_');
     await db.ref(`cron_locks/${legacyKey}`).set({
@@ -399,10 +436,201 @@ function executeTask(task, options = {}) {
   });
 }
 
+/**
+ * Computes full status of distributed schedulers: upcoming, current, past executions and active workers
+ *
+ * @param {Object} db - Firebase Admin RTDB instance
+ */
+async function getScheduledTasksOverview(db) {
+  if (!db) return { tasks: [], upcoming: [], current: [], past: [], workers: {} };
+
+  try {
+    const now = Date.now();
+    const [tasksSnap, historySnap, daemonsSnap, localHbSnap, oracleHbSnap] = await Promise.all([
+      db.ref('scheduledTasks').once('value'),
+      db.ref('scheduledTaskHistory').limitToLast(60).once('value'),
+      db.ref('daemons').once('value'),
+      db.ref('localHeartbeat').once('value'),
+      db.ref('oracleHeartbeat').once('value')
+    ]);
+
+    const rawTasks = tasksSnap.val() || {};
+    const rawHistory = historySnap.val() || {};
+    const daemonsData = daemonsSnap.val() || {};
+    const localHb = localHbSnap.val() || {};
+    const oracleHb = oracleHbSnap.val() || {};
+
+    // 1. Worker status
+    const localPingAge = localHb.timestamp ? Math.round((now - new Date(localHb.timestamp).getTime()) / 1000) : null;
+    const oraclePingAge = oracleHb.timestamp ? Math.round((now - new Date(oracleHb.timestamp).getTime()) / 1000) : null;
+
+    const workers = {
+      local: {
+        type: 'local',
+        name: 'Local Daemon (Lenovo-PC)',
+        hostname: localHb.host || daemonsData.local?.hostname || 'Lenovo-PC',
+        isAlive: localPingAge !== null && localPingAge < 60,
+        lastPingAgoSec: localPingAge,
+        lastPingTime: localHb.timestamp || daemonsData.local?.timestamp,
+        pid: daemonsData.local?.pid,
+        role: localHb.role || daemonsData.local?.role || 'all',
+        tier: 'Tier 1 (Primary - 0m delay)'
+      },
+      oracle: {
+        type: 'oracle',
+        name: 'Oracle Cloud VM (24/7 Linux Failover)',
+        hostname: oracleHb.host || daemonsData.oracle?.hostname || 'deals-backend-instance',
+        isAlive: oraclePingAge !== null && oraclePingAge < 60,
+        lastPingAgoSec: oraclePingAge,
+        lastPingTime: oracleHb.timestamp || daemonsData.oracle?.timestamp,
+        pid: daemonsData.oracle?.pid,
+        role: oracleHb.role || daemonsData.oracle?.role || 'commands',
+        tier: 'Tier 3 (Cloud Failover - 6m delay)'
+      },
+      githubActions: {
+        type: 'github-actions',
+        name: 'GitHub Actions Workflows',
+        hostname: 'GitHub Hosted Runner',
+        isAlive: true,
+        tier: 'Tier 2 (Cloud Backup - 3m delay)'
+      }
+    };
+
+    // 2. Format tasks
+    const tasks = [];
+    const upcoming = [];
+    const current = [];
+
+    for (const [taskId, t] of Object.entries(rawTasks)) {
+      if (!t || taskId === 'slot___deal_web_notifier') continue; // filter malformed test key
+
+      const nextRunAt = t.nextRunAt || (now + ((t.intervalMinutes || 60) * 60 * 1000));
+      const countdownSec = Math.round((nextRunAt - now) / 1000);
+      const isOverdue = now > nextRunAt;
+      const overdueSec = isOverdue ? Math.round((now - nextRunAt) / 1000) : 0;
+
+      // Determine who is currently eligible to pick it up based on delays
+      let currentEligibleWorker = 'local';
+      let eligibleWorkerLabel = 'Local Daemon (Lenovo-PC)';
+      const priorityChain = t.priorityChain || {};
+      const ghaDelay = priorityChain['github-actions']?.delayMs || 3 * 60 * 1000;
+      const oracleDelay = priorityChain.oracle?.delayMs || 6 * 60 * 1000;
+
+      if (now >= nextRunAt + oracleDelay) {
+        currentEligibleWorker = 'oracle';
+        eligibleWorkerLabel = 'Oracle Cloud Failover (Overdue > 6m)';
+      } else if (now >= nextRunAt + ghaDelay) {
+        currentEligibleWorker = 'github-actions';
+        eligibleWorkerLabel = 'GitHub Actions / Secondary Cloud';
+      } else {
+        currentEligibleWorker = 'local';
+        eligibleWorkerLabel = 'Local Daemon (Primary)';
+      }
+
+      const taskObj = {
+        id: taskId,
+        name: t.name || taskId,
+        command: t.command,
+        intervalMinutes: t.intervalMinutes || 60,
+        status: t.status || 'idle',
+        enabled: t.enabled !== false,
+        requiresWhatsApp: !!t.requiresWhatsApp,
+        timeoutMs: t.timeoutMs || 15 * 60 * 1000,
+        nextRunAt,
+        countdownSec,
+        isOverdue,
+        overdueSec,
+        currentEligibleWorker,
+        eligibleWorkerLabel,
+        primaryRunner: 'Local Daemon (0m delay)',
+        failoverRunner: 'Oracle Cloud VM (6m delay)',
+        lastRunAt: t.lastRunAt || 0,
+        lastRunBy: t.lastRunBy || 'N/A',
+        lastRunType: t.lastRunType || 'unknown',
+        lastDurationMs: t.lastDurationMs || 0,
+        lastSuccess: t.lastSuccess !== false,
+        lastError: t.lastError || null,
+        claimedBy: t.claimedBy || null,
+        claimedType: t.claimedType || null,
+        claimedHost: t.claimedHost || null,
+        claimedAt: t.claimedAt || null,
+        claimLatencyMs: t.claimLatencyMs || 0
+      };
+
+      tasks.push(taskObj);
+
+      if (t.status === 'running') {
+        current.push({
+          ...taskObj,
+          elapsedMs: t.claimedAt ? (now - t.claimedAt) : 0
+        });
+      } else if (t.enabled !== false) {
+        upcoming.push(taskObj);
+      }
+    }
+
+    // Sort upcoming by nextRunAt ascending
+    upcoming.sort((a, b) => a.nextRunAt - b.nextRunAt);
+
+    // 3. Past executions
+    const past = Object.values(rawHistory)
+      .map(h => ({
+        id: h.id,
+        taskId: h.taskId,
+        name: h.name || h.taskId,
+        command: h.command,
+        executedBy: h.executedBy,
+        daemonType: h.daemonType,
+        hostname: h.hostname,
+        durationMs: h.durationMs,
+        success: h.success !== false,
+        error: h.error,
+        timestamp: h.timestamp,
+        completedAt: h.completedAt
+      }))
+      .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+
+    // If past history is empty, synthesize from tasks' last runs
+    if (past.length === 0) {
+      for (const t of tasks) {
+        if (t.lastRunAt && t.lastRunAt > 0) {
+          past.push({
+            id: `past_${t.id}_${t.lastRunAt}`,
+            taskId: t.id,
+            name: t.name,
+            command: t.command,
+            executedBy: t.lastRunBy,
+            daemonType: t.lastRunType,
+            hostname: 'Recorded Host',
+            durationMs: t.lastDurationMs,
+            success: t.lastSuccess,
+            error: t.lastError,
+            timestamp: t.lastRunAt,
+            completedAt: new Date(t.lastRunAt).toISOString()
+          });
+        }
+      }
+      past.sort((a, b) => b.timestamp - a.timestamp);
+    }
+
+    return {
+      tasks,
+      upcoming,
+      current,
+      past,
+      workers
+    };
+  } catch (err) {
+    logger.error('Failed to get scheduled tasks overview:', err.message);
+    throw err;
+  }
+}
+
 module.exports = {
   DEFAULT_SCHEDULED_TASKS,
   initializeScheduledTasks,
   checkAndClaimScheduledTask,
   completeScheduledTask,
-  executeTask
+  executeTask,
+  getScheduledTasksOverview
 };
