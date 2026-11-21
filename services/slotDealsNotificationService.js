@@ -652,15 +652,18 @@ async function checkAndNotifyAllTodayDeals(options = {}) {
     logger.warn('Error scanning today deals for notification discovery:', err.message);
   }
 
-  // 2. Include the current due time-slot window (e.g. 3pm at 15-17 IST, 5pm at 17-18 IST, etc.)
-  const currentSlot = getCurrentOrClosestSlot();
-  const currentSlotHour = SLOT_CONFIG[currentSlot]?.hour ?? 0;
-  if (currentHourIST >= currentSlotHour) {
-    checkedDeals.set(currentSlot, {
-      slot: currentSlot,
-      label: SLOT_CONFIG[currentSlot]?.label || '',
-      allowAutoCurate: true
-    });
+  // 2. Include all due time-slot windows for today up to the current IST hour
+  // Ensures past due slots (e.g. 12pm) are not missed if runners were delayed, while upcoming slots wait for their hour
+  for (const [slotKey, cfg] of Object.entries(SLOT_CONFIG)) {
+    if (currentHourIST >= cfg.hour) {
+      if (!checkedDeals.has(slotKey)) {
+        checkedDeals.set(slotKey, {
+          slot: slotKey,
+          label: cfg.label || '',
+          allowAutoCurate: true
+        });
+      }
+    }
   }
 
   const slotResults = [];
