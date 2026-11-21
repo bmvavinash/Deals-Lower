@@ -73,6 +73,7 @@ async function main() {
           name: `Protected Store Scrape: ${CATEGORY} (${seedData.excludedStores.join(', ')})`,
           command: `node scripts/runBatchProducts.js "website" "${CATEGORY}"`,
           target: 'oracle',
+          targetDaemon: 'oracle',
           status: 'pending',
           role: 'bulk',
           source: 'github-actions-delegation',
