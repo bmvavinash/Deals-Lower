@@ -6,6 +6,7 @@ echo ======================================================================
 echo.
 
 cd /d "C:\Users\anila\DealsOptimised"
+set "PATH=C:\Users\anila\nodejs-portable;%PATH%"
 
 REM 1. Ensure Chrome profile directories exist
 if not exist "C:\selenum\ChromeProfile" mkdir "C:\selenum\ChromeProfile"

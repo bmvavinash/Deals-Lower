@@ -214,6 +214,7 @@ if (!defaultApp) {
 const db = admin.database();
 const queueRef = db.ref('commandsQueue');
 const configRef = db.ref('schedulerConfig');
+let isAnyDaemonCommandRunning = false;
 
 /**
  * Starts listening to the Firebase command queue with strictly sequential execution (1 at a time)
@@ -403,6 +404,7 @@ function startCommandListener() {
     isPriorityExecuting = true;
     const { key, commandData } = item;
     currentlyExecutingKeys.add(key);
+    isAnyDaemonCommandRunning = true;
     try {
       await executeCommandItem(key, commandData);
     } catch (e) {
@@ -410,6 +412,7 @@ function startCommandListener() {
     } finally {
       currentlyExecutingKeys.delete(key);
       isPriorityExecuting = false;
+      isAnyDaemonCommandRunning = currentlyExecutingKeys.size > 0 || isNormalExecuting;
       setImmediate(triggerPriorityNext);
       // Once priority tasks drain, trigger normal queue if waiting
       if (priorityExecutionQueue.length === 0) {
@@ -431,6 +434,7 @@ function startCommandListener() {
     isNormalExecuting = true;
     const { key, commandData } = item;
     currentlyExecutingKeys.add(key);
+    isAnyDaemonCommandRunning = true;
     try {
       await executeCommandItem(key, commandData);
     } catch (e) {
@@ -438,6 +442,7 @@ function startCommandListener() {
     } finally {
       currentlyExecutingKeys.delete(key);
       isNormalExecuting = false;
+      isAnyDaemonCommandRunning = currentlyExecutingKeys.size > 0 || isPriorityExecuting;
       setImmediate(triggerNormalNext);
     }
   };
@@ -934,6 +939,16 @@ function startDistributedScheduler() {
           daemonType,
           projectRoot: path.join(__dirname, '../')
         });
+      } else if (daemonType === 'local' && !isAnyDaemonCommandRunning && runnerRole === 'all') {
+        // Safe idle micro-batch (ascending oldest -> newest product refresh)
+        try {
+          const idleUpdater = require('../services/idleAscendingProductUpdater');
+          await idleUpdater.runMicroBatchIfIdle({
+            db,
+            isDaemonBusy: isAnyDaemonCommandRunning,
+            isScheduledTaskActive: false
+          });
+        } catch (_) {}
       }
     } catch (schedErr) {
       logger.warn('Distributed scheduler poller warning:', schedErr.message);
