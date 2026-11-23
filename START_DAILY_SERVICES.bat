@@ -18,19 +18,19 @@ start "" "C:\Program Files\Google\Chrome\Application\chrome.exe" --remote-debugg
 timeout /t 2 /nobreak >nul
 
 REM 3. Launch Backend API Server on Port 3003
-echo [2/5] Launching Backend API Server on Port 3003...
-start "Deals & Stocks API (3003)" cmd /k "cd /d C:\Users\anila\DealsOptimised && node server\api\index.js"
+echo [2/5] Launching Backend API Server on Port 3003 in external terminal...
+start "Deals & Stocks API (3003)" cmd /k "cd /d C:\Users\anila\DealsOptimised\scripts && start_backend_3003.bat"
 
 timeout /t 3 /nobreak >nul
 
 REM 4. Launch Frontend Vite Dev Server on Port 5173
-echo [3/5] Launching Frontend UI Server on Port 5173...
-start "Deals Dashboard UI (5173)" cmd /k "cd /d C:\Users\anila\DealsOptimised\frontend && npm.cmd run dev"
+echo [3/5] Launching Frontend UI Server on Port 5173 in external terminal...
+start "Deals Dashboard UI (5173)" cmd /k "cd /d C:\Users\anila\DealsOptimised\scripts && start_frontend_5173.bat"
 
 timeout /t 2 /nobreak >nul
 
 REM 5. Launch Local Queue Daemon (Deals Scraping Runner)
-echo [4/5] Launching Local Scraper Daemon...
+echo [4/5] Launching Local Scraper Daemon in external terminal...
 start "Local Scraper Daemon" cmd /k "cd /d C:\Users\anila\DealsOptimised && node scripts\localDaemon.js --role all"
 
 timeout /t 4 /nobreak >nul

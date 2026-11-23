@@ -134,7 +134,7 @@ const getTaskIcon = (taskId: string) => {
   }
 };
 
-const getWorkerBadgeClass = (daemonType?: string) => {
+const getWorkerBadgeClass = (daemonType?: string | null) => {
   const type = (daemonType || '').toLowerCase();
   if (type.includes('oracle')) return 'worker-badge-oracle';
   if (type.includes('local')) return 'worker-badge-local';
@@ -142,7 +142,7 @@ const getWorkerBadgeClass = (daemonType?: string) => {
   return 'worker-badge-default';
 };
 
-const getWorkerLabel = (daemonType?: string, executedBy?: string) => {
+const getWorkerLabel = (daemonType?: string | null, executedBy?: string | null) => {
   const type = (daemonType || '').toLowerCase();
   const by = executedBy || '';
   if (type.includes('oracle') || by.includes('oracle')) {
@@ -294,7 +294,7 @@ export const DistributedSchedulersDashboard: React.FC<Props> = ({ autoRefresh = 
         </div>
 
         {/* GitHub Actions */}
-        <div className="worker-node-card online gha-card">
+        <div className="worker-node-card online gha-node-card">
           <div className="worker-node-top">
             <span className="node-icon">🐙</span>
             <div className="node-info">
@@ -342,23 +342,23 @@ export const DistributedSchedulersDashboard: React.FC<Props> = ({ autoRefresh = 
                 </div>
 
                 <div className="running-details-grid">
-                  <div className="detail-item">
+                  <div className="running-detail-item">
                     <span className="d-label">Executing Worker:</span>
-                    <span className="d-val"><code>{task.claimedBy || 'Worker'}</code></span>
+                    <span className="d-val worker-code-val"><code>{task.claimedBy || 'Worker'}</code></span>
                   </div>
-                  <div className="detail-item">
+                  <div className="running-detail-item">
                     <span className="d-label">Host Machine:</span>
-                    <span className="d-val">{task.claimedHost || 'Host'}</span>
+                    <span className="d-val host-val">{task.claimedHost || 'Host'}</span>
                   </div>
-                  <div className="detail-item">
+                  <div className="running-detail-item">
                     <span className="d-label">Elapsed Time:</span>
                     <span className="d-val elapsed-val">{formatDuration(task.elapsedMs)}</span>
                   </div>
-                  <div className="detail-item">
+                  <div className="running-detail-item">
                     <span className="d-label">Claim Latency:</span>
-                    <span className="d-val">+{Math.round((task.claimLatencyMs || 0) / 1000)}s from scheduled</span>
+                    <span className="d-val latency-val">+{Math.round((task.claimLatencyMs || 0) / 1000)}s from scheduled</span>
                   </div>
-                  <div className="detail-item full-width">
+                  <div className="running-detail-item full-width">
                     <span className="d-label">Active Command:</span>
                     <span className="d-val cmd-val"><code>{task.command}</code></span>
                   </div>
