@@ -323,6 +323,49 @@ const EquityPage: React.FC = () => {
   const [horizonFilter, setHorizonFilter] = useState<'all' | 'positional' | 'swing' | 'long_term'>('all');
   const [sourceFilter, setSourceFilter] = useState<'all' | 'whatsapp' | 'wa_soic' | 'wa_watchlist' | 'google_sheets' | 'sheet_watchlist' | 'sheet_stocklist' | 'telegram' | 'multi_source'>('all');
   const [cmpStatusFilter, setCmpStatusFilter] = useState<'all' | 'buy_range' | 'target_met' | 'near' | 'expired'>('all');
+  const [safeZoneFilter, setSafeZoneFilter] = useState<'all' | '1h' | '3h' | '5h' | '24h' | 'safe_all'>('all');
+
+  // Mobile zero-scroll card compactness & info tooltip state
+  const [expandedCardIds, setExpandedCardIds] = useState<Record<string, boolean>>({});
+  const [activeTooltipId, setActiveTooltipId] = useState<string | null>(null);
+
+  const toggleCardExpanded = (id: string) => {
+    setExpandedCardIds(prev => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const toggleCardTooltip = (id: string, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    setActiveTooltipId(prev => (prev === id ? null : id));
+  };
+
+  const getSafeZoneCrossBadge = (sig: any) => {
+    const isBuy = sig.action === 'BUY';
+    const isExit = ['SELL', 'EXIT', 'COMPLETE_EXIT', 'PARTIAL_EXIT'].includes(sig.action) || sig.isExitCall;
+    const isSafe = (!sig.isExpired && (
+      (isBuy && (sig.status === 'IN_BUY_RANGE' || (sig.entryMax && sig.currentCMP && sig.currentCMP <= sig.entryMax))) ||
+      (isExit && (sig.status === 'TRIGGERED' || (sig.entryPrice && sig.currentCMP && sig.currentCMP >= sig.entryPrice)))
+    ));
+    if (!isSafe) return null;
+
+    const crossTs = sig.lastCrossedAt || sig.lastStatusChangedAt || sig.cmpUpdatedAt || sig.updatedAt || sig.timestamp;
+    if (!crossTs) return { label: isBuy ? '⚡ In Safe Buy Zone' : '🎯 Exit Level Reached', isBuy, diffMin: 0 };
+
+    const diffMin = Math.max(0, Math.round((Date.now() - new Date(crossTs).getTime()) / (1000 * 60)));
+    let timeLabel = '';
+    if (diffMin <= 1) timeLabel = '< 1m ago';
+    else if (diffMin < 60) timeLabel = `${diffMin}m ago`;
+    else {
+      const hrs = (diffMin / 60).toFixed(1).replace('.0', '');
+      timeLabel = `${hrs}h ago`;
+    }
+
+    return {
+      label: isBuy ? `⚡ Safe Buy Dip (${timeLabel})` : `🎯 Exit Reached (${timeLabel})`,
+      shortLabel: timeLabel,
+      isBuy,
+      diffMin
+    };
+  };
 
   // Comparative Multi-Source Modal state (WhatsApp Source of Truth vs Google Sheet)
   const [selectedStockForSources, setSelectedStockForSources] = useState<StockSignal | BestInsight | null>(null);
@@ -1341,6 +1384,28 @@ const EquityPage: React.FC = () => {
       if (cmpStatusFilter === 'near' && (s.status !== 'NEAR_BUY_RANGE' && s.status !== 'ABOVE_ENTRY')) return false;
       if (cmpStatusFilter === 'expired' && !s.isExpired && s.status !== 'EXPIRED') return false;
 
+      // Sub-filter: Safe Zone Entry Time Window (< 1h, < 3h, < 5h, < 24h / Today)
+      if (safeZoneFilter !== 'all') {
+        const isBuy = s.action === 'BUY';
+        const isExit = ['SELL', 'EXIT', 'COMPLETE_EXIT', 'PARTIAL_EXIT'].includes(s.action) || s.isExitCall;
+        const isSafe = (!s.isExpired && (
+          (isBuy && (s.status === 'IN_BUY_RANGE' || (s.entryMax && s.currentCMP && s.currentCMP <= s.entryMax))) ||
+          (isExit && (s.status === 'TRIGGERED' || (s.entryPrice && s.currentCMP && s.currentCMP >= s.entryPrice)))
+        ));
+        if (!isSafe) return false;
+
+        if (safeZoneFilter !== 'safe_all') {
+          const crossTs = s.lastCrossedAt || s.lastStatusChangedAt || s.cmpUpdatedAt || s.updatedAt || s.timestamp;
+          if (!crossTs) return false;
+          const crossAgeHours = (Date.now() - new Date(crossTs).getTime()) / (1000 * 60 * 60);
+
+          if (safeZoneFilter === '1h' && crossAgeHours > 1) return false;
+          if (safeZoneFilter === '3h' && crossAgeHours > 3) return false;
+          if (safeZoneFilter === '5h' && crossAgeHours > 5) return false;
+          if (safeZoneFilter === '24h' && crossAgeHours > 24) return false;
+        }
+      }
+
       return true;
     })
     .sort((a, b) => {
@@ -1388,6 +1453,14 @@ const EquityPage: React.FC = () => {
   const exitsTriggered = signals.filter(s => s.status === 'TRIGGERED').length;
   const expiredBuys = signals.filter(s => s.isExpired || s.status === 'EXPIRED').length;
   const highConvictionCount = signals.filter(s => Number(s.rating || 0) >= 4 && !s.isExpired).length;
+  const safeZoneCount = signals.filter(s => {
+    const isBuy = s.action === 'BUY';
+    const isExit = ['SELL', 'EXIT', 'COMPLETE_EXIT', 'PARTIAL_EXIT'].includes(s.action) || s.isExitCall;
+    return (!s.isExpired && (
+      (isBuy && (s.status === 'IN_BUY_RANGE' || (s.entryMax && s.currentCMP && s.currentCMP <= s.entryMax))) ||
+      (isExit && (s.status === 'TRIGGERED' || (s.entryPrice && s.currentCMP && s.currentCMP >= s.entryPrice)))
+    ));
+  }).length;
   const pendingDoubts = clarifications.length;
   const alertCount = notifications.length;
 
@@ -2198,13 +2271,23 @@ const EquityPage: React.FC = () => {
           <div className="clarification-text">
             ⚠️ <span className="clarification-count">{clarifications.length} Stock Signal(s)</span> have unmapped tickers (e.g. {clarifications.map(c => `"${c.companyName}"`).slice(0, 2).join(', ')}). You can resolve them on Telegram or directly below.
           </div>
-          <button 
-            className="btn-outline"
-            style={{ borderColor: '#d97706', color: '#b45309' }}
-            onClick={() => setActiveTab('clarifications')}
-          >
-            Review Clarifications
-          </button>
+          {activeTab === 'clarifications' ? (
+            <button 
+              className="btn-primary"
+              style={{ backgroundColor: '#059669', borderColor: '#059669', color: '#fff', fontWeight: 700, padding: '7px 14px' }}
+              onClick={() => setActiveTab('all')}
+            >
+              ← Back to Normal View (All Signals)
+            </button>
+          ) : (
+            <button 
+              className="btn-outline"
+              style={{ borderColor: '#d97706', color: '#b45309' }}
+              onClick={() => setActiveTab('clarifications')}
+            >
+              Review Clarifications
+            </button>
+          )}
         </div>
       )}
 
@@ -2269,10 +2352,11 @@ const EquityPage: React.FC = () => {
           {clarifications.length > 0 && (
             <button 
               className={`tab-btn ${activeTab === 'clarifications' ? 'active' : ''}`}
-              onClick={() => setActiveTab('clarifications')}
+              onClick={() => setActiveTab(activeTab === 'clarifications' ? 'all' : 'clarifications')}
               style={{ color: '#d97706' }}
+              title={activeTab === 'clarifications' ? 'Click to return to Normal View' : 'Review unmapped ticker clarifications'}
             >
-              Needs Resolution ({clarifications.length})
+              {activeTab === 'clarifications' ? '✕ Close Clarifications' : `Needs Resolution (${clarifications.length})`}
             </button>
           )}
         </div>
@@ -2372,6 +2456,27 @@ const EquityPage: React.FC = () => {
               <option value="target_met">🎯 Target Met ({exitsTriggered})</option>
               <option value="near">🟡 Near / Above Range</option>
               <option value="expired">⛔ Expired Buys (WhatsApp Exit) ({expiredBuys})</option>
+            </select>
+
+            {/* Safe Zone Time-Window Cross Filter */}
+            <select
+              value={safeZoneFilter}
+              onChange={(e) => setSafeZoneFilter(e.target.value as any)}
+              className="filter-select"
+              style={{
+                fontWeight: 700,
+                borderColor: safeZoneFilter !== 'all' ? '#10b981' : undefined,
+                background: safeZoneFilter !== 'all' ? '#ecfdf5' : undefined,
+                color: safeZoneFilter !== 'all' ? '#047857' : undefined
+              }}
+              title="Filter by Safe Zone Entry Timing (Matches Notification Alerts)"
+            >
+              <option value="all">⚡ Safe Zone (All Times)</option>
+              <option value="1h">⚡ Crossed &lt; 1 hour ago</option>
+              <option value="3h">⚡ Crossed &lt; 3 hours ago</option>
+              <option value="5h">⚡ Crossed &lt; 5 hours ago</option>
+              <option value="24h">⚡ Crossed Today (&lt; 24h)</option>
+              <option value="safe_all">🟢 All in Safe Zone ({safeZoneCount})</option>
             </select>
 
             {/* Multi-Sort Dropdown */}
@@ -3351,145 +3456,192 @@ const EquityPage: React.FC = () => {
                   const cardClass = isBuy ? 'buy-card' : isSell ? 'sell-card' : 'watch-card';
                   const star = Number(sig.rating || 0);
                   const isResolvingThis = resolvingId === sig.id;
+                  const isExpanded = Boolean(expandedCardIds[sig.id]);
+                  const isTooltipOpen = activeTooltipId === sig.id;
+                  const safeZoneBadge = getSafeZoneCrossBadge(sig);
+
+                  const shortStatusText = sig.isExpired 
+                    ? '⛔ EXPIRED' 
+                    : (sig.status === 'IN_BUY_RANGE' ? '🟢 In Range' 
+                    : (sig.status === 'TRIGGERED' ? '🎯 Exit Met' 
+                    : (sig.status === 'ABOVE_ENTRY' ? '⚠️ Above Range' 
+                    : (sig.status === 'SL_HIT' ? '🛑 SL Hit' 
+                    : (sig.status === 'TGT1_HIT' ? '🏆 Tgt Met' 
+                    : (sig.status || 'Active'))))));
 
                   return (
-                    <div key={sig.id} className={`mobile-signal-card ${cardClass}`}>
-                      {/* Top Row: Symbol, Stars, Action & Source Badge */}
-                      <div className="mobile-card-top-row">
-                        <div className="mobile-card-title-group">
-                          <div className="mobile-card-symbol-line">
-                            <span className="mobile-card-symbol">{sig.symbol}</span>
-                            {star > 0 && !(sig.isExitCall || ['SELL', 'EXIT', 'COMPLETE_EXIT', 'PARTIAL_EXIT', 'REMOVED_FROM_WATCHLIST'].includes(sig.action) || sig.isExpired) && (
-                              <span className="mobile-card-stars">
-                                {'⭐'.repeat(star)} ({star}★)
-                              </span>
-                            )}
-                            {star > 0 && (sig.isExitCall || ['SELL', 'EXIT', 'COMPLETE_EXIT', 'PARTIAL_EXIT', 'REMOVED_FROM_WATCHLIST'].includes(sig.action) || sig.isExpired) && (
-                              <span style={{ fontSize: '11px', color: '#94a3b8', fontWeight: 600 }}>
-                                (Prior {star}★)
-                              </span>
-                            )}
-                          </div>
-                          <span className="mobile-card-company">{sig.companyName}</span>
-                        </div>
-                        <div className="mobile-card-badges">
+                    <div key={sig.id} className={`mobile-signal-card ${cardClass} ${isExpanded ? 'is-expanded' : 'is-compact'}`}>
+                      {/* Compact Header Line */}
+                      <div className="mobile-card-compact-header">
+                        <div className="mobile-card-primary-info">
+                          <span className="mobile-card-symbol">{sig.symbol}</span>
+                          {star > 0 && !(sig.isExitCall || ['SELL', 'EXIT', 'COMPLETE_EXIT', 'PARTIAL_EXIT', 'REMOVED_FROM_WATCHLIST'].includes(sig.action) || sig.isExpired) && (
+                            <span className="mobile-card-stars">{'⭐'.repeat(star)} ({star}★)</span>
+                          )}
+                          {star > 0 && (sig.isExitCall || ['SELL', 'EXIT', 'COMPLETE_EXIT', 'PARTIAL_EXIT', 'REMOVED_FROM_WATCHLIST'].includes(sig.action) || sig.isExpired) && (
+                            <span style={{ fontSize: '10px', color: '#94a3b8', fontWeight: 600 }}>({star}★ prior)</span>
+                          )}
                           <span className={`badge-action ${sig.action?.toLowerCase() || 'watch'}`}>
                             {sig.action}
                           </span>
                           {(sig.whatsappGroup === 'Watchlist' || sig.source?.toLowerCase().includes('watchlist')) ? (
-                            <span className="source-watchlist-pill" style={{ background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0', padding: '2px 6px', borderRadius: '4px', fontWeight: 700, fontSize: '10px' }}>
+                            <span className="source-watchlist-pill" style={{ background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0', padding: '1px 5px', borderRadius: '4px', fontWeight: 700, fontSize: '9px' }}>
                               📋 Watchlist
                             </span>
                           ) : (sig.whatsappGroup === 'SOIC' || sig.source?.toLowerCase().includes('soic')) ? (
-                            <span className="source-soic-pill" style={{ background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', padding: '2px 6px', borderRadius: '4px', fontWeight: 700, fontSize: '10px' }}>
+                            <span className="source-soic-pill" style={{ background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', padding: '1px 5px', borderRadius: '4px', fontWeight: 700, fontSize: '9px' }}>
                               ⚡ SOIC
                             </span>
                           ) : (
-                            <span className="source-secondary-pill" style={{ fontSize: '10px', padding: '2px 6px' }}>
+                            <span className="source-secondary-pill" style={{ fontSize: '9px', padding: '1px 5px' }}>
                               {sig.sourceLabel || sig.source}
                             </span>
                           )}
                         </div>
+
+                        {/* Right: Compact Status Pill & Action Buttons */}
+                        <div className="mobile-card-action-cluster">
+                          <div className="status-with-info-cluster">
+                            <span className={`badge-status-compact ${sig.isExpired ? 'expired' : (sig.status?.toLowerCase() || 'active')}`}>
+                              {shortStatusText}
+                            </span>
+                            <button
+                              type="button"
+                              className={`btn-info-icon ${isTooltipOpen ? 'active' : ''}`}
+                              onClick={(e) => toggleCardTooltip(sig.id, e)}
+                              title="Click for full status explanation & history"
+                            >
+                              ⓘ
+                            </button>
+                          </div>
+                          <button
+                            type="button"
+                            className="btn-toggle-show-more"
+                            onClick={() => toggleCardExpanded(sig.id)}
+                            title={isExpanded ? 'Collapse extra details' : 'Expand full details'}
+                          >
+                            {isExpanded ? 'Less ▴' : 'More ▾'}
+                          </button>
+                        </div>
                       </div>
 
-                      {/* Prices Grid: Entry vs Live CMP */}
-                      <div className="mobile-card-prices-grid">
-                        <div className="mobile-price-box">
-                          <span className="mobile-price-label">
-                            {sig.action === 'BUY' ? 'Buy Upto / Level' : 'Exit Level'}
-                          </span>
-                          <span className="mobile-price-val">
-                            ₹{sig.entryPrice || sig.entryMax || sig.entryMin || '-'}
-                          </span>
+                      {/* Pricing Row (Single compact row) */}
+                      <div className="mobile-card-compact-prices">
+                        <div className="compact-price-item">
+                          <span className="compact-price-label">{sig.action === 'BUY' ? 'Call Lvl:' : 'Exit Lvl:'}</span>
+                          <span className="compact-price-value">₹{sig.entryPrice || sig.entryMax || sig.entryMin || '-'}</span>
                         </div>
-                        <div className="mobile-price-box">
-                          <span className="mobile-price-label">Live CMP</span>
-                          <span className="mobile-price-val" style={{ display: 'flex', alignItems: 'baseline', gap: '4px', flexWrap: 'wrap' }}>
+                        <span className="compact-price-divider">•</span>
+                        <div className="compact-price-item">
+                          <span className="compact-price-label">Live CMP:</span>
+                          <span className="compact-price-value" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                             {sig.currentCMP ? (
                               <>
                                 <span>₹{sig.currentCMP}</span>
                                 {sig.dayChangePercent !== undefined && sig.dayChangePercent !== null && (
-                                  <span className={`cmp-change ${sig.dayChangePercent >= 0 ? 'pos' : 'neg'}`} style={{ fontSize: '11px', fontWeight: 600 }}>
+                                  <span className={`cmp-change ${sig.dayChangePercent >= 0 ? 'pos' : 'neg'}`} style={{ fontSize: '11px', fontWeight: 700 }}>
                                     ({sig.dayChangePercent >= 0 ? '+' : ''}{sig.dayChangePercent}%)
                                   </span>
                                 )}
                               </>
                             ) : (
-                              <span style={{ fontSize: '13px', color: '#9ca3af' }}>Pending</span>
+                              <span style={{ fontSize: '12px', color: '#9ca3af' }}>Pending</span>
                             )}
                           </span>
-                          {sig.cmpUpdatedAt && (
-                            <span style={{ fontSize: '10px', color: '#94a3b8', marginTop: '1px' }}>
-                              {new Date(sig.cmpUpdatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                            </span>
-                          )}
                         </div>
+                        {safeZoneBadge && (
+                          <div className="compact-safe-zone-tag">
+                            {safeZoneBadge.label}
+                          </div>
+                        )}
                       </div>
 
-                      {/* Status Banner */}
-                      <div className="mobile-card-status-banner">
-                        <div className="mobile-status-text">
-                          <span className={`badge-status ${sig.isExpired ? 'expired' : (sig.status?.toLowerCase() || 'active')}`}>
-                            {sig.isExpired ? '⛔ BUY EXPIRED' : (sig.statusReason || sig.status)}
-                          </span>
-                          {sig.previousStatus && sig.previousStatus !== sig.status && (
-                            <span className="state-changed-pill">
-                              🔄 Was: {sig.previousStatus}
-                            </span>
-                          )}
-                          {sig.isExpired && (
-                            <span className="expired-pill" title="WhatsApp exit issued. Buy is expired unless reinitiated in WhatsApp.">
-                              🛑 Exit Active
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Bottom Footer: Source Reference Proof & Actions */}
-                      <div className="mobile-card-meta-row">
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <button
-                            type="button"
-                            className="btn-sources-badge"
-                            onClick={() => setSelectedStockForSources(sig)}
-                            title="Click to view source reference"
-                            style={{ padding: '4px 8px', fontSize: '11px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                          >
-                            <span>📑</span> {getSourceRefButtonLabel(sig)}
-                          </button>
-                          <span style={{ fontSize: '11px', color: '#64748b', fontWeight: 500 }}>
-                            {sig.callType || 'Core'}
-                          </span>
-                        </div>
-
-                        <div>
-                          {sig.requiresClarification ? (
-                            isResolvingThis ? (
-                              <div style={{ display: 'flex', gap: '4px' }}>
-                                <input 
-                                  type="text" 
-                                  placeholder="Ticker"
-                                  value={resolvedTickerInput}
-                                  onChange={(e) => setResolvedTickerInput(e.target.value)}
-                                  style={{ width: '70px', padding: '2px 4px', fontSize: '11px' }}
-                                />
-                                <button className="btn-primary" style={{ padding: '2px 6px', fontSize: '11px' }} onClick={() => handleResolveClarification(sig.id)}>Save</button>
-                                <button className="btn-outline" style={{ padding: '2px 6px', fontSize: '11px' }} onClick={() => setResolvingId(null)}>✕</button>
+                      {/* 'i' Info Tooltip / Callout (Opened via ⓘ icon) */}
+                      {isTooltipOpen && (
+                        <div className="mobile-card-tooltip-popover">
+                          <div className="tooltip-header">
+                            <span style={{ fontWeight: 700, fontSize: '11px' }}>Status & Transition Details</span>
+                            <button type="button" className="btn-close-tooltip" onClick={(e) => toggleCardTooltip(sig.id, e)}>✕</button>
+                          </div>
+                          <div className="tooltip-body">
+                            <p className="tooltip-reason">{sig.statusReason || 'Signal currently tracked against live market CMP.'}</p>
+                            {sig.previousStatus && sig.previousStatus !== sig.status && (
+                              <div className="tooltip-history-row">
+                                <span className="tooltip-badge-pill">🔄 State Transition: <strong>{sig.previousStatus}</strong> ➔ <strong>{sig.status}</strong></span>
                               </div>
-                            ) : (
+                            )}
+                            {safeZoneBadge && (
+                              <div className="tooltip-history-row">
+                                <span className="tooltip-badge-pill" style={{ background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0' }}>
+                                  {safeZoneBadge.label}
+                                </span>
+                              </div>
+                            )}
+                            {sig.isExpired && (
+                              <div className="tooltip-history-row" style={{ color: '#b91c1c', fontSize: '11px', marginTop: '4px' }}>
+                                🛑 WhatsApp exit issued. Buy is expired unless reinitiated in WhatsApp.
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Expandable Details Drawer (Opened via "Show More ▾") */}
+                      {isExpanded && (
+                        <div className="mobile-card-expandable-drawer">
+                          <div className="drawer-row">
+                            <span className="drawer-label">Company:</span>
+                            <span className="drawer-val font-semibold">{sig.companyName || sig.symbol}</span>
+                          </div>
+                          <div className="drawer-row">
+                            <span className="drawer-label">Horizon / Call:</span>
+                            <span className="drawer-val">{sig.callType || 'SWING'} {sig.timeHorizon ? `(${sig.timeHorizon})` : ''}</span>
+                          </div>
+                          {sig.target1 && (
+                            <div className="drawer-row">
+                              <span className="drawer-label">Target:</span>
+                              <span className="drawer-val">₹{sig.target1}</span>
+                            </div>
+                          )}
+                          {sig.stopLoss && (
+                            <div className="drawer-row">
+                              <span className="drawer-label">Stop Loss:</span>
+                              <span className="drawer-val">₹{sig.stopLoss}</span>
+                            </div>
+                          )}
+                          <div className="drawer-footer-actions">
+                            <button
+                              type="button"
+                              className="btn-sources-badge"
+                              onClick={() => setSelectedStockForSources(sig)}
+                              title="Click to view comparative sources"
+                            >
+                              <span>📑</span> {getSourceRefButtonLabel(sig)}
+                            </button>
+                            {sig.requiresClarification && (
                               <button 
-                                className="btn-outline"
-                                style={{ borderColor: '#d97706', color: '#b45309', fontSize: '11px', padding: '3px 8px', borderRadius: '6px' }}
-                                onClick={() => { setResolvingId(sig.id); setResolvedTickerInput(sig.symbol); }}
+                                className="btn-resolve-pill"
+                                onClick={() => setResolvingId(sig.id)}
                               >
-                                Resolve Ticker
+                                ✏️ Resolve Ticker
                               </button>
-                            )
-                          ) : (
-                            <span style={{ color: '#10b981', fontSize: '12px', fontWeight: 600 }}>✓ Synced</span>
+                            )}
+                          </div>
+                          {sig.requiresClarification && isResolvingThis && (
+                            <div style={{ display: 'flex', gap: '4px', marginTop: '8px' }}>
+                              <input 
+                                type="text" 
+                                placeholder="Ticker (e.g. MOTHERSON)"
+                                value={resolvedTickerInput}
+                                onChange={(e) => setResolvedTickerInput(e.target.value)}
+                                style={{ width: '110px', padding: '3px 6px', fontSize: '12px' }}
+                              />
+                              <button className="btn-primary" style={{ padding: '3px 8px', fontSize: '12px' }} onClick={() => handleResolveClarification(sig.id)}>Save</button>
+                              <button className="btn-outline" style={{ padding: '3px 8px', fontSize: '12px' }} onClick={() => setResolvingId(null)}>✕</button>
+                            </div>
                           )}
                         </div>
-                      </div>
+                      )}
                     </div>
                   );
                 })}
@@ -3594,6 +3746,16 @@ const EquityPage: React.FC = () => {
                                 </span>
                               </div>
                             )}
+                            {(() => {
+                              const sz = getSafeZoneCrossBadge(sig);
+                              return sz ? (
+                                <div style={{ marginTop: '4px' }}>
+                                  <span className="compact-safe-zone-tag">
+                                    {sz.label}
+                                  </span>
+                                </div>
+                              ) : null;
+                            })()}
                           </td>
                           <td>
                             <div style={{ fontSize: '12px', color: '#4b5563', lineHeight: 1.3 }}>

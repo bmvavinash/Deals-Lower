@@ -140,8 +140,14 @@ function parseStockMessage(rawText, meta = {}) {
   function flushCurrentItem() {
     if (currentItem.companyName && (currentItem.price || currentItem.action || defaultAction)) {
       const normalized = normalizeSymbol(currentItem.companyName);
-      const symbol = (normalized.symbol || currentItem.companyName.toUpperCase().replace(/[^A-Z0-9&-]/g, '')).trim();
+      let symbol = (normalized.symbol || currentItem.companyName.toUpperCase().replace(/[^A-Z0-9&-]/g, '')).trim();
       
+      // If symbol exceeds standard ticker length (e.g. unmapped multi-word company name), derive candidate for clarification
+      if (!normalized.isMapped && symbol.length > 15) {
+        const firstToken = currentItem.companyName.trim().split(/[\s-]+/)[0].toUpperCase().replace(/[^A-Z0-9]/g, '');
+        symbol = (firstToken && firstToken.length >= 2 && firstToken.length <= 15) ? firstToken : symbol.slice(0, 15);
+      }
+
       // Reject non-ticker words or deals chatter
       if (!symbol || symbol.length < 2 || symbol.length > 15 || NON_TICKER_BLACKLIST.has(symbol) || symbol.includes('WHEREWEEXPECT') || symbol.includes('MAXQTY')) {
         logger.debug(`Rejected non-ticker candidate: "${symbol}"`);
@@ -212,15 +218,21 @@ function parseStockMessage(rawText, meta = {}) {
       continue;
     }
     if (/^(?:partial\s+exit(?:\s*\(\d+%\))?|partial\s+sell):?$/i.test(line)) {
-      if (currentItem.companyName && (currentItem.price || currentItem.action)) flushCurrentItem();
-      currentItem.action = 'PARTIAL_EXIT';
-      currentItem.rawLines.push(rawLine);
+      if (currentItem.companyName) {
+        currentItem.action = 'PARTIAL_EXIT';
+        currentItem.rawLines.push(rawLine);
+      } else {
+        defaultAction = 'PARTIAL_EXIT';
+      }
       continue;
     }
     if (/^(?:complete\s+exit|full\s+exit|exit):?$/i.test(line)) {
-      if (currentItem.companyName && (currentItem.price || currentItem.action)) flushCurrentItem();
-      currentItem.action = 'COMPLETE_EXIT';
-      currentItem.rawLines.push(rawLine);
+      if (currentItem.companyName) {
+        currentItem.action = 'COMPLETE_EXIT';
+        currentItem.rawLines.push(rawLine);
+      } else {
+        defaultAction = 'COMPLETE_EXIT';
+      }
       continue;
     }
     if (/^(?:reinitiate|re-initiate|re\s*intiate|re-enter|re\s+enter|fresh\s+buy|buy\s+again):?$/i.test(line)) {

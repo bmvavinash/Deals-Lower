@@ -486,7 +486,9 @@ async function saveSignals(signals) {
     if (!sig.symbol) continue;
     const sym = (sig.symbol || '').toUpperCase().trim();
     if (isBogusTicker(sym)) continue;
-    if ((sig.source || '').includes('Deals Global') || /loot|flipkart|amazon|combo\s+pack|\bmrp\s*:/i.test(sig.rawText || '')) continue;
+    const src = (sig.source || '').toLowerCase();
+    const grp = (sig.whatsappGroup || sig.sourceGroup || '').toLowerCase();
+    if (src.includes('deals global') || /loot|flipkart|amazon|combo\s+pack|\bmrp\s*:/i.test(sig.rawText || '')) continue;
 
     const id = getDeterministicSignalId(sig);
     const priority = sig.sourcePriority || getSourcePriority(sig.source);
@@ -558,6 +560,14 @@ async function saveSignals(signals) {
       (resolvedGroup === 'SOIC' ? 'WhatsApp (SOIC)' : 
       (isSourceOfTruth ? 'WhatsApp (Source of Truth)' : (priority === 2 ? 'Google Sheet (Secondary)' : 'Telegram'))));
 
+    const isSafeZoneNow = (!isExpired && (
+      (finalAction === 'BUY' && (newStatus === 'IN_BUY_RANGE' || (finalEntryMax && sig.currentCMP && sig.currentCMP <= finalEntryMax))) ||
+      ((finalAction === 'SELL' || finalAction === 'EXIT' || finalAction === 'COMPLETE_EXIT' || finalAction === 'PARTIAL_EXIT') && (newStatus === 'TRIGGERED' || (finalEntryPrice && sig.currentCMP && sig.currentCMP >= finalEntryPrice)))
+    ));
+
+    const lastCrossedAt = sig.lastCrossedAt || (existing ? existing.lastCrossedAt : null) || (isSafeZoneNow ? (existing ? (existing.lastStatusChangedAt || existing.updatedAt) : new Date().toISOString()) : null);
+    const crossType = sig.crossType || (existing ? existing.crossType : null) || (isSafeZoneNow ? (finalAction === 'BUY' ? 'BUY_SAFE_ZONE' : 'EXIT_SAFE_ZONE') : null);
+
     const record = {
       ...(existing || {}),
       ...sig,
@@ -586,6 +596,9 @@ async function saveSignals(signals) {
       lastNotifiedStatus: sig.lastNotifiedStatus || (existing ? existing.lastNotifiedStatus : null),
       lastNotifiedAt: sig.lastNotifiedAt || (existing ? existing.lastNotifiedAt : null),
       lastNotifiedMsgHash: sig.lastNotifiedMsgHash || (existing ? existing.lastNotifiedMsgHash : null),
+      lastCrossedAt,
+      crossType,
+      isSafeZone: isSafeZoneNow,
       isExpired,
       isReinitiated,
       currentCMP: sig.currentCMP || (existing ? existing.currentCMP : null),
@@ -841,6 +854,14 @@ async function getAllSignals(filters = {}) {
     const resolvedSourceLabel = s.sourceLabel && !s.sourceLabel.includes('Source of Truth') ? s.sourceLabel :
       (resolvedGroup ? `WhatsApp (${resolvedGroup})` : (isTruth ? 'WhatsApp (Source of Truth)' : (s.source?.includes('Watchlist') ? 'Google Sheet: Watchlist' : s.source?.includes('Stock list') ? 'Google Sheet: Stock list' : s.source)));
 
+    const isSafeZoneNow = (!isExpired && (
+      (s.action === 'BUY' && (status === 'IN_BUY_RANGE' || (entryMax && s.currentCMP && s.currentCMP <= entryMax))) ||
+      ((s.action === 'SELL' || s.action === 'EXIT' || s.action === 'COMPLETE_EXIT' || s.action === 'PARTIAL_EXIT') && (status === 'TRIGGERED' || (entryPrice && s.currentCMP && s.currentCMP >= entryPrice)))
+    ));
+
+    const lastCrossedAt = s.lastCrossedAt || (isSafeZoneNow ? (s.lastStatusChangedAt || s.cmpUpdatedAt || s.updatedAt || s.timestamp) : null);
+    const crossType = s.crossType || (isSafeZoneNow ? (s.action === 'BUY' ? 'BUY_SAFE_ZONE' : 'EXIT_SAFE_ZONE') : null);
+
     return {
       ...s,
       symbol: sym,
@@ -859,7 +880,10 @@ async function getAllSignals(filters = {}) {
       statusReason: statusReason || null,
       pnlPercent,
       isExpired,
-      isReinitiated
+      isReinitiated,
+      isSafeZone: isSafeZoneNow,
+      lastCrossedAt,
+      crossType
     };
   });
 
