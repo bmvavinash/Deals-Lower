@@ -190,10 +190,23 @@ const EquityPage: React.FC = () => {
   // Mobile actions collapsible drawer
   const [showMoreActions, setShowMoreActions] = useState(false);
 
-  // Responsive view mode: 'cards' on mobile screens by default, 'table' on desktop
-  const [viewMode, setViewMode] = useState<'cards' | 'table'>(() => 
-    typeof window !== 'undefined' && window.innerWidth <= 768 ? 'cards' : 'table'
-  );
+  // Responsive view mode: 'cards' on mobile/tablets by default (<= 1024px), 'table' on desktop, persisted in localStorage
+  const [viewMode, setViewMode] = useState<'cards' | 'table'>(() => {
+    try {
+      const saved = localStorage.getItem('equity_signals_view_mode');
+      if (saved === 'cards' || saved === 'table') return saved;
+      return typeof window !== 'undefined' && window.innerWidth <= 1024 ? 'cards' : 'table';
+    } catch {
+      return 'cards';
+    }
+  });
+
+  const handleSetViewMode = (mode: 'cards' | 'table') => {
+    setViewMode(mode);
+    try {
+      localStorage.setItem('equity_signals_view_mode', mode);
+    } catch {}
+  };
 
   // Refresh timer state (default: 15s high-frequency prioritized)
   const [autoRefreshIntervalSec, setAutoRefreshIntervalSec] = useState<number>(15);
@@ -2383,14 +2396,14 @@ const EquityPage: React.FC = () => {
           <div className="view-mode-toggle">
             <button 
               className={`view-mode-btn ${viewMode === 'cards' ? 'active' : ''}`}
-              onClick={() => setViewMode('cards')}
+              onClick={() => handleSetViewMode('cards')}
               title="Cards View (Best on Mobile)"
             >
               📱 Cards
             </button>
             <button 
               className={`view-mode-btn ${viewMode === 'table' ? 'active' : ''}`}
-              onClick={() => setViewMode('table')}
+              onClick={() => handleSetViewMode('table')}
               title="Table View (Best on Desktop)"
             >
               📋 Table
@@ -3287,6 +3300,35 @@ const EquityPage: React.FC = () => {
       ) : (
         /* 13. Signals Container: Supports both Touch Cards & Full Table */
         <div className={`signals-container view-${viewMode}`}>
+          {/* Header Bar with Live Signal Count and View Mode Switcher */}
+          <div className="signals-view-header">
+            <div className="signals-count-info">
+              <span className="signals-count-badge">{filteredSignals.length}</span>
+              <span className="signals-count-text">
+                {filteredSignals.length === 1 ? 'Trade Signal' : 'Trade Signals'}
+                {activeTab !== 'all' && ` • Tab: ${activeTab.toUpperCase()}`}
+              </span>
+            </div>
+            <div className="signals-view-switcher">
+              <button
+                type="button"
+                className={`view-switch-btn ${viewMode === 'cards' ? 'active' : ''}`}
+                onClick={() => handleSetViewMode('cards')}
+                title="Cards View (Zero horizontal scroll on mobile)"
+              >
+                📱 Cards
+              </button>
+              <button
+                type="button"
+                className={`view-switch-btn ${viewMode === 'table' ? 'active' : ''}`}
+                onClick={() => handleSetViewMode('table')}
+                title="Table View (Desktop / Spreadsheet)"
+              >
+                📋 Table
+              </button>
+            </div>
+          </div>
+
           {isLoading && signals.length === 0 ? (
             <div style={{ padding: '60px 20px', textAlign: 'center', color: '#4f46e5' }}>
               <div style={{ fontSize: '32px', marginBottom: '12px' }}>⏳</div>
@@ -3312,6 +3354,7 @@ const EquityPage: React.FC = () => {
 
                   return (
                     <div key={sig.id} className={`mobile-signal-card ${cardClass}`}>
+                      {/* Top Row: Symbol, Stars, Action & Source Badge */}
                       <div className="mobile-card-top-row">
                         <div className="mobile-card-title-group">
                           <div className="mobile-card-symbol-line">
@@ -3322,7 +3365,7 @@ const EquityPage: React.FC = () => {
                               </span>
                             )}
                             {star > 0 && (sig.isExitCall || ['SELL', 'EXIT', 'COMPLETE_EXIT', 'PARTIAL_EXIT', 'REMOVED_FROM_WATCHLIST'].includes(sig.action) || sig.isExpired) && (
-                              <span style={{ fontSize: '10px', color: '#94a3b8', fontWeight: 600 }}>
+                              <span style={{ fontSize: '11px', color: '#94a3b8', fontWeight: 600 }}>
                                 (Prior {star}★)
                               </span>
                             )}
@@ -3333,13 +3376,27 @@ const EquityPage: React.FC = () => {
                           <span className={`badge-action ${sig.action?.toLowerCase() || 'watch'}`}>
                             {sig.action}
                           </span>
+                          {(sig.whatsappGroup === 'Watchlist' || sig.source?.toLowerCase().includes('watchlist')) ? (
+                            <span className="source-watchlist-pill" style={{ background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0', padding: '2px 6px', borderRadius: '4px', fontWeight: 700, fontSize: '10px' }}>
+                              📋 Watchlist
+                            </span>
+                          ) : (sig.whatsappGroup === 'SOIC' || sig.source?.toLowerCase().includes('soic')) ? (
+                            <span className="source-soic-pill" style={{ background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', padding: '2px 6px', borderRadius: '4px', fontWeight: 700, fontSize: '10px' }}>
+                              ⚡ SOIC
+                            </span>
+                          ) : (
+                            <span className="source-secondary-pill" style={{ fontSize: '10px', padding: '2px 6px' }}>
+                              {sig.sourceLabel || sig.source}
+                            </span>
+                          )}
                         </div>
                       </div>
 
+                      {/* Prices Grid: Entry vs Live CMP */}
                       <div className="mobile-card-prices-grid">
                         <div className="mobile-price-box">
                           <span className="mobile-price-label">
-                            {sig.action === 'BUY' ? 'Buy Upto' : 'Target / Level'}
+                            {sig.action === 'BUY' ? 'Buy Upto / Level' : 'Exit Level'}
                           </span>
                           <span className="mobile-price-val">
                             ₹{sig.entryPrice || sig.entryMax || sig.entryMin || '-'}
@@ -3347,72 +3404,64 @@ const EquityPage: React.FC = () => {
                         </div>
                         <div className="mobile-price-box">
                           <span className="mobile-price-label">Live CMP</span>
-                          <span className="mobile-price-val" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                          <span className="mobile-price-val" style={{ display: 'flex', alignItems: 'baseline', gap: '4px', flexWrap: 'wrap' }}>
                             {sig.currentCMP ? (
                               <>
-                                ₹{sig.currentCMP}
+                                <span>₹{sig.currentCMP}</span>
                                 {sig.dayChangePercent !== undefined && sig.dayChangePercent !== null && (
-                                  <span className={`cmp-change ${sig.dayChangePercent >= 0 ? 'pos' : 'neg'}`} style={{ fontSize: '11px', margin: 0 }}>
+                                  <span className={`cmp-change ${sig.dayChangePercent >= 0 ? 'pos' : 'neg'}`} style={{ fontSize: '11px', fontWeight: 600 }}>
                                     ({sig.dayChangePercent >= 0 ? '+' : ''}{sig.dayChangePercent}%)
                                   </span>
                                 )}
                               </>
                             ) : (
-                              <span style={{ fontSize: '12px', color: '#9ca3af' }}>Pending</span>
+                              <span style={{ fontSize: '13px', color: '#9ca3af' }}>Pending</span>
                             )}
                           </span>
+                          {sig.cmpUpdatedAt && (
+                            <span style={{ fontSize: '10px', color: '#94a3b8', marginTop: '1px' }}>
+                              {new Date(sig.cmpUpdatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            </span>
+                          )}
                         </div>
                       </div>
 
-                      <div className="mobile-card-meta-row">
-                        <div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: '4px' }}>
-                            <span className={`badge-status ${sig.isExpired ? 'expired' : (sig.status?.toLowerCase() || 'active')}`} style={{ fontSize: '10px', padding: '2px 6px' }}>
-                              {sig.isExpired ? '⛔ BUY EXPIRED' : (sig.statusReason || sig.status)}
+                      {/* Status Banner */}
+                      <div className="mobile-card-status-banner">
+                        <div className="mobile-status-text">
+                          <span className={`badge-status ${sig.isExpired ? 'expired' : (sig.status?.toLowerCase() || 'active')}`}>
+                            {sig.isExpired ? '⛔ BUY EXPIRED' : (sig.statusReason || sig.status)}
+                          </span>
+                          {sig.previousStatus && sig.previousStatus !== sig.status && (
+                            <span className="state-changed-pill">
+                              🔄 Was: {sig.previousStatus}
                             </span>
-                            {sig.previousStatus && sig.previousStatus !== sig.status && (
-                              <span
-                                className="state-changed-pill"
-                                title={`State transitioned from ${sig.previousStatus} to ${sig.status}${sig.lastStatusChangedAt ? ' at ' + new Date(sig.lastStatusChangedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}`}
-                              >
-                                🔄 Was: {sig.previousStatus}
-                              </span>
-                            )}
-                            {sig.isExpired && (
-                              <span className="expired-pill" title="WhatsApp exit issued. Buy is expired unless reinitiated in WhatsApp.">
-                                🛑 Exit Active
-                              </span>
-                            )}
-                            {(sig.whatsappGroup === 'Watchlist' || sig.source?.toLowerCase().includes('watchlist')) ? (
-                              <span className="source-watchlist-pill" style={{ background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0', padding: '1px 5px', borderRadius: '4px', fontWeight: 600, fontSize: '10px' }}>
-                                📋 Watchlist{sig.conviction ? ` (${sig.conviction})` : ''}
-                              </span>
-                            ) : (sig.whatsappGroup === 'SOIC' || sig.source?.toLowerCase().includes('soic')) ? (
-                              <span className="source-soic-pill" style={{ background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', padding: '1px 5px', borderRadius: '4px', fontWeight: 600, fontSize: '10px' }}>
-                                ⚡ SOIC (Trade)
-                              </span>
-                            ) : sig.source?.toLowerCase().includes('whatsapp') ? (
-                              <span className="source-of-truth-pill">
-                                👑 WhatsApp (Source of Truth)
-                              </span>
-                            ) : (
-                              <span className="source-secondary-pill">
-                                📄 {sig.source}
-                              </span>
-                            )}
-                            <button
-                              type="button"
-                              className="btn-sources-badge"
-                              onClick={() => setSelectedStockForSources(sig)}
-                              title="Click to view source reference (WhatsApp message / Google Sheet screenshot)"
-                            >
-                              {getSourceRefButtonLabel(sig)}
-                            </button>
-                          </div>
-                          <span style={{ fontSize: '11px', color: '#64748b' }}>
-                            {sig.callType || 'General'}
+                          )}
+                          {sig.isExpired && (
+                            <span className="expired-pill" title="WhatsApp exit issued. Buy is expired unless reinitiated in WhatsApp.">
+                              🛑 Exit Active
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Bottom Footer: Source Reference Proof & Actions */}
+                      <div className="mobile-card-meta-row">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <button
+                            type="button"
+                            className="btn-sources-badge"
+                            onClick={() => setSelectedStockForSources(sig)}
+                            title="Click to view source reference"
+                            style={{ padding: '4px 8px', fontSize: '11px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                          >
+                            <span>📑</span> {getSourceRefButtonLabel(sig)}
+                          </button>
+                          <span style={{ fontSize: '11px', color: '#64748b', fontWeight: 500 }}>
+                            {sig.callType || 'Core'}
                           </span>
                         </div>
+
                         <div>
                           {sig.requiresClarification ? (
                             isResolvingThis ? (
@@ -3430,7 +3479,7 @@ const EquityPage: React.FC = () => {
                             ) : (
                               <button 
                                 className="btn-outline"
-                                style={{ borderColor: '#d97706', color: '#b45309', fontSize: '11px', padding: '2px 8px' }}
+                                style={{ borderColor: '#d97706', color: '#b45309', fontSize: '11px', padding: '3px 8px', borderRadius: '6px' }}
                                 onClick={() => { setResolvingId(sig.id); setResolvedTickerInput(sig.symbol); }}
                               >
                                 Resolve Ticker
