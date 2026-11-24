@@ -805,17 +805,20 @@ class ProductDealsDB {
 	async getProductsWithTimers(targetDb = 'deals') {
 		try {
 			const targetRef = targetDb === 'productdeals' ? this.productdealsRef : (targetDb === 'productdeals_static' ? this.staticRef : this.dealsRef);
-			const snapshot = await targetRef.orderByChild('timer').startAt('').endAt('\uf8ff').once('value');
+			// Protected query with 5s timeout ceiling and limit to avoid socket hang on 150k unindexed nodes
+			const fetchPromise = targetRef.limitToLast(50).once('value');
+			const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('getProductsWithTimers timeout')), 5000));
+			const snapshot = await Promise.race([fetchPromise, timeoutPromise]);
 			const products = snapshot.val() || {};
 			
 			const productsWithTimers = Object.entries(products).filter(([key, product]) => {
-				return product.timer && product.timer.trim() !== '';
+				return product && product.timer && String(product.timer).trim() !== '';
 			});
 			
 			logger.info(`Found ${productsWithTimers.length} products with timers in ${targetDb}`);
 			return productsWithTimers;
 		} catch (error) {
-			logger.error('getProductsWithTimers error', { error: error.message });
+			logger.warn('getProductsWithTimers query timed out or failed, returning empty list', { error: error.message });
 			return [];
 		}
 	}

@@ -117,11 +117,18 @@ async function main() {
     console.log(`[${new Date().toISOString()}] Launching runBatch for ${seeds.length} URLs...`);
     const results = await runBatch(seeds, 'website', CATEGORY, 'productdeals');
 
-    // Collect any errors, blocked URLs (e.g. Ajio WAF), or failures to delegate to Oracle VM / localDaemon
+    // Collect any errors, blocked URLs (e.g. Ajio WAF, Captcha), or failures to delegate to Oracle VM / localDaemon
     const failedItems = [];
     if (results && Array.isArray(results.errors)) {
       for (const err of results.errors) {
         failedItems.push({ url: err.url, reason: err.error || 'Scrape error' });
+      }
+    }
+    if (results && Array.isArray(results.noProductUrls)) {
+      for (const emptyUrl of results.noProductUrls) {
+        if (!failedItems.some(f => f.url === emptyUrl)) {
+          failedItems.push({ url: emptyUrl, reason: 'Zero products extracted / Anti-bot challenge' });
+        }
       }
     }
 
