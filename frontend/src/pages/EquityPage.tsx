@@ -1298,11 +1298,12 @@ const EquityPage: React.FC = () => {
       if (activeTab === 'actionable' && !(s.status === 'TRIGGERED' || s.status === 'IN_BUY_RANGE')) return false;
       if (activeTab === 'clarifications' && !s.requiresClarification) return false;
 
-      // Sub-filter: Star Rating
+      // Sub-filter: Star Rating (Only active BUY calls can be high-star rated; exited/expired stocks are excluded)
       const star = Number(s.rating || 0);
-      if (ratingFilter === '4plus' && star < 4) return false;
-      if (ratingFilter === '3plus' && star < 3) return false;
-      if (ratingFilter === 'sub3' && (star >= 3 || star === 0)) return false;
+      const isExit = s.isExitCall || ['SELL', 'EXIT', 'COMPLETE_EXIT', 'PARTIAL_EXIT', 'REMOVED_FROM_WATCHLIST'].includes(s.action) || s.isExpired;
+      if (ratingFilter === '4plus' && (star < 4 || isExit)) return false;
+      if (ratingFilter === '3plus' && (star < 3 || isExit)) return false;
+      if (ratingFilter === 'sub3' && (star >= 3 || star === 0 || isExit)) return false;
 
       // Sub-filter: Horizon / Call Type
       if (horizonFilter === 'positional' && s.callType !== 'POSITIONAL') return false;
@@ -3315,9 +3316,14 @@ const EquityPage: React.FC = () => {
                         <div className="mobile-card-title-group">
                           <div className="mobile-card-symbol-line">
                             <span className="mobile-card-symbol">{sig.symbol}</span>
-                            {star > 0 && (
+                            {star > 0 && !(sig.isExitCall || ['SELL', 'EXIT', 'COMPLETE_EXIT', 'PARTIAL_EXIT', 'REMOVED_FROM_WATCHLIST'].includes(sig.action) || sig.isExpired) && (
                               <span className="mobile-card-stars">
                                 {'⭐'.repeat(star)} ({star}★)
+                              </span>
+                            )}
+                            {star > 0 && (sig.isExitCall || ['SELL', 'EXIT', 'COMPLETE_EXIT', 'PARTIAL_EXIT', 'REMOVED_FROM_WATCHLIST'].includes(sig.action) || sig.isExpired) && (
+                              <span style={{ fontSize: '10px', color: '#94a3b8', fontWeight: 600 }}>
+                                (Prior {star}★)
                               </span>
                             )}
                           </div>
@@ -3483,7 +3489,11 @@ const EquityPage: React.FC = () => {
                             </div>
                           </td>
                           <td>
-                            {star > 0 ? (
+                            {(sig.isExitCall || ['SELL', 'EXIT', 'COMPLETE_EXIT', 'PARTIAL_EXIT', 'REMOVED_FROM_WATCHLIST'].includes(sig.action) || sig.isExpired) ? (
+                              <span style={{ color: '#94a3b8', fontSize: '11px', fontWeight: 600 }} title={`Exit call provided. Prior rating: ${star}★`}>
+                                {star > 0 ? `(Prior ${star}★)` : '-'}
+                              </span>
+                            ) : star > 0 ? (
                               <span style={{ 
                                 fontWeight: 700, 
                                 color: star >= 4 ? '#d97706' : star === 3 ? '#16a34a' : '#64748b' 
@@ -3884,7 +3894,7 @@ const EquityPage: React.FC = () => {
 
             <div style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '14px', overflowY: 'auto' }}>
               <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: '10px 14px', borderRadius: '8px', fontSize: '12px', color: '#166534' }}>
-                💡 <strong>Zero-Typing Lists Navigation:</strong> The scraper switches directly to the <strong>&quot;Stock&quot;</strong> list pill below the search bar on WhatsApp Web and clicks the group natively, avoiding search glitches.
+                💡 <strong>Persistent Database Storage:</strong> Signals and updates are loaded directly from the database and displayed instantly. Live scraping via Chrome is only needed on-demand when fresh WhatsApp messages or watchlist images arrive.
               </div>
 
               {/* Group 1: SOIC 3yr Research */}

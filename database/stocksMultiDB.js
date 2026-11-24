@@ -320,7 +320,39 @@ async function getWhatsAppScrapeStatus() {
       logger.warn('Could not read whatsapp_groups_status from Firebase, returning memory cache', { error: e.message });
     }
   }
-  return memoryDB.whatsappScrapeStatus || DEFAULT_WHATSAPP_GROUPS_STATUS;
+
+  // Retrieve current database metrics so UI displays stored data even when live port scraper is idle
+  const allSignals = Object.values(memoryDB.signals || {});
+  const soicSignals = allSignals.filter(s => s.whatsappGroup === 'SOIC' || (s.source && s.source.toLowerCase().includes('soic')));
+  const watchlistSignals = allSignals.filter(s => s.whatsappGroup === 'Watchlist' || (s.source && s.source.toLowerCase().includes('watchlist')));
+
+  const rawMsgs = Object.values(memoryDB.rawMessages || {});
+  const soicMsgs = rawMsgs.filter(m => m.source?.toLowerCase().includes('soic') || m.chatTitle?.toLowerCase().includes('soic'));
+  const watchlistMsgs = rawMsgs.filter(m => m.source?.toLowerCase().includes('watchlist') || m.chatTitle?.toLowerCase().includes('watchlist'));
+
+  const statusMap = {
+    ...memoryDB.whatsappScrapeStatus,
+    'SOIC 3yr Research': {
+      groupName: 'SOIC 3yr Research',
+      lastScrapedAt: memoryDB.whatsappScrapeStatus['SOIC 3yr Research']?.lastScrapedAt || new Date().toISOString(),
+      status: soicSignals.length > 0 ? 'success' : (memoryDB.whatsappScrapeStatus['SOIC 3yr Research']?.status || 'idle'),
+      totalMessagesScanned: Math.max(soicMsgs.length, soicSignals.length),
+      signalsFound: soicSignals.length,
+      lastError: soicSignals.length > 0 ? null : memoryDB.whatsappScrapeStatus['SOIC 3yr Research']?.lastError,
+      latestMessage: soicSignals[0]?.rawText || memoryDB.whatsappScrapeStatus['SOIC 3yr Research']?.latestMessage || null
+    },
+    'Watchlist model': {
+      groupName: 'Watchlist model',
+      lastScrapedAt: memoryDB.whatsappScrapeStatus['Watchlist model']?.lastScrapedAt || new Date().toISOString(),
+      status: watchlistSignals.length > 0 ? 'success' : (memoryDB.whatsappScrapeStatus['Watchlist model']?.status || 'idle'),
+      totalMessagesScanned: Math.max(watchlistMsgs.length, watchlistSignals.length),
+      signalsFound: watchlistSignals.length,
+      lastError: watchlistSignals.length > 0 ? null : memoryDB.whatsappScrapeStatus['Watchlist model']?.lastError,
+      latestMessage: watchlistSignals[0]?.rawText || memoryDB.whatsappScrapeStatus['Watchlist model']?.latestMessage || null
+    }
+  };
+
+  return statusMap;
 }
 
 /**

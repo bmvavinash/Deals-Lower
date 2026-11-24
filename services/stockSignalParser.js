@@ -42,6 +42,10 @@ const NOISE_LINE_PATTERNS = [
   /\bmax\s+quantity\b/i,
   /\bbuy\s+(?:fast|now)\b/i,
   /\blowest\s+price\b/i,
+  /\b(?:auto|banking|pharma|it|infra|metal)\s+sector\b/i,
+  /\bfor\s+auto\s+sector\b/i,
+  /\bglobal\s+watchlist\b/i,
+  /\bsageone\s+flagship\b/i,
   /https?:\/\//i
 ];
 
@@ -49,7 +53,9 @@ const NON_TICKER_BLACKLIST = new Set([
   'FAST', 'NOW', 'MAX', 'QUANTITY', 'MAXQUANTITY', 'MAXQTY', 'LOOT', 'DEAL', 'DEALS',
   'GIFTING', 'DIWALI', 'PACK', 'BUY', 'SELL', 'CALL', 'STOCK', 'SHARE', 'MARKET',
   'INDEX', 'ALERT', 'NOTE', 'UPDATE', 'CHECK', 'WAIT', 'HOLD', 'EXIT', 'ENTRY',
-  'ZONE', 'RANGE', 'CHART', 'GRAPH', 'TODAY', 'SOON', 'HERE', 'FREE', 'BEST'
+  'ZONE', 'RANGE', 'CHART', 'GRAPH', 'TODAY', 'SOON', 'HERE', 'FREE', 'BEST',
+  'ABOVE', 'BELOW', 'UPTO', 'SECTOR', 'AUTOSECTOR', 'GLOBAL', 'WATCHLIST', 'PRICE',
+  'TARGET', 'STAR', 'STARS', 'RATING', 'LEVEL', 'PRICEUPTO', 'BUYUPTO', 'SELLABOVE'
 ]);
 
 /**
@@ -186,33 +192,38 @@ function parseStockMessage(rawText, meta = {}) {
     };
   }
 
-  // Pre-clean: strip markdown decorators for robust line matching
+  // Pre-clean: strip markdown decorators and WhatsApp copy/export timestamps for robust line matching
   for (let i = 0; i < allLines.length; i++) {
     const rawLine = allLines[i];
-    const line = rawLine.replace(/[*_~`]/g, '').trim();
+    let line = rawLine.replace(/[*_~`]/g, '').trim();
+
+    // Strip WhatsApp / Telegram forwarded headers like "[11/16, 7:05 PM] Dps Son Abhilash: "
+    line = line.replace(/^\[?\d{1,2}[\/.-]\d{1,2}(?:[\/.-]\d{2,4})?,\s*\d{1,2}:\d{2}(?::\d{2})?\s*(?:[ap]\.?m\.?)?\]?\s*(?:-\s*)?[^:]*:\s*/i, '').trim();
 
     // 1. Directives: update defaultAction
     if (/^stocks?\s+to\s+sell:?$/i.test(line)) {
+      if (currentItem.companyName && (currentItem.price || currentItem.action)) flushCurrentItem();
       defaultAction = 'SELL';
       continue;
     }
-    if (/^new\s+stocks?:?$/i.test(line)) {
+    if (/^(?:new\s+stocks?(?:\s+to\s+buy|\s+recommendations?)?|price\s+range\s+and\s+star\s+rating\s+upgrade|star\s+rating\s+upgrade):?$/i.test(line)) {
+      if (currentItem.companyName && (currentItem.price || currentItem.action)) flushCurrentItem();
       defaultAction = 'BUY';
       continue;
     }
-    if (/^partial\s+exit:?$/i.test(line)) {
+    if (/^(?:partial\s+exit(?:\s*\(\d+%\))?|partial\s+sell):?$/i.test(line)) {
       if (currentItem.companyName && (currentItem.price || currentItem.action)) flushCurrentItem();
       currentItem.action = 'PARTIAL_EXIT';
       currentItem.rawLines.push(rawLine);
       continue;
     }
-    if (/^complete\s+exit:?$/i.test(line)) {
+    if (/^(?:complete\s+exit|full\s+exit|exit):?$/i.test(line)) {
       if (currentItem.companyName && (currentItem.price || currentItem.action)) flushCurrentItem();
       currentItem.action = 'COMPLETE_EXIT';
       currentItem.rawLines.push(rawLine);
       continue;
     }
-    if (/^(?:reinitiate|re-initiate|re-enter|re\s+enter|fresh\s+buy|buy\s+again):?$/i.test(line)) {
+    if (/^(?:reinitiate|re-initiate|re\s*intiate|re-enter|re\s+enter|fresh\s+buy|buy\s+again):?$/i.test(line)) {
       if (currentItem.companyName && (currentItem.price || currentItem.action)) flushCurrentItem();
       defaultAction = 'REINITIATE';
       continue;
@@ -225,9 +236,9 @@ function parseStockMessage(rawText, meta = {}) {
     }
 
     // 2b. Rating Check (Early check so ratings on previous or subsequent lines attach properly)
-    const ratingMatch = line.match(/(?:reduced\s+to\s+)?(\d+(?:\.\d+)?)\s*star|(?:star\s+)?rating\s*[-:]?\s*(\d+(?:\.\d+)?)/i);
+    const ratingMatch = line.match(/(?:star\s*(?:rating)?|rating)\s*(?:[-:]|upgraded\s+to|reduced\s+to)?\s*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*star|\b(\d+(?:\.\d+)?)\s*\*/i);
     if (ratingMatch) {
-      currentItem.rating = parseFloat(ratingMatch[1] || ratingMatch[2]);
+      currentItem.rating = parseFloat(ratingMatch[1] || ratingMatch[2] || ratingMatch[3]);
       currentItem.rawLines.push(rawLine);
       continue;
     }
@@ -291,8 +302,13 @@ function parseStockMessage(rawText, meta = {}) {
     }
 
     // 6. CMP / Entry Level Check
-    const entryMatch = line.match(/^(?:CMP|ENTRY|BUY\s*RANGE|PRICE|LEVEL)\s*[:\-]?\s*(?:₹\s*)?([\d,]+(?:\.\d+)?)/i);
+    const entryMatch = line.match(/^(?:CMP|ENTRY|BUY\s*RANGE|BUYING\s*RANGE|PRICE(?:\s*RANGE)?|SELL\s*RANGE|LEVEL)\s*(?:[-:\s]|upto|up\s*to|above|below|at|upgraded\s+to|increased\s+to|revised\s+to)*\s*(?:₹\s*)?([\d,]+(?:\.\d+)?)/i);
     if (entryMatch) {
+      if (/buy/i.test(line)) {
+        currentItem.action = 'BUY';
+      } else if (/sell/i.test(line)) {
+        currentItem.action = 'SELL';
+      }
       currentItem.price = parsePrice(entryMatch[1]);
       currentItem.rawLines.push(rawLine);
       continue;
