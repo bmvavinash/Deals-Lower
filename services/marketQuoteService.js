@@ -34,6 +34,39 @@ const COMPANY_TICKER_MAP = {
   'welcorp': 'WELCORP',
 
   // Watchlist & SOIC Research stocks
+  'samvardhana motherson': 'MOTHERSON',
+  'samvardhana': 'MOTHERSON',
+  'motherson sumi': 'MOTHERSON',
+  'motherson': 'MOTHERSON',
+  'pocl': 'POCL',
+  'pondy oxides': 'POCL',
+  'pondy oxides and chemicals': 'POCL',
+  'pondy oxides & chemicals': 'POCL',
+  'nippon india nifty 50 etf': 'NIFTYBEES',
+  'nippon india nifty 50': 'NIFTYBEES',
+  'nippon india etf': 'NIFTYBEES',
+  'nifty 50 etf': 'NIFTYBEES',
+  'niftybees': 'NIFTYBEES',
+  'parag milk': 'PARAGMILK',
+  'parag milk foods': 'PARAGMILK',
+  'gmm pfaudler': 'GMMPFAUDLR',
+  'amber': 'AMBER',
+  'amber enterprises': 'AMBER',
+  'sudeep pharma': 'SUDEEPPHRM',
+  'jyoti cnc': 'JYOTICNC',
+  'jyoti cnc automation': 'JYOTICNC',
+  'indegene': 'INDGENE',
+  'tempsens': 'TEMPSENS',
+  'rk forging': 'RKFORGE',
+  'rk forgings': 'RKFORGE',
+  'vishnu chemicals': 'VISHNU',
+  'vishnu': 'VISHNU',
+  'jm financial': 'JMFINANCIL',
+  'jm finance': 'JMFINANCIL',
+  'viyash scientific': 'VIYASH',
+  'one 97 communications': 'PAYTM',
+  'narayana hrudayalaya': 'NH',
+  'narayana hrudyalaya': 'NH',
   'ge vernova': 'GVT&D',
   'ge vernova td': 'GVT&D',
   'ge vernova td india': 'GVT&D',
@@ -528,6 +561,26 @@ function evaluateSignalWithCMP(signal, quote) {
     riskRewardRatio = Number((reward / risk).toFixed(2));
   }
 
+  const isSafeZoneNow = (!signal.isExpired && (
+    (action === 'BUY' && status === 'IN_BUY_RANGE') ||
+    ((action === 'SELL' || action === 'EXIT') && status === 'TRIGGERED')
+  ));
+
+  const wasSafeZoneBefore = (!signal.isExpired && (
+    (action === 'BUY' && signal.status === 'IN_BUY_RANGE') ||
+    ((action === 'SELL' || action === 'EXIT') && signal.status === 'TRIGGERED')
+  ));
+
+  let lastCrossedAt = signal.lastCrossedAt || null;
+  let crossType = signal.crossType || null;
+
+  if (isSafeZoneNow) {
+    if (!wasSafeZoneBefore || !lastCrossedAt) {
+      lastCrossedAt = new Date().toISOString();
+    }
+    crossType = action === 'BUY' ? 'BUY_SAFE_ZONE' : 'EXIT_SAFE_ZONE';
+  }
+
   return {
     ...signal,
     currentCMP: ltp,
@@ -538,7 +591,10 @@ function evaluateSignalWithCMP(signal, quote) {
     pnlPercent,
     target1Distance,
     stopLossDistance,
-    riskRewardRatio
+    riskRewardRatio,
+    lastCrossedAt,
+    crossType,
+    isSafeZone: isSafeZoneNow
   };
 }
 
