@@ -322,8 +322,8 @@ const EquityPage: React.FC = () => {
   const [ratingFilter, setRatingFilter] = useState<'all' | '4plus' | '3plus' | 'sub3'>('all');
   const [horizonFilter, setHorizonFilter] = useState<'all' | 'positional' | 'swing' | 'long_term'>('all');
   const [sourceFilter, setSourceFilter] = useState<'all' | 'whatsapp' | 'wa_soic' | 'wa_watchlist' | 'google_sheets' | 'sheet_watchlist' | 'sheet_stocklist' | 'telegram' | 'multi_source'>('all');
-  const [cmpStatusFilter, setCmpStatusFilter] = useState<'all' | 'buy_range' | 'target_met' | 'near' | 'expired'>('all');
-  const [safeZoneFilter, setSafeZoneFilter] = useState<'all' | '1h' | '3h' | '5h' | '24h' | 'safe_all'>('all');
+  const [cmpStatusFilter, setCmpStatusFilter] = useState<'all' | 'buy_range' | 'target_met' | 'near_target' | 'near_buy' | 'near' | 'expired'>('all');
+  const [safeZoneFilter, setSafeZoneFilter] = useState<'all' | '1h' | '3h' | '5h' | '24h' | 'near_target' | 'safe_all'>('all');
 
   // Mobile zero-scroll card compactness & info tooltip state
   const [expandedCardIds, setExpandedCardIds] = useState<Record<string, boolean>>({});
@@ -370,9 +370,14 @@ const EquityPage: React.FC = () => {
       }
     }
 
-    // Reference dip / exit price calculation
+    // Reference dip / exit price calculation (showing the exact dipped difference value for direct comparison)
     let dipPriceLabel = '';
     let dipDetail = '';
+
+    const formatDiff = (num: number) => {
+      const abs = Math.abs(num);
+      return (abs % 1 === 0 ? abs.toString() : abs.toFixed(2)).replace(/\.00$/, '');
+    };
 
     if (isBuy) {
       const buyCeiling = Number(sig.entryMax || sig.entryPrice);
@@ -381,11 +386,11 @@ const EquityPage: React.FC = () => {
         const discountAmount = Number((buyCeiling - cmp).toFixed(2));
         const discountPercent = Number((((buyCeiling - cmp) / buyCeiling) * 100).toFixed(1));
         if (discountAmount > 0) {
-          dipPriceLabel = `₹${cmp} (-${discountPercent}%)`;
-          dipDetail = `Dip: ₹${cmp} vs ₹${buyCeiling} ceiling (-₹${discountAmount} / -${discountPercent}% dip)`;
+          dipPriceLabel = `-₹${formatDiff(discountAmount)} (-${discountPercent}%)`;
+          dipDetail = `Dipped by -₹${formatDiff(discountAmount)} (-${discountPercent}%) below ₹${buyCeiling} ceiling (Live CMP: ₹${cmp})`;
         } else {
-          dipPriceLabel = `₹${cmp} (at ceiling)`;
-          dipDetail = `At recommended buy ceiling ₹${buyCeiling}`;
+          dipPriceLabel = `₹0.00 (at ceiling)`;
+          dipDetail = `At recommended buy ceiling ₹${buyCeiling} (Live CMP: ₹${cmp})`;
         }
       }
     } else if (isExit) {
@@ -394,15 +399,15 @@ const EquityPage: React.FC = () => {
       if (exitLevel && cmp) {
         const gainAmount = Number((cmp - exitLevel).toFixed(2));
         const gainPercent = Number((((cmp - exitLevel) / exitLevel) * 100).toFixed(1));
-        dipPriceLabel = `₹${cmp} (+${gainPercent}%)`;
-        dipDetail = `Exit: ₹${cmp} vs ₹${exitLevel} level (+₹${gainAmount} / +${gainPercent}% above target)`;
+        dipPriceLabel = `+₹${formatDiff(gainAmount)} (+${gainPercent}%)`;
+        dipDetail = `Exceeded by +₹${formatDiff(gainAmount)} (+${gainPercent}%) above ₹${exitLevel} exit level (Live CMP: ₹${cmp})`;
       }
     }
 
     const shortTime = timeLabel ? ` • ${timeLabel}` : '';
     const label = isBuy
-      ? (dipPriceLabel ? `⚡ Safe Dip: ${dipPriceLabel}${shortTime}` : `⚡ Safe Buy Dip${shortTime ? ` (${timeLabel})` : ''}`)
-      : (dipPriceLabel ? `🎯 Exit Met: ${dipPriceLabel}${shortTime}` : `🎯 Exit Reached${shortTime ? ` (${timeLabel})` : ''}`);
+      ? (dipPriceLabel ? `⚡ Dipped: ${dipPriceLabel}${shortTime}` : `⚡ Safe Buy Dip${shortTime ? ` (${timeLabel})` : ''}`)
+      : (dipPriceLabel ? `🎯 Above Exit: ${dipPriceLabel}${shortTime}` : `🎯 Exit Reached${shortTime ? ` (${timeLabel})` : ''}`);
 
     return {
       label,
@@ -1427,29 +1432,54 @@ const EquityPage: React.FC = () => {
 
       // Sub-filter: CMP Status
       if (cmpStatusFilter === 'buy_range' && (s.status !== 'IN_BUY_RANGE' || s.isExpired)) return false;
-      if (cmpStatusFilter === 'target_met' && s.status !== 'TRIGGERED') return false;
+      if (cmpStatusFilter === 'target_met' && s.status !== 'TRIGGERED' && s.status !== 'TGT1_HIT' && s.status !== 'TGT2_HIT') return false;
+      if (cmpStatusFilter === 'near_target') {
+        if (s.isExpired) return false;
+        const cmp = s.currentCMP;
+        const tgt = s.target1 || (s.targets && s.targets[0]) || (['SELL', 'EXIT', 'COMPLETE_EXIT', 'PARTIAL_EXIT'].includes(s.action) ? (s.entryPrice || s.entryMin) : null);
+        if (!cmp || !tgt) return false;
+        const dist = ((tgt - cmp) / tgt) * 100;
+        if (!(dist > 0 && dist <= 6)) return false;
+      }
+      if (cmpStatusFilter === 'near_buy') {
+        if (s.isExpired || s.action !== 'BUY') return false;
+        const cmp = s.currentCMP;
+        const ceiling = s.entryMax || s.entryPrice;
+        if (!cmp || !ceiling) return false;
+        const dist = ((cmp - ceiling) / ceiling) * 100;
+        if (!(dist > 0 && dist <= 3.5)) return false;
+      }
       if (cmpStatusFilter === 'near' && (s.status !== 'NEAR_BUY_RANGE' && s.status !== 'ABOVE_ENTRY')) return false;
       if (cmpStatusFilter === 'expired' && !s.isExpired && s.status !== 'EXPIRED') return false;
 
-      // Sub-filter: Safe Zone Entry Time Window (< 1h, < 3h, < 5h, < 24h / Today)
+      // Sub-filter: Safe Zone Entry Time Window (< 1h, < 3h, < 5h, < 24h / Today, or Near Target)
       if (safeZoneFilter !== 'all') {
-        const isBuy = s.action === 'BUY';
-        const isExit = ['SELL', 'EXIT', 'COMPLETE_EXIT', 'PARTIAL_EXIT'].includes(s.action) || s.isExitCall;
-        const isSafe = (!s.isExpired && (
-          (isBuy && (s.status === 'IN_BUY_RANGE' || (s.entryMax && s.currentCMP && s.currentCMP <= s.entryMax))) ||
-          (isExit && (s.status === 'TRIGGERED' || (s.entryPrice && s.currentCMP && s.currentCMP >= s.entryPrice)))
-        ));
-        if (!isSafe) return false;
+        if (safeZoneFilter === 'near_target') {
+          if (s.isExpired) return false;
+          const cmp = s.currentCMP;
+          const tgt = s.target1 || (s.targets && s.targets[0]) || (['SELL', 'EXIT', 'COMPLETE_EXIT', 'PARTIAL_EXIT'].includes(s.action) ? (s.entryPrice || s.entryMin) : null);
+          if (!cmp || !tgt) return false;
+          const dist = ((tgt - cmp) / tgt) * 100;
+          if (!(dist > 0 && dist <= 6)) return false;
+        } else {
+          const isBuy = s.action === 'BUY';
+          const isExit = ['SELL', 'EXIT', 'COMPLETE_EXIT', 'PARTIAL_EXIT'].includes(s.action) || s.isExitCall;
+          const isSafe = (!s.isExpired && (
+            (isBuy && (s.status === 'IN_BUY_RANGE' || (s.entryMax && s.currentCMP && s.currentCMP <= s.entryMax))) ||
+            (isExit && (s.status === 'TRIGGERED' || (s.entryPrice && s.currentCMP && s.currentCMP >= s.entryPrice)))
+          ));
+          if (!isSafe) return false;
 
-        if (safeZoneFilter !== 'safe_all') {
-          const crossTs = s.lastCrossedAt || s.lastStatusChangedAt || s.cmpUpdatedAt || s.updatedAt || s.timestamp;
-          if (!crossTs) return false;
-          const crossAgeHours = (Date.now() - new Date(crossTs).getTime()) / (1000 * 60 * 60);
+          if (safeZoneFilter !== 'safe_all') {
+            const crossTs = s.lastCrossedAt || s.lastStatusChangedAt || s.cmpUpdatedAt || s.updatedAt || s.timestamp;
+            if (!crossTs) return false;
+            const crossAgeHours = (Date.now() - new Date(crossTs).getTime()) / (1000 * 60 * 60);
 
-          if (safeZoneFilter === '1h' && crossAgeHours > 1) return false;
-          if (safeZoneFilter === '3h' && crossAgeHours > 3) return false;
-          if (safeZoneFilter === '5h' && crossAgeHours > 5) return false;
-          if (safeZoneFilter === '24h' && crossAgeHours > 24) return false;
+            if (safeZoneFilter === '1h' && crossAgeHours > 1) return false;
+            if (safeZoneFilter === '3h' && crossAgeHours > 3) return false;
+            if (safeZoneFilter === '5h' && crossAgeHours > 5) return false;
+            if (safeZoneFilter === '24h' && crossAgeHours > 24) return false;
+          }
         }
       }
 
@@ -1497,7 +1527,23 @@ const EquityPage: React.FC = () => {
   // Derived metrics
   const totalSignals = signals.length;
   const actionableBuys = signals.filter(s => s.action === 'BUY' && s.status === 'IN_BUY_RANGE' && !s.isExpired).length;
-  const exitsTriggered = signals.filter(s => s.status === 'TRIGGERED').length;
+  const exitsTriggered = signals.filter(s => s.status === 'TRIGGERED' || s.status === 'TGT1_HIT' || s.status === 'TGT2_HIT').length;
+  const nearTargetCount = signals.filter(s => {
+    if (s.isExpired) return false;
+    const cmp = s.currentCMP;
+    const tgt = s.target1 || (s.targets && s.targets[0]) || (['SELL', 'EXIT', 'COMPLETE_EXIT', 'PARTIAL_EXIT'].includes(s.action) ? (s.entryPrice || s.entryMin) : null);
+    if (!cmp || !tgt) return false;
+    const dist = ((tgt - cmp) / tgt) * 100;
+    return dist > 0 && dist <= 6;
+  }).length;
+  const nearBuyCount = signals.filter(s => {
+    if (s.isExpired || s.action !== 'BUY') return false;
+    const cmp = s.currentCMP;
+    const ceiling = s.entryMax || s.entryPrice;
+    if (!cmp || !ceiling) return false;
+    const dist = ((cmp - ceiling) / ceiling) * 100;
+    return dist > 0 && dist <= 3.5;
+  }).length;
   const expiredBuys = signals.filter(s => s.isExpired || s.status === 'EXPIRED').length;
   const highConvictionCount = signals.filter(s => Number(s.rating || 0) >= 4 && !s.isExpired).length;
   const safeZoneCount = signals.filter(s => {
@@ -2000,12 +2046,32 @@ const EquityPage: React.FC = () => {
           <div className="metric-value" style={{ color: '#d97706' }}>{highConvictionCount}</div>
           <div className="metric-sub">4★–5★ top rated calls</div>
         </div>
-        <div className="metric-card">
+        <div 
+          className="metric-card"
+          style={{ cursor: 'pointer', borderColor: cmpStatusFilter === 'buy_range' ? '#16a34a' : undefined }}
+          onClick={() => setCmpStatusFilter(cmpStatusFilter === 'buy_range' ? 'all' : 'buy_range')}
+          title="Click to filter In Buy Range"
+        >
           <div className="metric-label">🟢 Buys In Range</div>
           <div className="metric-value" style={{ color: '#16a34a' }}>{actionableBuys}</div>
           <div className="metric-sub">CMP &lt;= Recommended ceiling</div>
         </div>
-        <div className="metric-card">
+        <div 
+          className="metric-card"
+          style={{ cursor: 'pointer', borderColor: cmpStatusFilter === 'near_target' ? '#0284c7' : undefined, background: cmpStatusFilter === 'near_target' ? '#f0f9ff' : undefined }}
+          onClick={() => setCmpStatusFilter(cmpStatusFilter === 'near_target' ? 'all' : 'near_target')}
+          title="Click to filter Near Target / Exit calls (< 6% away)"
+        >
+          <div className="metric-label">👀 Near Target / Exit</div>
+          <div className="metric-value" style={{ color: '#0284c7' }}>{nearTargetCount}</div>
+          <div className="metric-sub">Within 6% of Target / Exit</div>
+        </div>
+        <div 
+          className="metric-card"
+          style={{ cursor: 'pointer', borderColor: cmpStatusFilter === 'target_met' ? '#dc2626' : undefined }}
+          onClick={() => setCmpStatusFilter(cmpStatusFilter === 'target_met' ? 'all' : 'target_met')}
+          title="Click to filter Target Met / Exits"
+        >
           <div className="metric-label">🎯 Exits Reached</div>
           <div className="metric-value" style={{ color: '#dc2626' }}>{exitsTriggered}</div>
           <div className="metric-sub">CMP &gt;= Target / Exit level</div>
@@ -2499,9 +2565,10 @@ const EquityPage: React.FC = () => {
               title="Filter by CMP Target Status"
             >
               <option value="all">🎯 All Statuses</option>
+              <option value="near_target">🎯 Near Target / Exit (&lt; 6% away) ({nearTargetCount})</option>
+              <option value="target_met">🏆 Target Met / Exits Reached ({exitsTriggered})</option>
               <option value="buy_range">🟢 In Buy Range ({actionableBuys})</option>
-              <option value="target_met">🎯 Target Met ({exitsTriggered})</option>
-              <option value="near">🟡 Near / Above Range</option>
+              <option value="near_buy">🟡 Near Buy Zone (&lt; 3.5%) ({nearBuyCount})</option>
               <option value="expired">⛔ Expired Buys (WhatsApp Exit) ({expiredBuys})</option>
             </select>
 
@@ -2523,6 +2590,7 @@ const EquityPage: React.FC = () => {
               <option value="3h">⚡ Crossed &lt; 3 hours ago</option>
               <option value="5h">⚡ Crossed &lt; 5 hours ago</option>
               <option value="24h">⚡ Crossed Today (&lt; 24h)</option>
+              <option value="near_target">🎯 Near Target (&lt; 6% to Exit)</option>
               <option value="safe_all">🟢 All in Safe Zone ({safeZoneCount})</option>
             </select>
 
