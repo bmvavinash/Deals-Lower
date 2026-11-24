@@ -22,7 +22,8 @@ class CategorySeedManager {
    * @returns {Promise<{ category: string, seeds: string[], selectedQueries: string[], nextPointer: number, isOverride: boolean }>}
    */
   async getSeedsForCategory(category, targetQueryOverride = null, rotatingBatchSize = null) {
-    const catConfig = MASTER_CATEGORY_CATALOG[category.toLowerCase()];
+    const cleanCategory = (category || '').trim().toLowerCase();
+    const catConfig = MASTER_CATEGORY_CATALOG[cleanCategory];
     if (!catConfig) {
       throw new Error(`Category "${category}" not found in MASTER_CATEGORY_CATALOG. Valid keys: ${Object.keys(MASTER_CATEGORY_CATALOG).join(', ')}`);
     }
