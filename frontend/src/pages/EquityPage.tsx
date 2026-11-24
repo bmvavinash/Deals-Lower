@@ -1293,8 +1293,8 @@ const EquityPage: React.FC = () => {
       if (!matchesSearch) return false;
 
       // Primary tab
-      if (activeTab === 'buy' && s.action !== 'BUY') return false;
-      if (activeTab === 'sell' && !(s.action?.includes('SELL') || s.action?.includes('EXIT'))) return false;
+      if (activeTab === 'buy' && (s.action !== 'BUY' || s.isExitCall || s.action === 'REMOVED_FROM_WATCHLIST')) return false;
+      if (activeTab === 'sell' && !(s.action?.includes('SELL') || s.action?.includes('EXIT') || s.isExitCall || s.action === 'REMOVED_FROM_WATCHLIST')) return false;
       if (activeTab === 'actionable' && !(s.status === 'TRIGGERED' || s.status === 'IN_BUY_RANGE')) return false;
       if (activeTab === 'clarifications' && !s.requiresClarification) return false;
 
