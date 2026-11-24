@@ -65,8 +65,13 @@ interface StockSignal {
   symbol: string;
   companyName: string;
   exchange: string;
-  action: 'BUY' | 'SELL' | 'PARTIAL_EXIT' | 'COMPLETE_EXIT' | 'REINITIATE' | 'WATCH';
+  action: 'BUY' | 'SELL' | 'PARTIAL_EXIT' | 'COMPLETE_EXIT' | 'REINITIATE' | 'WATCH' | 'REMOVED_FROM_WATCHLIST' | string;
   callType: string;
+  whatsappGroup?: 'SOIC' | 'Watchlist' | string;
+  sourceGroup?: string;
+  conviction?: string | null;
+  marketScope?: 'INDIA' | 'GLOBAL' | string;
+  timeHorizon?: string | null;
   entryPrice?: number;
   entryMax?: number;
   entryMin?: number;
@@ -302,8 +307,8 @@ const EquityPage: React.FC = () => {
   // Sub-filters & sorting state
   const [sortBy, setSortBy] = useState<string>('rating_desc');
   const [ratingFilter, setRatingFilter] = useState<'all' | '4plus' | '3plus' | 'sub3'>('all');
-  const [horizonFilter, setHorizonFilter] = useState<'all' | 'positional' | 'swing'>('all');
-  const [sourceFilter, setSourceFilter] = useState<'all' | 'whatsapp' | 'google_sheets' | 'sheet_watchlist' | 'sheet_stocklist' | 'telegram' | 'multi_source'>('all');
+  const [horizonFilter, setHorizonFilter] = useState<'all' | 'positional' | 'swing' | 'long_term'>('all');
+  const [sourceFilter, setSourceFilter] = useState<'all' | 'whatsapp' | 'wa_soic' | 'wa_watchlist' | 'google_sheets' | 'sheet_watchlist' | 'sheet_stocklist' | 'telegram' | 'multi_source'>('all');
   const [cmpStatusFilter, setCmpStatusFilter] = useState<'all' | 'buy_range' | 'target_met' | 'near' | 'expired'>('all');
 
   // Comparative Multi-Source Modal state (WhatsApp Source of Truth vs Google Sheet)
@@ -1288,25 +1293,30 @@ const EquityPage: React.FC = () => {
       if (!matchesSearch) return false;
 
       // Primary tab
-      if (activeTab === 'buy' && s.action !== 'BUY') return false;
-      if (activeTab === 'sell' && !(s.action?.includes('SELL') || s.action?.includes('EXIT'))) return false;
+      if (activeTab === 'buy' && (s.action !== 'BUY' || s.isExitCall || s.action === 'REMOVED_FROM_WATCHLIST')) return false;
+      if (activeTab === 'sell' && !(s.action?.includes('SELL') || s.action?.includes('EXIT') || s.isExitCall || s.action === 'REMOVED_FROM_WATCHLIST')) return false;
       if (activeTab === 'actionable' && !(s.status === 'TRIGGERED' || s.status === 'IN_BUY_RANGE')) return false;
       if (activeTab === 'clarifications' && !s.requiresClarification) return false;
 
-      // Sub-filter: Star Rating
+      // Sub-filter: Star Rating (Only active BUY calls can be high-star rated; exited/expired stocks are excluded)
       const star = Number(s.rating || 0);
-      if (ratingFilter === '4plus' && star < 4) return false;
-      if (ratingFilter === '3plus' && star < 3) return false;
-      if (ratingFilter === 'sub3' && (star >= 3 || star === 0)) return false;
+      const isExit = s.isExitCall || ['SELL', 'EXIT', 'COMPLETE_EXIT', 'PARTIAL_EXIT', 'REMOVED_FROM_WATCHLIST'].includes(s.action) || s.isExpired;
+      if (ratingFilter === '4plus' && (star < 4 || isExit)) return false;
+      if (ratingFilter === '3plus' && (star < 3 || isExit)) return false;
+      if (ratingFilter === 'sub3' && (star >= 3 || star === 0 || isExit)) return false;
 
       // Sub-filter: Horizon / Call Type
       if (horizonFilter === 'positional' && s.callType !== 'POSITIONAL') return false;
       if (horizonFilter === 'swing' && s.callType !== 'SWING') return false;
+      if (horizonFilter === 'long_term' && s.callType !== 'LONG_TERM') return false;
 
-      // Sub-filter: Source
+      // Sub-filter: Source & Group
       const src = s.source?.toLowerCase() || '';
+      const waGrp = s.whatsappGroup || s.sourceGroup;
       if (sourceFilter === 'multi_source' && !s.hasMultipleSources) return false;
       if (sourceFilter === 'whatsapp' && !src.includes('whatsapp') && !s.sourcesBreakdown?.some(sb => sb.sourceType === 'whatsapp')) return false;
+      if (sourceFilter === 'wa_soic' && waGrp !== 'SOIC' && !src.includes('soic')) return false;
+      if (sourceFilter === 'wa_watchlist' && waGrp !== 'Watchlist' && !src.includes('watchlist')) return false;
       if (sourceFilter === 'google_sheets' && !src.includes('sheet') && !s.sourcesBreakdown?.some(sb => sb.sourceType === 'google_sheet')) return false;
       if (sourceFilter === 'sheet_watchlist' && !src.includes('watchlist') && !s.sourcesBreakdown?.some(sb => sb.sourceLabel?.includes('Watchlist'))) return false;
       if (sourceFilter === 'sheet_stocklist' && !src.includes('stock list') && !s.sourcesBreakdown?.some(sb => sb.sourceLabel?.includes('Stock list'))) return false;
@@ -2314,8 +2324,9 @@ const EquityPage: React.FC = () => {
               title="Filter by Investment Horizon"
             >
               <option value="all">🌐 All Horizons</option>
-              <option value="positional">⏳ Long Term</option>
-              <option value="swing">⚡ Short Term</option>
+              <option value="long_term">🏛️ Long Term Core (Watchlist)</option>
+              <option value="positional">⏳ Positional / Multi-Month</option>
+              <option value="swing">⚡ Short Term / Swing</option>
             </select>
 
             {/* Source Dropdown with Source of Truth Hierarchy */}
@@ -2327,7 +2338,9 @@ const EquityPage: React.FC = () => {
             >
               <option value="all">📂 All Advisory Sources</option>
               <option value="multi_source">🔀 Multi-Source (Both WA &amp; Sheet)</option>
-              <option value="whatsapp">👑 1st Priority: WhatsApp (Source of Truth)</option>
+              <option value="whatsapp">👑 WhatsApp: All Monitored Groups</option>
+              <option value="wa_soic">&nbsp;&nbsp;├─ ⚡ WhatsApp: SOIC (Trade / Swing Calls)</option>
+              <option value="wa_watchlist">&nbsp;&nbsp;└─ 📋 WhatsApp: Watchlist (Long-Term Conviction)</option>
               <option value="google_sheets">📑 2nd Priority: Google Sheets (All)</option>
               <option value="sheet_watchlist">&nbsp;&nbsp;├─ Google Sheet: Watchlist</option>
               <option value="sheet_stocklist">&nbsp;&nbsp;└─ Google Sheet: Stock list</option>
@@ -3303,9 +3316,14 @@ const EquityPage: React.FC = () => {
                         <div className="mobile-card-title-group">
                           <div className="mobile-card-symbol-line">
                             <span className="mobile-card-symbol">{sig.symbol}</span>
-                            {star > 0 && (
+                            {star > 0 && !(sig.isExitCall || ['SELL', 'EXIT', 'COMPLETE_EXIT', 'PARTIAL_EXIT', 'REMOVED_FROM_WATCHLIST'].includes(sig.action) || sig.isExpired) && (
                               <span className="mobile-card-stars">
                                 {'⭐'.repeat(star)} ({star}★)
+                              </span>
+                            )}
+                            {star > 0 && (sig.isExitCall || ['SELL', 'EXIT', 'COMPLETE_EXIT', 'PARTIAL_EXIT', 'REMOVED_FROM_WATCHLIST'].includes(sig.action) || sig.isExpired) && (
+                              <span style={{ fontSize: '10px', color: '#94a3b8', fontWeight: 600 }}>
+                                (Prior {star}★)
                               </span>
                             )}
                           </div>
@@ -3365,7 +3383,15 @@ const EquityPage: React.FC = () => {
                                 🛑 Exit Active
                               </span>
                             )}
-                            {sig.source?.toLowerCase().includes('whatsapp') ? (
+                            {(sig.whatsappGroup === 'Watchlist' || sig.source?.toLowerCase().includes('watchlist')) ? (
+                              <span className="source-watchlist-pill" style={{ background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0', padding: '1px 5px', borderRadius: '4px', fontWeight: 600, fontSize: '10px' }}>
+                                📋 Watchlist{sig.conviction ? ` (${sig.conviction})` : ''}
+                              </span>
+                            ) : (sig.whatsappGroup === 'SOIC' || sig.source?.toLowerCase().includes('soic')) ? (
+                              <span className="source-soic-pill" style={{ background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', padding: '1px 5px', borderRadius: '4px', fontWeight: 600, fontSize: '10px' }}>
+                                ⚡ SOIC (Trade)
+                              </span>
+                            ) : sig.source?.toLowerCase().includes('whatsapp') ? (
                               <span className="source-of-truth-pill">
                                 👑 WhatsApp (Source of Truth)
                               </span>
@@ -3463,7 +3489,11 @@ const EquityPage: React.FC = () => {
                             </div>
                           </td>
                           <td>
-                            {star > 0 ? (
+                            {(sig.isExitCall || ['SELL', 'EXIT', 'COMPLETE_EXIT', 'PARTIAL_EXIT', 'REMOVED_FROM_WATCHLIST'].includes(sig.action) || sig.isExpired) ? (
+                              <span style={{ color: '#94a3b8', fontSize: '11px', fontWeight: 600 }} title={`Exit call provided. Prior rating: ${star}★`}>
+                                {star > 0 ? `(Prior ${star}★)` : '-'}
+                              </span>
+                            ) : star > 0 ? (
                               <span style={{ 
                                 fontWeight: 700, 
                                 color: star >= 4 ? '#d97706' : star === 3 ? '#16a34a' : '#64748b' 
@@ -3518,7 +3548,15 @@ const EquityPage: React.FC = () => {
                           </td>
                           <td>
                             <div style={{ fontSize: '12px', color: '#4b5563', lineHeight: 1.3 }}>
-                              {sig.source?.toLowerCase().includes('whatsapp') ? (
+                              {(sig.whatsappGroup === 'Watchlist' || sig.source?.toLowerCase().includes('watchlist')) ? (
+                                <div className="source-watchlist-pill" style={{ display: 'inline-flex', marginBottom: '4px', background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0', padding: '2px 6px', borderRadius: '4px', fontWeight: 600, fontSize: '11px' }}>
+                                  📋 Watchlist (Long-Term){sig.conviction ? ` • ${sig.conviction}` : ''}
+                                </div>
+                              ) : (sig.whatsappGroup === 'SOIC' || sig.source?.toLowerCase().includes('soic')) ? (
+                                <div className="source-soic-pill" style={{ display: 'inline-flex', marginBottom: '4px', background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', padding: '2px 6px', borderRadius: '4px', fontWeight: 600, fontSize: '11px' }}>
+                                  ⚡ SOIC (Trade Call)
+                                </div>
+                              ) : sig.source?.toLowerCase().includes('whatsapp') ? (
                                 <div className="source-of-truth-pill" style={{ display: 'inline-flex', marginBottom: '4px' }}>
                                   👑 WhatsApp (Source of Truth)
                                 </div>
@@ -3856,7 +3894,7 @@ const EquityPage: React.FC = () => {
 
             <div style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '14px', overflowY: 'auto' }}>
               <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: '10px 14px', borderRadius: '8px', fontSize: '12px', color: '#166534' }}>
-                💡 <strong>Zero-Typing Lists Navigation:</strong> The scraper switches directly to the <strong>&quot;Stock&quot;</strong> list pill below the search bar on WhatsApp Web and clicks the group natively, avoiding search glitches.
+                💡 <strong>Persistent Database Storage:</strong> Signals and updates are loaded directly from the database and displayed instantly. Live scraping via Chrome is only needed on-demand when fresh WhatsApp messages or watchlist images arrive.
               </div>
 
               {/* Group 1: SOIC 3yr Research */}

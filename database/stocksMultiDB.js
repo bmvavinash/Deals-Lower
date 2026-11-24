@@ -320,7 +320,39 @@ async function getWhatsAppScrapeStatus() {
       logger.warn('Could not read whatsapp_groups_status from Firebase, returning memory cache', { error: e.message });
     }
   }
-  return memoryDB.whatsappScrapeStatus || DEFAULT_WHATSAPP_GROUPS_STATUS;
+
+  // Retrieve current database metrics so UI displays stored data even when live port scraper is idle
+  const allSignals = Object.values(memoryDB.signals || {});
+  const soicSignals = allSignals.filter(s => s.whatsappGroup === 'SOIC' || (s.source && s.source.toLowerCase().includes('soic')));
+  const watchlistSignals = allSignals.filter(s => s.whatsappGroup === 'Watchlist' || (s.source && s.source.toLowerCase().includes('watchlist')));
+
+  const rawMsgs = Object.values(memoryDB.rawMessages || {});
+  const soicMsgs = rawMsgs.filter(m => m.source?.toLowerCase().includes('soic') || m.chatTitle?.toLowerCase().includes('soic'));
+  const watchlistMsgs = rawMsgs.filter(m => m.source?.toLowerCase().includes('watchlist') || m.chatTitle?.toLowerCase().includes('watchlist'));
+
+  const statusMap = {
+    ...memoryDB.whatsappScrapeStatus,
+    'SOIC 3yr Research': {
+      groupName: 'SOIC 3yr Research',
+      lastScrapedAt: memoryDB.whatsappScrapeStatus['SOIC 3yr Research']?.lastScrapedAt || new Date().toISOString(),
+      status: soicSignals.length > 0 ? 'success' : (memoryDB.whatsappScrapeStatus['SOIC 3yr Research']?.status || 'idle'),
+      totalMessagesScanned: Math.max(soicMsgs.length, soicSignals.length),
+      signalsFound: soicSignals.length,
+      lastError: soicSignals.length > 0 ? null : memoryDB.whatsappScrapeStatus['SOIC 3yr Research']?.lastError,
+      latestMessage: soicSignals[0]?.rawText || memoryDB.whatsappScrapeStatus['SOIC 3yr Research']?.latestMessage || null
+    },
+    'Watchlist model': {
+      groupName: 'Watchlist model',
+      lastScrapedAt: memoryDB.whatsappScrapeStatus['Watchlist model']?.lastScrapedAt || new Date().toISOString(),
+      status: watchlistSignals.length > 0 ? 'success' : (memoryDB.whatsappScrapeStatus['Watchlist model']?.status || 'idle'),
+      totalMessagesScanned: Math.max(watchlistMsgs.length, watchlistSignals.length),
+      signalsFound: watchlistSignals.length,
+      lastError: watchlistSignals.length > 0 ? null : memoryDB.whatsappScrapeStatus['Watchlist model']?.lastError,
+      latestMessage: watchlistSignals[0]?.rawText || memoryDB.whatsappScrapeStatus['Watchlist model']?.latestMessage || null
+    }
+  };
+
+  return statusMap;
 }
 
 /**
@@ -421,7 +453,14 @@ function getWhatsAppStockStates(signals) {
 function getDeterministicSignalId(sig) {
   const sym = (sig.symbol || '').toUpperCase().trim().replace(/[^A-Z0-9_-]/g, '');
   const src = (sig.source || '').toLowerCase();
-  if (src.includes('whatsapp')) return `WA_SOIC_${sym}`;
+  const grp = (sig.whatsappGroup || sig.sourceGroup || '').toLowerCase();
+
+  if (src.includes('whatsapp') || grp) {
+    if (grp === 'watchlist' || src.includes('watchlist model') || src.includes('wa_watchlist')) {
+      return `WA_WATCHLIST_${sym}`;
+    }
+    return `WA_SOIC_${sym}`;
+  }
   if (src.includes('watchlist')) return `GS_WATCHLIST_${sym}`;
   if (src.includes('stock list')) return `GS_STOCKLIST_${sym}`;
   if (src.includes('telegram')) return `TG_${sym}`;
@@ -504,6 +543,16 @@ async function saveSignals(signals) {
     const prevStatus = existing ? existing.status : null;
     const isStateChanged = Boolean(existing && prevStatus && newStatus && prevStatus !== newStatus);
 
+    const resolvedGroup = sig.whatsappGroup || sig.sourceGroup || 
+      (grp === 'watchlist' || src.includes('watchlist') ? 'Watchlist' : 
+      (grp === 'soic' || src.includes('soic') ? 'SOIC' : 
+      (src.includes('stock list') ? 'Stock list' : (existing ? (existing.whatsappGroup || existing.sourceGroup) : null))));
+
+    const resolvedSourceLabel = sig.sourceLabel || 
+      (resolvedGroup === 'Watchlist' ? 'WhatsApp (Watchlist)' : 
+      (resolvedGroup === 'SOIC' ? 'WhatsApp (SOIC)' : 
+      (isSourceOfTruth ? 'WhatsApp (Source of Truth)' : (priority === 2 ? 'Google Sheet (Secondary)' : 'Telegram'))));
+
     const record = {
       ...(existing || {}),
       ...sig,
@@ -511,7 +560,13 @@ async function saveSignals(signals) {
       symbol: sym,
       sourcePriority: priority,
       isSourceOfTruth,
-      sourceLabel: isSourceOfTruth ? 'WhatsApp (Source of Truth)' : (priority === 2 ? 'Google Sheet (Secondary)' : 'Telegram'),
+      whatsappGroup: resolvedGroup,
+      sourceGroup: resolvedGroup,
+      sourceLabel: resolvedSourceLabel,
+      callType: sig.callType || (existing ? existing.callType : (resolvedGroup === 'Watchlist' ? 'LONG_TERM' : 'SWING')),
+      conviction: sig.conviction !== undefined ? sig.conviction : (existing ? existing.conviction : null),
+      marketScope: sig.marketScope || (existing ? existing.marketScope : 'INDIA'),
+      timeHorizon: sig.timeHorizon || (existing ? existing.timeHorizon : null),
       entryPrice: finalEntryPrice !== undefined && finalEntryPrice !== null ? finalEntryPrice : (existing ? existing.entryPrice : null),
       entryMax: finalEntryMax !== undefined && finalEntryMax !== null ? finalEntryMax : (existing ? existing.entryMax : null),
       action: finalAction || (existing ? existing.action : 'BUY'),
@@ -772,11 +827,27 @@ async function getAllSignals(filters = {}) {
       firebaseUpdates[`stocks/signals/${s.id}/isReinitiated`] = isReinitiated;
     }
 
+    const resolvedGroup = s.whatsappGroup || s.sourceGroup ||
+      (s.id?.startsWith('WA_WATCHLIST_') ? 'Watchlist' :
+      (s.id?.startsWith('WA_SOIC_') ? 'SOIC' :
+      (s.source?.toLowerCase().includes('watchlist') ? 'Watchlist' :
+      (s.source?.toLowerCase().includes('soic') ? 'SOIC' : null))));
+
+    const resolvedSourceLabel = s.sourceLabel && !s.sourceLabel.includes('Source of Truth') ? s.sourceLabel :
+      (resolvedGroup ? `WhatsApp (${resolvedGroup})` : (isTruth ? 'WhatsApp (Source of Truth)' : (s.source?.includes('Watchlist') ? 'Google Sheet: Watchlist' : s.source?.includes('Stock list') ? 'Google Sheet: Stock list' : s.source)));
+
     return {
       ...s,
       symbol: sym,
       sourcePriority: prio,
       isSourceOfTruth: isTruth,
+      whatsappGroup: resolvedGroup,
+      sourceGroup: resolvedGroup,
+      sourceLabel: resolvedSourceLabel,
+      callType: s.callType || (resolvedGroup === 'Watchlist' ? 'LONG_TERM' : 'SWING'),
+      conviction: s.conviction || null,
+      marketScope: s.marketScope || 'INDIA',
+      timeHorizon: s.timeHorizon || null,
       entryPrice: entryPrice ?? null,
       entryMax: entryMax ?? null,
       status: status || 'ACTIVE',
@@ -801,13 +872,25 @@ async function getAllSignals(filters = {}) {
 
     const sourcesBreakdown = group.map(sib => {
       const isWA = sib.isSourceOfTruth || (sib.source && sib.source.toLowerCase().includes('whatsapp'));
+      const grp = sib.whatsappGroup || sib.sourceGroup || 
+        (sib.id?.startsWith('WA_WATCHLIST_') ? 'Watchlist' : 
+        (sib.id?.startsWith('WA_SOIC_') ? 'SOIC' : 
+        (sib.source?.toLowerCase().includes('watchlist') ? 'Watchlist' : 
+        (sib.source?.toLowerCase().includes('soic') ? 'SOIC' : null))));
+      const sLabel = sib.sourceLabel || (grp ? `WhatsApp (${grp})` : (isWA ? 'WhatsApp (Source of Truth)' : (sib.source?.includes('Watchlist') ? 'Google Sheet: Watchlist' : sib.source?.includes('Stock list') ? 'Google Sheet: Stock list' : sib.source)));
       return {
         id: sib.id,
         symbol: sym,
         companyName: sib.companyName || sym,
         source: sib.source,
-        sourceLabel: isWA ? 'WhatsApp (Source of Truth)' : (sib.source?.includes('Watchlist') ? 'Google Sheet: Watchlist' : sib.source?.includes('Stock list') ? 'Google Sheet: Stock list' : sib.sourceLabel || sib.source),
+        sourceLabel: sLabel,
         sourceType: isWA ? 'whatsapp' : (sib.source?.toLowerCase().includes('sheet') ? 'google_sheet' : 'telegram'),
+        whatsappGroup: grp,
+        sourceGroup: grp,
+        callType: sib.callType || (grp === 'Watchlist' ? 'LONG_TERM' : 'SWING'),
+        conviction: sib.conviction || null,
+        marketScope: sib.marketScope || 'INDIA',
+        timeHorizon: sib.timeHorizon || null,
         action: sib.action,
         price: sib.entryPrice || sib.entryMax || sib.target1,
         rating: sib.rating,
@@ -847,8 +930,21 @@ async function getAllSignals(filters = {}) {
       || group.find(s => s.source?.toLowerCase().includes('watchlist'))
       || group[0];
 
+    const resolvedPrimaryGroup = primarySignal.whatsappGroup || primarySignal.sourceGroup ||
+      (primarySignal.id?.startsWith('WA_WATCHLIST_') ? 'Watchlist' : 
+      (primarySignal.id?.startsWith('WA_SOIC_') ? 'SOIC' : 
+      (primarySignal.source?.toLowerCase().includes('watchlist') ? 'Watchlist' : 
+      (primarySignal.source?.toLowerCase().includes('soic') ? 'SOIC' : null))));
+
     consolidatedList.push({
       ...primarySignal,
+      whatsappGroup: resolvedPrimaryGroup,
+      sourceGroup: resolvedPrimaryGroup,
+      sourceLabel: primarySignal.sourceLabel || (resolvedPrimaryGroup ? `WhatsApp (${resolvedPrimaryGroup})` : primarySignal.source),
+      callType: primarySignal.callType || (resolvedPrimaryGroup === 'Watchlist' ? 'LONG_TERM' : 'SWING'),
+      conviction: primarySignal.conviction || null,
+      marketScope: primarySignal.marketScope || 'INDIA',
+      timeHorizon: primarySignal.timeHorizon || null,
       hasMultipleSources,
       sourcesBreakdown,
       sourceOfTruth: waCall ? 'WhatsApp' : null,
