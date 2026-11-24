@@ -45,13 +45,21 @@ async function generateBestInsights() {
       return sig.sourcesBreakdown;
     }
     const isWA = sig.isSourceOfTruth || (sig.source && sig.source.toLowerCase().includes('whatsapp'));
+    const groupName = sig.whatsappGroup || sig.sourceGroup || (sig.source?.includes('Watchlist') ? 'Watchlist' : (sig.source?.includes('SOIC') ? 'SOIC' : null));
+    const label = sig.sourceLabel || (groupName ? `WhatsApp (${groupName})` : (isWA ? 'WhatsApp (Source of Truth)' : (sig.source?.includes('Watchlist') ? 'Google Sheet: Watchlist' : sig.source?.includes('Stock list') ? 'Google Sheet: Stock list' : sig.source)));
+
     return [{
       id: sig.id,
       symbol: sig.symbol,
       companyName: sig.companyName || sig.symbol,
       source: sig.source,
-      sourceLabel: isWA ? 'WhatsApp (Source of Truth)' : (sig.source?.includes('Watchlist') ? 'Google Sheet: Watchlist' : sig.source?.includes('Stock list') ? 'Google Sheet: Stock list' : sig.sourceLabel || sig.source),
+      sourceLabel: label,
       sourceType: isWA ? 'whatsapp' : (sig.source?.toLowerCase().includes('sheet') ? 'google_sheet' : 'telegram'),
+      whatsappGroup: groupName,
+      sourceGroup: groupName,
+      conviction: sig.conviction || null,
+      marketScope: sig.marketScope || 'INDIA',
+      callType: sig.callType || (groupName === 'Watchlist' ? 'LONG_TERM' : 'SWING'),
       action: sig.action,
       price: sig.entryPrice || sig.entryMax || sig.target1,
       rating: sig.rating,
