@@ -348,20 +348,67 @@ const EquityPage: React.FC = () => {
     if (!isSafe) return null;
 
     const crossTs = sig.lastCrossedAt || sig.lastStatusChangedAt || sig.cmpUpdatedAt || sig.updatedAt || sig.timestamp;
-    if (!crossTs) return { label: isBuy ? '⚡ In Safe Buy Zone' : '🎯 Exit Level Reached', isBuy, diffMin: 0 };
-
-    const diffMin = Math.max(0, Math.round((Date.now() - new Date(crossTs).getTime()) / (1000 * 60)));
+    
+    // Human-friendly time formatting: minutes, hours, days, or weeks (avoids 177+ hours)
     let timeLabel = '';
-    if (diffMin <= 1) timeLabel = '< 1m ago';
-    else if (diffMin < 60) timeLabel = `${diffMin}m ago`;
-    else {
-      const hrs = (diffMin / 60).toFixed(1).replace('.0', '');
-      timeLabel = `${hrs}h ago`;
+    let diffMin = 0;
+    if (crossTs) {
+      diffMin = Math.max(0, Math.round((Date.now() - new Date(crossTs).getTime()) / (1000 * 60)));
+      if (diffMin <= 1) {
+        timeLabel = '< 1m ago';
+      } else if (diffMin < 60) {
+        timeLabel = `${diffMin}m ago`;
+      } else if (diffMin < 24 * 60) {
+        const hrs = (diffMin / 60).toFixed(1).replace('.0', '');
+        timeLabel = `${hrs}h ago`;
+      } else if (diffMin < 14 * 24 * 60) {
+        const days = Math.round(diffMin / (24 * 60));
+        timeLabel = `${days}d ago`;
+      } else {
+        const weeks = Math.round(diffMin / (7 * 24 * 60));
+        timeLabel = `${weeks}w ago`;
+      }
     }
 
+    // Reference dip / exit price calculation
+    let dipPriceLabel = '';
+    let dipDetail = '';
+
+    if (isBuy) {
+      const buyCeiling = Number(sig.entryMax || sig.entryPrice);
+      const cmp = Number(sig.currentCMP);
+      if (buyCeiling && cmp) {
+        const discountAmount = Number((buyCeiling - cmp).toFixed(2));
+        const discountPercent = Number((((buyCeiling - cmp) / buyCeiling) * 100).toFixed(1));
+        if (discountAmount > 0) {
+          dipPriceLabel = `₹${cmp} (-${discountPercent}%)`;
+          dipDetail = `Dip: ₹${cmp} vs ₹${buyCeiling} ceiling (-₹${discountAmount} / -${discountPercent}% dip)`;
+        } else {
+          dipPriceLabel = `₹${cmp} (at ceiling)`;
+          dipDetail = `At recommended buy ceiling ₹${buyCeiling}`;
+        }
+      }
+    } else if (isExit) {
+      const exitLevel = Number(sig.entryPrice || sig.entryMin || sig.target1);
+      const cmp = Number(sig.currentCMP);
+      if (exitLevel && cmp) {
+        const gainAmount = Number((cmp - exitLevel).toFixed(2));
+        const gainPercent = Number((((cmp - exitLevel) / exitLevel) * 100).toFixed(1));
+        dipPriceLabel = `₹${cmp} (+${gainPercent}%)`;
+        dipDetail = `Exit: ₹${cmp} vs ₹${exitLevel} level (+₹${gainAmount} / +${gainPercent}% above target)`;
+      }
+    }
+
+    const shortTime = timeLabel ? ` • ${timeLabel}` : '';
+    const label = isBuy
+      ? (dipPriceLabel ? `⚡ Safe Dip: ${dipPriceLabel}${shortTime}` : `⚡ Safe Buy Dip${shortTime ? ` (${timeLabel})` : ''}`)
+      : (dipPriceLabel ? `🎯 Exit Met: ${dipPriceLabel}${shortTime}` : `🎯 Exit Reached${shortTime ? ` (${timeLabel})` : ''}`);
+
     return {
-      label: isBuy ? `⚡ Safe Buy Dip (${timeLabel})` : `🎯 Exit Reached (${timeLabel})`,
+      label,
       shortLabel: timeLabel,
+      dipPriceLabel,
+      dipDetail,
       isBuy,
       diffMin
     };
@@ -3572,8 +3619,8 @@ const EquityPage: React.FC = () => {
                             )}
                             {safeZoneBadge && (
                               <div className="tooltip-history-row">
-                                <span className="tooltip-badge-pill" style={{ background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0' }}>
-                                  {safeZoneBadge.label}
+                                <span className="tooltip-badge-pill" style={{ background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0', lineHeight: 1.4 }}>
+                                  {safeZoneBadge.dipDetail ? `⚡ ${safeZoneBadge.dipDetail}${safeZoneBadge.shortLabel ? ' • ' + safeZoneBadge.shortLabel : ''}` : safeZoneBadge.label}
                                 </span>
                               </div>
                             )}
@@ -3750,7 +3797,7 @@ const EquityPage: React.FC = () => {
                               const sz = getSafeZoneCrossBadge(sig);
                               return sz ? (
                                 <div style={{ marginTop: '4px' }}>
-                                  <span className="compact-safe-zone-tag">
+                                  <span className="compact-safe-zone-tag" title={sz.dipDetail || sz.label}>
                                     {sz.label}
                                   </span>
                                 </div>
