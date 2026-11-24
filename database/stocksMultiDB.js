@@ -195,10 +195,15 @@ async function getRawMessages(limit = 60, sourceFilter = null) {
   }
 
   let list = Object.values(memoryDB.rawMessages || {});
-  const hasDeterministicWA = list.some(m => String(m.id || '').startsWith('WA_MSG_'));
-  if (hasDeterministicWA) {
-    list = list.filter(m => !String(m.id || '').startsWith('MSG_'));
-  }
+  // Deduplicate messages with identical text and timestamp
+  const seenMsgKeys = new Set();
+  list = list.filter(m => {
+    if (!m || !m.text) return false;
+    const key = `${m.timestamp || ''}_${m.text.trim().slice(0, 50)}`;
+    if (seenMsgKeys.has(key)) return false;
+    seenMsgKeys.add(key);
+    return true;
+  });
 
   if (sourceFilter) {
     const q = sourceFilter.toLowerCase();
