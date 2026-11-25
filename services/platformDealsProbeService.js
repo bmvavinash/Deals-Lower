@@ -175,8 +175,15 @@ async function probePlatformsAndNotify({ force = false, includeSecondary = true 
 
   // 4. Apply platform timed-slot rules & dispatch notifications across eligible live cards
   const activeCards = applyPlatformTimedSlotRules(allCards, { filterForDisplay: true });
-  if (activeCards.length > 0) {
-    const notifRes = await triggerNotificationsForActivePromoCards(activeCards, { force });
+  // DEDUPLICATION: Exclude cards matching active clock slots ('12pm', '3pm', '5pm', '6pm', '8pm', '9pm')
+  // Clock slots are dispatched strictly once by slotDealsNotificationService to prevent duplicate 2x alerts.
+  const nonClockSlotCards = activeCards.filter(card => {
+    const slot = (card.slot || '').toLowerCase();
+    const isClockSlot = ['12pm', '3pm', '5pm', '6pm', '8pm', '9pm'].includes(slot);
+    return !isClockSlot;
+  });
+  if (nonClockSlotCards.length > 0) {
+    const notifRes = await triggerNotificationsForActivePromoCards(nonClockSlotCards, { force });
     results.notifiedCount = notifRes.notifiedCount || 0;
     results.skippedCount = notifRes.skippedCount || 0;
   }

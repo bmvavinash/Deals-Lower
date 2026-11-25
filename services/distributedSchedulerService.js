@@ -15,6 +15,7 @@
 const os = require('os');
 const path = require('path');
 const { exec } = require('child_process');
+const constants = require('../config/constants');
 const { getModuleLogger } = require('../logger/logger');
 
 const logger = getModuleLogger('distributed-scheduler');
@@ -119,7 +120,7 @@ const DEFAULT_SCHEDULED_TASKS = {
  */
 async function sendFailoverAlert(text) {
   try {
-    const token = process.env.TELEGRAM_ALERT_BOT_TOKEN || process.env.BOT_TOKEN;
+    const token = process.env.TELEGRAM_ALERT_BOT_TOKEN || process.env.BOT_TOKEN || constants.TelegramBotKey;
     const chatId = process.env.TELEGRAM_ALERT_CHAT_ID || '@notifyavi';
     if (!token) return;
     const endpoint = `https://api.telegram.org/bot${token}/sendMessage`;
@@ -374,6 +375,7 @@ function executeTask(task, options = {}) {
     const command = task.command;
     const timeoutMs = task.timeoutMs || (15 * 60 * 1000);
     let isDone = false;
+    let child = null;
 
     logger.info(`🚀 [EXECUTING TASK] "${task.name}" via [${daemonType.toUpperCase()}]: ${command}`);
 
@@ -403,7 +405,7 @@ function executeTask(task, options = {}) {
       resolve({ success: false, timeout: true });
     }, timeoutMs);
 
-    const child = exec(command, { cwd: projectRoot, maxBuffer: 1024 * 1024 * 50 }, async (error, stdout, stderr) => {
+    child = exec(command, { cwd: projectRoot, maxBuffer: 1024 * 1024 * 50 }, async (error, stdout, stderr) => {
       if (isDone) return;
       isDone = true;
       clearTimeout(watchdog);

@@ -1343,6 +1343,30 @@ async function extractAndStoreFromUrl(driver, url, sourceType = 'website', categ
 		if (ctx) {
 			ctx.pageTypeHits[usedPageType || 'none'] = (ctx.pageTypeHits[usedPageType || 'none'] || 0) + 1;
 		}
+
+		// Single Product PDP Fallback: If grid/carousel configs found 0 products, check if URL is a single product page
+		if ((!rawProducts || rawProducts.length === 0) && driver) {
+			try {
+				const { resolvePlatformFromUrl } = require('../utils/platformUtils');
+				const storeKey = resolvePlatformFromUrl(url) || detectedPlatform;
+				let productCode = null;
+				if (storeKey && storeMap && storeMap[storeKey]?.getCode) {
+					try { productCode = storeMap[storeKey].getCode(url); } catch (_) {}
+				}
+				if (productCode) {
+					logger.info(`🔍 Single product PDP URL detected, attempting direct getProductDetails fallback: [${storeKey}] code=${productCode}`);
+					const { getProductDetails } = require('../scheduler');
+					const singleRes = await getProductDetails(driver, url, '', 0, '', {}, {}, false, null, false, '', categoryKey);
+					if (singleRes && singleRes.productCode) {
+						rawProducts = [singleRes];
+						usedPageType = 'singleProductPDP';
+						logger.info(`✅ Single product successfully extracted via getProductDetails: code=${singleRes.productCode}`);
+					}
+				}
+			} catch (pdpErr) {
+				logger.warn('Single product PDP fallback check error (non-fatal):', { error: pdpErr.message });
+			}
+		}
 		
 		// Extract page-level timer if present
 		let pageExpiresAt = null;

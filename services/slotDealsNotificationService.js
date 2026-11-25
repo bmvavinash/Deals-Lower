@@ -144,15 +144,34 @@ function saveDiskSlotCache(slotKey, deals, slotMeta = {}) {
 async function autoTagTodayDealsForSlot(normSlot, targetDate = getISTDateString(), count = 20) {
   try {
     logger.info(`⚡ [AUTO-TAG] Checking today's deals to curate for ${normSlot} on ${targetDate}...`);
-    // Use fast unindexed limitToLast(80) to avoid full database table scans and safeQuery timeouts
+    // Query both productdealsRef (primary website catalog with 151k+ products) and dealsRef (Telegram)
     let rawDeals = [];
-    if (productDealsDB.dealsRef) {
-      const snap = await safeQuery(productDealsDB.dealsRef.limitToLast(80), 6000);
-      if (snap && snap.exists()) {
-        rawDeals = Object.values(snap.val() || {});
+
+    // 1. Primary website catalog: productdealsRef
+    if (productDealsDB.productdealsRef) {
+      const pSnap = await safeQuery(productDealsDB.productdealsRef.limitToLast(120), 6000);
+      if (pSnap && pSnap.exists()) {
+        rawDeals.push(...Object.values(pSnap.val() || {}));
       }
     }
 
+    // 2. Secondary static website catalog: productdeals_static
+    if (rawDeals.length < 30 && productDealsDB.productdealsStaticRef) {
+      const pStaticSnap = await safeQuery(productDealsDB.productdealsStaticRef.limitToLast(60), 4000);
+      if (pStaticSnap && pStaticSnap.exists()) {
+        rawDeals.push(...Object.values(pStaticSnap.val() || {}));
+      }
+    }
+
+    // 3. Telegram dealsRef
+    if (productDealsDB.dealsRef) {
+      const snap = await safeQuery(productDealsDB.dealsRef.limitToLast(80), 5000);
+      if (snap && snap.exists()) {
+        rawDeals.push(...Object.values(snap.val() || {}));
+      }
+    }
+
+    // 4. Telegram staticRef
     if (rawDeals.length < 20 && productDealsDB.staticRef) {
       const staticSnap = await safeQuery(productDealsDB.staticRef.limitToLast(40), 4000);
       if (staticSnap && staticSnap.exists()) {
@@ -292,25 +311,42 @@ async function fetchSlotDeals(slotName, targetDate = getISTDateString(), options
       }
     }
 
-    // 4. Query indexed dealSlotKey & dealDate in parallel
-    if (dealsMap.size === 0 && productDealsDB.dealsRef) {
-      const [slotDealsSnap, dateDealsSnap] = await Promise.all([
-        safeQuery(productDealsDB.dealsRef.orderByChild('dealSlotKey').equalTo(slotKey).limitToLast(100), 5000),
-        safeQuery(productDealsDB.dealsRef.orderByChild('dealDate').equalTo(targetDate).limitToLast(200), 5000)
-      ]);
-      if (slotDealsSnap && slotDealsSnap.exists()) {
-        Object.values(slotDealsSnap.val() || {}).forEach(addValidProduct);
+    // 4. Query indexed dealSlotKey & dealDate in parallel across productdealsRef and dealsRef
+    if (dealsMap.size === 0) {
+      const queries = [];
+      if (productDealsDB.productdealsRef) {
+        queries.push(
+          safeQuery(productDealsDB.productdealsRef.orderByChild('dealSlotKey').equalTo(slotKey).limitToLast(100), 5000),
+          safeQuery(productDealsDB.productdealsRef.orderByChild('dealDate').equalTo(targetDate).limitToLast(200), 5000)
+        );
       }
-      if (dateDealsSnap && dateDealsSnap.exists()) {
-        Object.values(dateDealsSnap.val() || {}).forEach(addValidProduct);
+      if (productDealsDB.dealsRef) {
+        queries.push(
+          safeQuery(productDealsDB.dealsRef.orderByChild('dealSlotKey').equalTo(slotKey).limitToLast(100), 5000),
+          safeQuery(productDealsDB.dealsRef.orderByChild('dealDate').equalTo(targetDate).limitToLast(200), 5000)
+        );
+      }
+      const snaps = await Promise.all(queries);
+      for (const snap of snaps) {
+        if (snap && snap.exists()) {
+          Object.values(snap.val() || {}).forEach(addValidProduct);
+        }
       }
     }
 
     // 5. Fallback: Query recent items by named dealName
-    if (dealsMap.size === 0 && !isClockSlot && slotMeta?.label && productDealsDB.dealsRef) {
-      const nameSnap = await safeQuery(productDealsDB.dealsRef.orderByChild('dealName').equalTo(slotMeta.label).limitToLast(100), 5000);
-      if (nameSnap && nameSnap.exists()) {
-        Object.values(nameSnap.val() || {}).forEach(addValidProduct);
+    if (dealsMap.size === 0 && !isClockSlot && slotMeta?.label) {
+      if (productDealsDB.productdealsRef) {
+        const pNameSnap = await safeQuery(productDealsDB.productdealsRef.orderByChild('dealName').equalTo(slotMeta.label).limitToLast(100), 5000);
+        if (pNameSnap && pNameSnap.exists()) {
+          Object.values(pNameSnap.val() || {}).forEach(addValidProduct);
+        }
+      }
+      if (dealsMap.size === 0 && productDealsDB.dealsRef) {
+        const nameSnap = await safeQuery(productDealsDB.dealsRef.orderByChild('dealName').equalTo(slotMeta.label).limitToLast(100), 5000);
+        if (nameSnap && nameSnap.exists()) {
+          Object.values(nameSnap.val() || {}).forEach(addValidProduct);
+        }
       }
     }
 
@@ -324,7 +360,13 @@ async function fetchSlotDeals(slotName, targetDate = getISTDateString(), options
     if (dealsMap.size === 0) {
       logger.warn(`⚠️ Zero deals found for ${normSlot} on ${targetDate}. Activating emergency live fallback...`);
       let fallbackRaw = [];
-      if (productDealsDB.dealsRef) {
+      if (productDealsDB.productdealsRef) {
+        const pFallbackSnap = await safeQuery(productDealsDB.productdealsRef.limitToLast(80), 4000);
+        if (pFallbackSnap && pFallbackSnap.exists()) {
+          fallbackRaw = Object.values(pFallbackSnap.val() || {});
+        }
+      }
+      if (fallbackRaw.length === 0 && productDealsDB.dealsRef) {
         const fallbackSnap = await safeQuery(productDealsDB.dealsRef.limitToLast(60), 4000);
         if (fallbackSnap && fallbackSnap.exists()) {
           fallbackRaw = Object.values(fallbackSnap.val() || {});

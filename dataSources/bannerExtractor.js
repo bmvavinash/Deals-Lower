@@ -399,7 +399,7 @@ class BannerExtractor {
             // If still no carousel elements, try to find banner images directly
             if (carouselElements.length === 0) {
                 logger.debug(`No carousel elements found, trying direct image extraction for ${platformKey}`);
-                const directBanners = await this.extractBannersDirectly(platformKey, selectors, validation);
+                const directBanners = await this.extractFromBannerImages(platformKey, selectors, validation);
                 banners.push(...directBanners);
             } else {
                 for (const carouselElement of carouselElements) {
@@ -541,6 +541,57 @@ class BannerExtractor {
         return null;
     }
 
+    deriveBannerTitle(altText, rawTitle, ariaLabel, clickRedirectUrl, platformKey) {
+        const genericWords = /^(banner|image|slide|hero|carousel|ad|promo|advertisement|untitled|default|offer)$/i;
+
+        // 1. Try candidate titles in priority order
+        const candidates = [rawTitle, altText, ariaLabel];
+        for (const cand of candidates) {
+            if (cand && typeof cand === 'string') {
+                const cleaned = cand.replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim();
+                if (cleaned.length >= 4 && !genericWords.test(cleaned)) {
+                    return cleaned.replace(/^["']|["']$/g, '');
+                }
+            }
+        }
+
+        // 2. Derive semantic title from destination redirect URL
+        if (clickRedirectUrl && typeof clickRedirectUrl === 'string') {
+            try {
+                const parsed = new URL(clickRedirectUrl);
+                // Check query parameters (e.g. ?q=laptops, ?k=air+conditioners, ?query=...)
+                const searchParam = parsed.searchParams.get('q') || parsed.searchParams.get('k') || parsed.searchParams.get('query');
+                if (searchParam && searchParam.trim().length >= 3) {
+                    const words = searchParam.trim().replace(/[-_+]/g, ' ').split(/\s+/).map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
+                    return `${words.join(' ')} - Special Offers`;
+                }
+
+                // Check path slugs (e.g. /festive-kurtas-sale, /mobiles-smartphones, /laptops-store)
+                const segments = parsed.pathname.split('/').filter(Boolean);
+                if (segments.length > 0) {
+                    const lastSlug = [...segments].reverse().find(s => !/^\d+$/.test(s) && !/^(p|dp|gp|s|buy|search|b)$/i.test(s));
+                    if (lastSlug) {
+                        const words = lastSlug.replace(/[-_+]/g, ' ').replace(/\.(html|php|aspx?)$/i, '').split(/\s+/).filter(Boolean);
+                        if (words.length > 0) {
+                            const formatted = words.map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
+                            if (formatted.length >= 3) {
+                                return `${formatted} Deals`;
+                            }
+                        }
+                    }
+                }
+            } catch (_) {}
+        }
+
+        // 3. Fallback to platform-based promotional title
+        const platName = (platformKey || 'Exclusive').charAt(0).toUpperCase() + (platformKey || 'exclusive').slice(1).toLowerCase();
+        return `${platName} Featured Offers`;
+    }
+
+    async extractBannersDirectly(platformKey, selectors, validation) {
+        return this.extractFromBannerImages(platformKey, selectors, validation);
+    }
+
     async extractFromBannerImages(platformKey, selectors, validation) {
         const banners = [];
         
@@ -557,6 +608,10 @@ class BannerExtractor {
                 try {
                     const imageUrl = await imageElement.getAttribute('src');
                     const altText = await imageElement.getAttribute('alt');
+                    let imgTitle = null;
+                    let ariaLabel = null;
+                    try { imgTitle = await imageElement.getAttribute('title'); } catch (_) {}
+                    try { ariaLabel = await imageElement.getAttribute('aria-label'); } catch (_) {}
                     
                     if (this.extractedUrls.has(imageUrl)) {
                         continue;
@@ -582,7 +637,8 @@ class BannerExtractor {
                     const bannerData = {
                         imageUrl,
                         altText,
-                        title: null,
+                        title: imgTitle,
+                        ariaLabel,
                         clickUrl: clickRedirectUrl,
                         element: imageElement,
                         width,
@@ -596,21 +652,22 @@ class BannerExtractor {
 
                     this.extractedUrls.add(imageUrl);
 
-                    // Generate banner data
+                    // Generate banner data with semantic derived title and auto-approval
                     const timestamp = generateBannerTimestamp();
+                    const derivedTitle = this.deriveBannerTitle(altText, imgTitle, ariaLabel, clickRedirectUrl, platformKey);
                     const banner = {
                         id: generateBannerId(platformKey, validationResult.category),
                         url: imageUrl,
                         clickRedirectUrl: clickRedirectUrl,
-                        isActive: this.defaultVisibility,
+                        isActive: true, // Auto-approve verified high-signal banner directly without manual approval
                         order: 0,
                         creationTimestamp: timestamp,
                         updateTimestamp: timestamp,
                         platform: platformKey,
                         category: validationResult.category,
                         priority: validationResult.category === 'hero' ? 1 : (validationResult.category === 'seasonal' ? 2 : (validationResult.category === 'promotional' ? 3 : 4)),
-                        title: altText || 'Banner',
-                        description: altText,
+                        title: derivedTitle,
+                        description: altText || derivedTitle,
                         confidence: validationResult.confidence,
                         validationReasons: validationResult.reasons
                     };
@@ -700,10 +757,16 @@ class BannerExtractor {
                 return null;
             }
 
+            let linkTitle = null;
+            let linkAria = null;
+            try { linkTitle = await element.getAttribute('title') || await imageElement.getAttribute('title'); } catch (_) {}
+            try { linkAria = await element.getAttribute('aria-label') || await imageElement.getAttribute('aria-label'); } catch (_) {}
+
             const bannerData = {
                 imageUrl,
                 altText,
-                title: null,
+                title: linkTitle,
+                ariaLabel: linkAria,
                 clickUrl: clickRedirectUrl,
                 element: imageElement,
                 width,
@@ -721,21 +784,22 @@ class BannerExtractor {
                 return null;
             }
             
-            // Generate banner data
+            // Generate banner data with semantic derived title and auto-approval
             const timestamp = generateBannerTimestamp();
+            const derivedTitle = this.deriveBannerTitle(altText, linkTitle, linkAria, clickRedirectUrl, platformKey);
             const banner = {
                 id: generateBannerId(platformKey, validationResult.category),
                 url: imageUrl,
                 clickRedirectUrl: clickRedirectUrl,
-                isActive: this.defaultVisibility,
+                isActive: true, // Auto-approve verified high-signal banner directly without manual approval
                 order: 0,
                 creationTimestamp: timestamp,
                 updateTimestamp: timestamp,
                 platform: platformKey,
                 category: validationResult.category,
                 priority: validationResult.category === 'hero' ? 1 : (validationResult.category === 'seasonal' ? 2 : (validationResult.category === 'promotional' ? 3 : 4)),
-                title: altText || 'Banner',
-                description: altText,
+                title: derivedTitle,
+                description: altText || derivedTitle,
                 confidence: validationResult.confidence,
                 validationReasons: validationResult.reasons
             };
