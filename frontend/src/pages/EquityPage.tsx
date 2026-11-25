@@ -323,7 +323,7 @@ const EquityPage: React.FC = () => {
   const [horizonFilter, setHorizonFilter] = useState<'all' | 'positional' | 'swing' | 'long_term'>('all');
   const [sourceFilter, setSourceFilter] = useState<'all' | 'whatsapp' | 'wa_soic' | 'wa_watchlist' | 'google_sheets' | 'sheet_watchlist' | 'sheet_stocklist' | 'telegram' | 'multi_source'>('all');
   const [cmpStatusFilter, setCmpStatusFilter] = useState<'all' | 'buy_range' | 'target_met' | 'near_target' | 'near_buy' | 'near' | 'expired'>('all');
-  const [safeZoneFilter, setSafeZoneFilter] = useState<'all' | '1h' | '3h' | '5h' | '24h' | 'near_target' | 'safe_all'>('all');
+  const [safeZoneFilter, setSafeZoneFilter] = useState<'all' | '1h' | '3h' | '5h' | '24h' | '7d' | 'near_target' | 'safe_all'>('all');
 
   // Mobile zero-scroll card compactness & info tooltip state
   const [expandedCardIds, setExpandedCardIds] = useState<Record<string, boolean>>({});
@@ -406,8 +406,8 @@ const EquityPage: React.FC = () => {
 
     const shortTime = timeLabel ? ` • ${timeLabel}` : '';
     const label = isBuy
-      ? (dipPriceLabel ? `⚡ Dipped: ${dipPriceLabel}${shortTime}` : `⚡ Safe Buy Dip${shortTime ? ` (${timeLabel})` : ''}`)
-      : (dipPriceLabel ? `🎯 Above Exit: ${dipPriceLabel}${shortTime}` : `🎯 Exit Reached${shortTime ? ` (${timeLabel})` : ''}`);
+      ? (dipPriceLabel ? `⚡ Safe Buy Dip: ${dipPriceLabel}${shortTime}` : `⚡ Safe Buy Dip${shortTime ? ` (${timeLabel})` : ''}`)
+      : (dipPriceLabel ? `🎯 Exit Reached: ${dipPriceLabel}${shortTime}` : `🎯 Exit Reached${shortTime ? ` (${timeLabel})` : ''}`);
 
     return {
       label,
@@ -1479,6 +1479,7 @@ const EquityPage: React.FC = () => {
             if (safeZoneFilter === '3h' && crossAgeHours > 3) return false;
             if (safeZoneFilter === '5h' && crossAgeHours > 5) return false;
             if (safeZoneFilter === '24h' && crossAgeHours > 24) return false;
+            if (safeZoneFilter === '7d' && crossAgeHours > 24 * 7) return false;
           }
         }
       }
@@ -1486,6 +1487,49 @@ const EquityPage: React.FC = () => {
       return true;
     })
     .sort((a, b) => {
+      // User Requirement: When filtering by 4★-5★ (or high ratings / default rating_desc),
+      // prioritize stocks currently in CMP buy range at the top, and deprioritize out-of-range stocks below.
+      if (ratingFilter === '4plus' || ratingFilter === '3plus' || sortBy === 'rating_desc') {
+        const isBuyA = a.action === 'BUY';
+        const isExitA = ['SELL', 'EXIT', 'COMPLETE_EXIT', 'PARTIAL_EXIT'].includes(a.action) || a.isExitCall;
+        const inRangeA = !a.isExpired && (
+          (isBuyA && (a.status === 'IN_BUY_RANGE' || Boolean(a.entryMax && a.currentCMP && a.currentCMP <= a.entryMax))) ||
+          (isExitA && (a.status === 'TRIGGERED' || Boolean(a.entryPrice && a.currentCMP && a.currentCMP >= a.entryPrice)))
+        );
+
+        const isBuyB = b.action === 'BUY';
+        const isExitB = ['SELL', 'EXIT', 'COMPLETE_EXIT', 'PARTIAL_EXIT'].includes(b.action) || b.isExitCall;
+        const inRangeB = !b.isExpired && (
+          (isBuyB && (b.status === 'IN_BUY_RANGE' || Boolean(b.entryMax && b.currentCMP && b.currentCMP <= b.entryMax))) ||
+          (isExitB && (b.status === 'TRIGGERED' || Boolean(b.entryPrice && b.currentCMP && b.currentCMP >= b.entryPrice)))
+        );
+
+        if (inRangeA && !inRangeB) return -1;
+        if (!inRangeA && inRangeB) return 1;
+
+        if (inRangeA && inRangeB) {
+          const starA = Number(a.rating || 0);
+          const starB = Number(b.rating || 0);
+          if (starB !== starA) return starB - starA;
+
+          // Inside in-range: Deepest discount below buy ceiling first
+          const discA = a.entryMax && a.currentCMP ? ((a.entryMax - a.currentCMP) / a.entryMax) : 0;
+          const discB = b.entryMax && b.currentCMP ? ((b.entryMax - b.currentCMP) / b.entryMax) : 0;
+          return discB - discA;
+        }
+
+        if (!inRangeA && !inRangeB) {
+          const starA = Number(a.rating || 0);
+          const starB = Number(b.rating || 0);
+          if (starB !== starA) return starB - starA;
+
+          // Inside out-of-range: Closest to entering buy ceiling first (least % above ceiling)
+          const overA = a.entryMax && a.currentCMP ? ((a.currentCMP - a.entryMax) / a.entryMax) : 999;
+          const overB = b.entryMax && b.currentCMP ? ((b.currentCMP - b.entryMax) / b.entryMax) : 999;
+          return overA - overB;
+        }
+      }
+
       if (sortBy === 'source_priority') {
         const getRank = (sourceStr?: string) => {
           const str = (sourceStr || '').toLowerCase();
@@ -2590,6 +2634,7 @@ const EquityPage: React.FC = () => {
               <option value="3h">⚡ Crossed &lt; 3 hours ago</option>
               <option value="5h">⚡ Crossed &lt; 5 hours ago</option>
               <option value="24h">⚡ Crossed Today (&lt; 24h)</option>
+              <option value="7d">⚡ Crossed &lt; 7 days (This Week)</option>
               <option value="near_target">🎯 Near Target (&lt; 6% to Exit)</option>
               <option value="safe_all">🟢 All in Safe Zone ({safeZoneCount})</option>
             </select>
