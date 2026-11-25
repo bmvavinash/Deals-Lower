@@ -55,7 +55,9 @@ const NON_TICKER_BLACKLIST = new Set([
   'INDEX', 'ALERT', 'NOTE', 'UPDATE', 'CHECK', 'WAIT', 'HOLD', 'EXIT', 'ENTRY',
   'ZONE', 'RANGE', 'CHART', 'GRAPH', 'TODAY', 'SOON', 'HERE', 'FREE', 'BEST',
   'ABOVE', 'BELOW', 'UPTO', 'SECTOR', 'AUTOSECTOR', 'GLOBAL', 'WATCHLIST', 'PRICE',
-  'TARGET', 'STAR', 'STARS', 'RATING', 'LEVEL', 'PRICEUPTO', 'BUYUPTO', 'SELLABOVE'
+  'TARGET', 'STAR', 'STARS', 'RATING', 'LEVEL', 'PRICEUPTO', 'BUYUPTO', 'SELLABOVE',
+  'ADDITION', 'ADDITIONS', 'NEWADDITION', 'REMOVAL', 'REMOVALS', 'CONVICTION', 'INDIA',
+  'INDIAWATCHLIST', 'GLOBALWATCHLIST', 'WATCHLISTMODEL', 'MODELWATCHLIST'
 ]);
 
 /**
@@ -80,7 +82,10 @@ function isNoiseLine(line) {
 function generateSignalId(symbol, action, price, dateStr, source = '') {
   const sym = (symbol || 'UNKNOWN').toUpperCase().trim().replace(/[^A-Z0-9_-]/g, '');
   const src = (source || '').toLowerCase();
-  if (src.includes('whatsapp')) return `WA_SOIC_${sym}`;
+  if (src.includes('whatsapp')) {
+    if (src.includes('watchlist')) return `WA_WATCHLIST_${sym}`;
+    return `WA_SOIC_${sym}`;
+  }
   if (src.includes('watchlist')) return `GS_WATCHLIST_${sym}`;
   if (src.includes('stock list')) return `GS_STOCKLIST_${sym}`;
   if (src.includes('telegram')) return `TG_${sym}`;
@@ -134,11 +139,15 @@ function parseStockMessage(rawText, meta = {}) {
     action: null,
     price: null,
     rating: null,
+    conviction: null,
+    target: null,
+    stopLoss: null,
+    horizon: null,
     rawLines: []
   };
 
   function flushCurrentItem() {
-    if (currentItem.companyName && (currentItem.price || currentItem.action || defaultAction)) {
+    if (currentItem.companyName && (currentItem.price || currentItem.action || currentItem.rating || currentItem.conviction || defaultAction)) {
       const normalized = normalizeSymbol(currentItem.companyName);
       let symbol = (normalized.symbol || currentItem.companyName.toUpperCase().replace(/[^A-Z0-9&-]/g, '')).trim();
       
@@ -151,14 +160,14 @@ function parseStockMessage(rawText, meta = {}) {
       // Reject non-ticker words or deals chatter
       if (!symbol || symbol.length < 2 || symbol.length > 15 || NON_TICKER_BLACKLIST.has(symbol) || symbol.includes('WHEREWEEXPECT') || symbol.includes('MAXQTY')) {
         logger.debug(`Rejected non-ticker candidate: "${symbol}"`);
-        currentItem = { companyName: null, action: null, price: null, rating: null, target: null, stopLoss: null, horizon: null, rawLines: [] };
+        currentItem = { companyName: null, action: null, price: null, rating: null, conviction: null, target: null, stopLoss: null, horizon: null, rawLines: [] };
         return;
       }
 
       const action = currentItem.action || defaultAction || 'WATCH';
       const price = currentItem.price;
       const rawText = currentItem.rawLines.join('\n');
-      const isExitCall = ['SELL', 'EXIT', 'COMPLETE_EXIT', 'PARTIAL_EXIT'].includes(action);
+      const isExitCall = ['SELL', 'EXIT', 'COMPLETE_EXIT', 'PARTIAL_EXIT', 'REMOVED_FROM_WATCHLIST'].includes(action);
       const isReinitiateCall = action === 'REINITIATE' || /reinitiate|re-initiate|re-enter|fresh\s+buy/i.test(rawText);
 
       signals.push({
@@ -174,6 +183,8 @@ function parseStockMessage(rawText, meta = {}) {
         target1: currentItem.target || (isExitCall ? price : null),
         stopLoss: currentItem.stopLoss || null,
         rating: currentItem.rating,
+        conviction: currentItem.conviction || null,
+        marketScope: meta.marketScope || 'INDIA',
         isExitCall,
         isReinitiateCall,
         requiresClarification: !normalized.isMapped,
@@ -191,6 +202,7 @@ function parseStockMessage(rawText, meta = {}) {
       action: null,
       price: null,
       rating: null,
+      conviction: null,
       target: null,
       stopLoss: null,
       horizon: null,
@@ -206,15 +218,30 @@ function parseStockMessage(rawText, meta = {}) {
     // Strip WhatsApp / Telegram forwarded headers like "[11/16, 7:05 PM] Dps Son Abhilash: "
     line = line.replace(/^\[?\d{1,2}[\/.-]\d{1,2}(?:[\/.-]\d{2,4})?,\s*\d{1,2}:\d{2}(?::\d{2})?\s*(?:[ap]\.?m\.?)?\]?\s*(?:-\s*)?[^:]*:\s*/i, '').trim();
 
+    // 0. Scope / Context Header (e.g. "India watchlist", "Global watchlist", "Model watchlist update")
+    const scopeMatch = line.match(/^(?:(india|global|us)\s+)?(?:model\s*)?watchlist(?:\s*(?:updates?|model|changes?))?:?$/i);
+    if (scopeMatch) {
+      if (currentItem.companyName) flushCurrentItem();
+      if (scopeMatch[1]) {
+        meta.marketScope = scopeMatch[1].toUpperCase();
+      }
+      continue;
+    }
+
     // 1. Directives: update defaultAction
     if (/^stocks?\s+to\s+sell:?$/i.test(line)) {
-      if (currentItem.companyName && (currentItem.price || currentItem.action)) flushCurrentItem();
+      if (currentItem.companyName) flushCurrentItem();
       defaultAction = 'SELL';
       continue;
     }
-    if (/^(?:new\s+stocks?(?:\s+to\s+buy|\s+recommendations?)?|price\s+range\s+and\s+star\s+rating\s+upgrade|star\s+rating\s+upgrade):?$/i.test(line)) {
-      if (currentItem.companyName && (currentItem.price || currentItem.action)) flushCurrentItem();
+    if (/^(?:new\s+(?:additions?|stocks?(?:\s+to\s+buy|\s+recommendations?)?)|additions?|added(?:\s+to\s+watchlist)?|price\s+range\s+and\s+star\s+rating\s+upgrade|star\s+rating\s+upgrade):?$/i.test(line)) {
+      if (currentItem.companyName) flushCurrentItem();
       defaultAction = 'BUY';
+      continue;
+    }
+    if (/^(?:removals?|removed(?:\s+from\s+watchlist)?|exit(?:\s+from\s+watchlist)?|stocks?\s+removed|stocks?\s+to\s+sell):?$/i.test(line)) {
+      if (currentItem.companyName) flushCurrentItem();
+      defaultAction = 'REMOVED_FROM_WATCHLIST';
       continue;
     }
     if (/^(?:partial\s+exit(?:\s*\(\d+%\))?|partial\s+sell):?$/i.test(line)) {
@@ -236,7 +263,7 @@ function parseStockMessage(rawText, meta = {}) {
       continue;
     }
     if (/^(?:reinitiate|re-initiate|re\s*intiate|re-enter|re\s+enter|fresh\s+buy|buy\s+again):?$/i.test(line)) {
-      if (currentItem.companyName && (currentItem.price || currentItem.action)) flushCurrentItem();
+      if (currentItem.companyName) flushCurrentItem();
       defaultAction = 'REINITIATE';
       continue;
     }
@@ -251,6 +278,20 @@ function parseStockMessage(rawText, meta = {}) {
     const ratingMatch = line.match(/(?:star\s*(?:rating)?|rating)\s*(?:[-:]|upgraded\s+to|reduced\s+to)?\s*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*star|\b(\d+(?:\.\d+)?)\s*\*/i);
     if (ratingMatch) {
       currentItem.rating = parseFloat(ratingMatch[1] || ratingMatch[2] || ratingMatch[3]);
+      currentItem.rawLines.push(rawLine);
+      continue;
+    }
+
+    // 2c. Conviction Check (e.g. "Conviction - Low", "Conviction: High", "Conviction - Medium")
+    const convictionMatch = line.match(/^conviction\s*[-:]?\s*(low|medium|high)/i);
+    if (convictionMatch) {
+      const lvl = convictionMatch[1].toLowerCase();
+      currentItem.conviction = lvl.toUpperCase();
+      if (!currentItem.rating) {
+        if (lvl === 'high') currentItem.rating = 4;
+        else if (lvl === 'medium') currentItem.rating = 3;
+        else if (lvl === 'low') currentItem.rating = 2;
+      }
       currentItem.rawLines.push(rawLine);
       continue;
     }
@@ -358,8 +399,8 @@ function parseStockMessage(rawText, meta = {}) {
       continue;
     }
 
-    // 11. If companyName is already set and has a price (or action), flush previous item before starting new
-    if (currentItem.companyName && (currentItem.price || currentItem.action || currentItem.rating)) {
+    // 11. If companyName is already set and has a price, action, rating, conviction, or active defaultAction, flush previous item before starting new
+    if (currentItem.companyName && (currentItem.price || currentItem.action || currentItem.rating || currentItem.conviction || defaultAction)) {
       flushCurrentItem();
     }
 
