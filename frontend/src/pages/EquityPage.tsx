@@ -1487,6 +1487,49 @@ const EquityPage: React.FC = () => {
       return true;
     })
     .sort((a, b) => {
+      // User Requirement: When filtering by 4★-5★ (or high ratings / default rating_desc),
+      // prioritize stocks currently in CMP buy range at the top, and deprioritize out-of-range stocks below.
+      if (ratingFilter === '4plus' || ratingFilter === '3plus' || sortBy === 'rating_desc') {
+        const isBuyA = a.action === 'BUY';
+        const isExitA = ['SELL', 'EXIT', 'COMPLETE_EXIT', 'PARTIAL_EXIT'].includes(a.action) || a.isExitCall;
+        const inRangeA = !a.isExpired && (
+          (isBuyA && (a.status === 'IN_BUY_RANGE' || Boolean(a.entryMax && a.currentCMP && a.currentCMP <= a.entryMax))) ||
+          (isExitA && (a.status === 'TRIGGERED' || Boolean(a.entryPrice && a.currentCMP && a.currentCMP >= a.entryPrice)))
+        );
+
+        const isBuyB = b.action === 'BUY';
+        const isExitB = ['SELL', 'EXIT', 'COMPLETE_EXIT', 'PARTIAL_EXIT'].includes(b.action) || b.isExitCall;
+        const inRangeB = !b.isExpired && (
+          (isBuyB && (b.status === 'IN_BUY_RANGE' || Boolean(b.entryMax && b.currentCMP && b.currentCMP <= b.entryMax))) ||
+          (isExitB && (b.status === 'TRIGGERED' || Boolean(b.entryPrice && b.currentCMP && b.currentCMP >= b.entryPrice)))
+        );
+
+        if (inRangeA && !inRangeB) return -1;
+        if (!inRangeA && inRangeB) return 1;
+
+        if (inRangeA && inRangeB) {
+          const starA = Number(a.rating || 0);
+          const starB = Number(b.rating || 0);
+          if (starB !== starA) return starB - starA;
+
+          // Inside in-range: Deepest discount below buy ceiling first
+          const discA = a.entryMax && a.currentCMP ? ((a.entryMax - a.currentCMP) / a.entryMax) : 0;
+          const discB = b.entryMax && b.currentCMP ? ((b.entryMax - b.currentCMP) / b.entryMax) : 0;
+          return discB - discA;
+        }
+
+        if (!inRangeA && !inRangeB) {
+          const starA = Number(a.rating || 0);
+          const starB = Number(b.rating || 0);
+          if (starB !== starA) return starB - starA;
+
+          // Inside out-of-range: Closest to entering buy ceiling first (least % above ceiling)
+          const overA = a.entryMax && a.currentCMP ? ((a.currentCMP - a.entryMax) / a.entryMax) : 999;
+          const overB = b.entryMax && b.currentCMP ? ((b.currentCMP - b.entryMax) / b.entryMax) : 999;
+          return overA - overB;
+        }
+      }
+
       if (sortBy === 'source_priority') {
         const getRank = (sourceStr?: string) => {
           const str = (sourceStr || '').toLowerCase();
