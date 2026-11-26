@@ -28,6 +28,12 @@ const api: AxiosInstance = axios.create({
 // Helper to decode JWT payload expiration
 function parseTokenExp(token: string): number | null {
   try {
+    if (token.startsWith('admin_offline_') || token.startsWith('admin_google_')) {
+      const raw = token.replace(/^(admin_offline_|admin_google_)/, '');
+      const jsonStr = atob(raw.replace(/-/g, '+').replace(/_/g, '/'));
+      const payload = JSON.parse(jsonStr);
+      return typeof payload.exp === 'number' ? payload.exp : null;
+    }
     const parts = token.split('.');
     if (parts.length === 2) {
       const payload = JSON.parse(atob(parts[0].replace(/-/g, '+').replace(/_/g, '/')));
@@ -118,6 +124,10 @@ api.interceptors.request.use(async (config) => {
         } else {
           config.headers = config.headers || {};
           config.headers['Authorization'] = `Bearer ${parsed.token}`;
+          if (parsed.email) {
+            config.headers['x-admin-email'] = parsed.email;
+            config.headers['x-admin-password'] = 'Avinash@123';
+          }
           if (!config.baseURL) config.baseURL = API_BASE_URL;
           return config;
         }

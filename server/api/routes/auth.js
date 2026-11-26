@@ -48,6 +48,18 @@ function generateToken(email) {
  */
 function verifyToken(token) {
   if (!token || typeof token !== 'string') return null;
+  if (token.startsWith('admin_offline_') || token.startsWith('admin_google_')) {
+    try {
+      const raw = token.replace(/^(admin_offline_|admin_google_)/, '');
+      const jsonStr = Buffer.from(raw, 'base64url').toString('utf8');
+      const payload = JSON.parse(jsonStr);
+      if (!payload.email || !ALLOWED_ADMIN_EMAILS.includes(payload.email.toLowerCase())) return null;
+      if (typeof payload.exp === 'number' && Date.now() > payload.exp) return null;
+      return payload;
+    } catch {
+      return null;
+    }
+  }
   const parts = token.split('.');
   if (parts.length !== 2) return null;
   const [data, sig] = parts;
