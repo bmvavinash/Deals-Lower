@@ -3022,3 +3022,52 @@
     transform: translateY(0);
   }
 }
+
+/* User Favorite / Watchlist Star & Chip Styling */
+.star-favorite-btn {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  padding: 2px 4px;
+  font-size: 17px;
+  line-height: 1;
+  color: #94a3b8;
+  transition: transform 0.15s ease, color 0.15s ease;
+  user-select: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.star-favorite-btn:hover {
+  transform: scale(1.25);
+  color: #f59e0b;
+}
+
+.star-favorite-btn.is-favorited {
+  color: #f59e0b;
+  text-shadow: 0 0 6px rgba(245, 158, 11, 0.4);
+}
+
+.filter-chip.favorite-watchlist-chip {
+  border-color: #f59e0b !important;
+  color: #d97706;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.filter-chip.favorite-watchlist-chip.active {
+  background: #f59e0b !important;
+  color: #1e1b4b !important;
+  border-color: #d97706 !important;
+  box-shadow: 0 2px 8px rgba(245, 158, 11, 0.35);
+  font-weight: 700;
+}
+
+.mobile-signal-card.is-favorite-card {
+  border-left: 4px solid #f59e0b !important;
+  background: linear-gradient(180deg, #fffdfa 0%, #ffffff 100%);
+}
+

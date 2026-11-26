@@ -190,6 +190,10 @@ async function getUserPortfolio(userId = 'default_user') {
     portfolio.alertsHistory = [];
   }
 
+  if (!Array.isArray(portfolio.favorites)) {
+    portfolio.favorites = [];
+  }
+
   return portfolio;
 }
 
@@ -433,6 +437,65 @@ async function recordUserAlert(userId, alertRecord) {
   return saveUserPortfolio(userId, portfolio);
 }
 
+/**
+ * Get user favorite stock symbols
+ */
+async function getUserFavorites(userId = 'default_user') {
+  const portfolio = await getUserPortfolio(userId);
+  return Array.isArray(portfolio.favorites) ? portfolio.favorites : [];
+}
+
+/**
+ * Toggle stock favorite status
+ */
+async function toggleUserFavorite(userId = 'default_user', symbol) {
+  if (!symbol || typeof symbol !== 'string') {
+    throw new Error('Stock symbol is required');
+  }
+  const cleanSymbol = symbol.toUpperCase().trim();
+  const portfolio = await getUserPortfolio(userId);
+  if (!Array.isArray(portfolio.favorites)) {
+    portfolio.favorites = [];
+  }
+
+  const index = portfolio.favorites.indexOf(cleanSymbol);
+  let added = false;
+  if (index > -1) {
+    portfolio.favorites.splice(index, 1);
+    added = false;
+  } else {
+    portfolio.favorites.push(cleanSymbol);
+    added = true;
+  }
+
+  await saveUserPortfolio(userId, portfolio);
+  return {
+    symbol: cleanSymbol,
+    isFavorite: added,
+    favorites: portfolio.favorites
+  };
+}
+
+/**
+ * Set full user favorites list
+ */
+async function setUserFavorites(userId = 'default_user', favorites = []) {
+  if (!Array.isArray(favorites)) {
+    throw new Error('Favorites must be an array of symbols');
+  }
+  const cleanFavorites = favorites
+    .map(s => String(s || '').toUpperCase().trim())
+    .filter(Boolean);
+  const uniqueFavorites = Array.from(new Set(cleanFavorites));
+
+  const portfolio = await getUserPortfolio(userId);
+  portfolio.favorites = uniqueFavorites;
+  await saveUserPortfolio(userId, portfolio);
+  return {
+    favorites: portfolio.favorites
+  };
+}
+
 module.exports = {
   getUserPortfolio,
   saveUserPortfolio,
@@ -444,6 +507,9 @@ module.exports = {
   getTelegramChatIdForUsername,
   getAllUserPortfolios,
   recordUserAlert,
+  getUserFavorites,
+  toggleUserFavorite,
+  setUserFavorites,
   DEFAULT_STRATEGY_SETTINGS,
   DEFAULT_DEMAT_ACCOUNTS
 };

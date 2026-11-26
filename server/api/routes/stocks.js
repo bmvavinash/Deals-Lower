@@ -769,7 +769,10 @@ const {
   addOrUpdateHolding,
   deleteHolding,
   bulkImportHoldings,
-  getAllUserPortfolios
+  getAllUserPortfolios,
+  getUserFavorites,
+  toggleUserFavorite,
+  setUserFavorites
 } = require('../../../database/userPortfolioDB');
 const { evaluateUserPortfolio } = require('../../../services/userPortfolioAlertService');
 
@@ -937,6 +940,65 @@ router.post('/portfolio/evaluate-alerts', async (req, res) => {
     });
   } catch (error) {
     logger.error('Error triggering portfolio alerts:', { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * GET /api/stocks/favorites
+ * Get favorite stock symbols for a user
+ */
+router.get('/favorites', async (req, res) => {
+  try {
+    const userId = req.query.userId || req.headers['x-user-id'] || 'default_user';
+    const favorites = await getUserFavorites(userId);
+    res.json({
+      success: true,
+      data: favorites
+    });
+  } catch (error) {
+    logger.error('Error fetching user favorites:', { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/stocks/favorites/toggle
+ * Toggle favorite status of a stock symbol
+ */
+router.post('/favorites/toggle', async (req, res) => {
+  try {
+    const { userId = 'default_user', symbol } = req.body;
+    if (!symbol) {
+      return res.status(400).json({ success: false, error: 'Stock symbol is required.' });
+    }
+    const result = await toggleUserFavorite(userId, symbol);
+    res.json({
+      success: true,
+      data: result,
+      message: result.isFavorite ? `Added ${result.symbol} to watchlist favorites.` : `Removed ${result.symbol} from watchlist favorites.`
+    });
+  } catch (error) {
+    logger.error('Error toggling stock favorite:', { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/stocks/favorites
+ * Set complete favorites list for a user
+ */
+router.post('/favorites', async (req, res) => {
+  try {
+    const { userId = 'default_user', favorites = [] } = req.body;
+    const result = await setUserFavorites(userId, favorites);
+    res.json({
+      success: true,
+      data: result.favorites,
+      message: 'Favorites updated successfully.'
+    });
+  } catch (error) {
+    logger.error('Error setting favorites:', { error: error.message });
     res.status(500).json({ success: false, error: error.message });
   }
 });
