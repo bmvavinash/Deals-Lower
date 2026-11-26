@@ -309,7 +309,11 @@ export const stocksAPI = {
   getPortfolioInsights: (userId?: string) =>
     api.get('/stocks/portfolio/insights', { params: userId ? { userId } : undefined }),
   evaluatePortfolioAlerts: (data: { userId?: string; forceCheck?: boolean }) =>
-    api.post('/stocks/portfolio/evaluate-alerts', data)
+    api.post('/stocks/portfolio/evaluate-alerts', data),
+  // User Favorites / Watchlist
+  getFavorites: (userId?: string) => api.get('/stocks/favorites', { params: userId ? { userId } : undefined }),
+  toggleFavorite: (symbol: string, userId?: string) => api.post('/stocks/favorites/toggle', { symbol, userId }),
+  setFavorites: (favorites: string[], userId?: string) => api.post('/stocks/favorites', { favorites, userId })
 };
 
 // IPO API

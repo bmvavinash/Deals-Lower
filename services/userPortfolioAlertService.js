@@ -30,16 +30,19 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
   try {
     const portfolio = await getUserPortfolio(userId);
     const holdings = portfolio.holdings || [];
+    const favorites = Array.isArray(portfolio.favorites) ? portfolio.favorites : [];
     const settings = portfolio.strategySettings || {};
     const starCapping = settings.starCapping || {};
 
-    if (holdings.length === 0) {
+    if (holdings.length === 0 && favorites.length === 0) {
       return {
         userId,
         totalHoldings: 0,
+        totalFavorites: 0,
         aggregatedPositions: [],
+        favoritePositions: [],
         alerts: [],
-        message: 'No holdings in portfolio.'
+        message: 'No holdings or favorites in portfolio.'
       };
     }
 
@@ -268,6 +271,114 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
       aggregatedPositions.push(positionSummary);
     }
 
+    // ──────────────────────────────────────────────────────────────────────────
+    // 3b. Evaluate Favorite Watchlist Stocks (User's preferred stocks)
+    // Rule: Trigger priority notifications when preferred stocks enter Buy Range,
+    //       Safe Dip, or Approach Target / Exit, even if user holds 0 qty yet.
+    // ──────────────────────────────────────────────────────────────────────────
+    const favoritePositions = [];
+    for (const rawFav of favorites) {
+      const favSym = String(rawFav || '').toUpperCase().trim();
+      if (!favSym) continue;
+
+      const scraped = insightMap.get(favSym) || signalMap.get(favSym) || null;
+      let cmp = Number(scraped?.currentCMP || 0);
+      let dayChangePercent = Number(scraped?.dayChangePercent || 0);
+      let cmpUpdatedAt = scraped?.cmpUpdatedAt || null;
+
+      if (!cmp) {
+        try {
+          const quote = await getLiveQuote(favSym);
+          cmp = Number(quote?.ltp || quote?.price || 0);
+          dayChangePercent = Number(quote?.dayChangePercent || 0);
+          cmpUpdatedAt = quote?.updatedAt || new Date().toISOString();
+        } catch (_) {}
+      }
+
+      const starRating = Number(scraped?.rating || scraped?.consensusRating || 0);
+      const isOwned = symbolMap.has(favSym);
+      const entryPrice = Number(scraped?.entryPrice || scraped?.entryMin || 0);
+      const target1 = Number(scraped?.target1 || 0);
+      const status = scraped?.status || 'MONITORING';
+      const action = (scraped?.action || '').toUpperCase();
+
+      const favSummary = {
+        symbol: favSym,
+        companyName: scraped?.companyName || favSym,
+        cmp,
+        dayChangePercent,
+        cmpUpdatedAt: cmpUpdatedAt || new Date().toISOString(),
+        starRating,
+        entryPrice,
+        target1,
+        status,
+        action,
+        isOwned,
+        isFavorite: true
+      };
+      favoritePositions.push(favSummary);
+
+      // Check Watchlist Entry Alert (e.g. when price is in Buy Range or Safe Zone)
+      const isInBuyRange = status === 'IN_BUY_RANGE' || status === 'NEAR_BUY' || (entryPrice > 0 && cmp > 0 && cmp <= entryPrice * 1.02);
+      if (isInBuyRange && cmp > 0) {
+        const recentAlert = (portfolio.alertsHistory || []).find(a => 
+          a.symbol === favSym && 
+          a.alertType === 'WATCHLIST_BUY_ZONE' && 
+          (now - new Date(a.sentAt).getTime()) < cooldownMs
+        );
+
+        if (!recentAlert || options.forceCheck) {
+          const alert = {
+            userId,
+            symbol: favSym,
+            alertType: 'WATCHLIST_BUY_ZONE',
+            starRating,
+            cmp,
+            entryPrice,
+            target1,
+            isFavorite: true,
+            title: `⭐ [WATCHLIST FAVORITE] IN BUY RANGE: ${favSym} (${starRating}★)`,
+            message: `*${favSym}* (Your Watchlist Favorite) is currently in the *Safe Buy Range*!\n` +
+              `• *Live CMP*: ${formatINR(cmp)}\n` +
+              `• *Target*: ${target1 > 0 ? formatINR(target1) : 'Open'}\n` +
+              `• *Conviction*: ${starRating}★\n` +
+              `• *Status*: ${status}\n` +
+              `• *Action*: Opportunity to initiate accumulation.`
+          };
+          triggeredAlerts.push(alert);
+        }
+      }
+
+      // Check Watchlist Target / Exit Alert
+      const isTargetOrExit = status === 'NEAR_TARGET' || status === 'TARGET_MET' || action.includes('EXIT') || action.includes('SELL');
+      if (isTargetOrExit && cmp > 0) {
+        const recentAlert = (portfolio.alertsHistory || []).find(a => 
+          a.symbol === favSym && 
+          a.alertType === 'WATCHLIST_TARGET_ALERT' && 
+          (now - new Date(a.sentAt).getTime()) < cooldownMs
+        );
+
+        if (!recentAlert || options.forceCheck) {
+          const alert = {
+            userId,
+            symbol: favSym,
+            alertType: 'WATCHLIST_TARGET_ALERT',
+            starRating,
+            cmp,
+            target1,
+            isFavorite: true,
+            title: `🎯 [WATCHLIST FAVORITE] TARGET / EXIT ALERT: ${favSym}`,
+            message: `*${favSym}* (Your Watchlist Favorite) is approaching its Target or Advisory Exit!\n` +
+              `• *Live CMP*: ${formatINR(cmp)}\n` +
+              `• *Target*: ${target1 > 0 ? formatINR(target1) : 'Open'}\n` +
+              `• *Status*: ${status} (${action || 'EXIT'})\n` +
+              `• *Action*: Review price levels for execution.`
+          };
+          triggeredAlerts.push(alert);
+        }
+      }
+    }
+
     // 4. Dispatch Telegram Notifications (if enabled and requested)
     if (options.dispatchTelegram && settings.enableTelegram && triggeredAlerts.length > 0) {
       await dispatchUserTelegramAlerts(portfolio, triggeredAlerts);
@@ -287,9 +398,11 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
         totalPnlAmount: Math.round(totalPnlAmountAll),
         totalPnlPercent: Math.round(totalPnlPercentAll * 10) / 10,
         totalHoldingsCount: holdings.length,
+        totalFavoritesCount: favorites.length,
         uniqueStocksCount: aggregatedPositions.length
       },
       aggregatedPositions,
+      favoritePositions,
       triggeredAlerts,
       timestamp: new Date().toISOString()
     };

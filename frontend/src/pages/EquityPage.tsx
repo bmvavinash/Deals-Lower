@@ -325,6 +325,59 @@ const EquityPage: React.FC = () => {
   const [cmpStatusFilter, setCmpStatusFilter] = useState<'all' | 'buy_range' | 'target_met' | 'near_target' | 'near_buy' | 'near' | 'expired'>('all');
   const [safeZoneFilter, setSafeZoneFilter] = useState<'all' | '1h' | '3h' | '5h' | '24h' | '7d' | 'near_target' | 'safe_all'>('all');
 
+  // User Favorites / Watchlist State
+  const [favoritesOnly, setFavoritesOnly] = useState<boolean>(false);
+  const [userFavorites, setUserFavorites] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem(`stocks_user_favorites_${currentUserId}`);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed.map((s: string) => s.toUpperCase());
+      }
+    } catch {}
+    return [];
+  });
+
+  const handleToggleFavorite = async (symbol: string, e?: React.MouseEvent) => {
+    if (e) {
+      e.stopPropagation();
+      e.preventDefault();
+    }
+    const cleanSym = symbol.toUpperCase().trim();
+    if (!cleanSym) return;
+
+    setUserFavorites(prev => {
+      const exists = prev.includes(cleanSym);
+      const updated = exists ? prev.filter(s => s !== cleanSym) : [...prev, cleanSym];
+      try {
+        localStorage.setItem(`stocks_user_favorites_${currentUserId}`, JSON.stringify(updated));
+      } catch {}
+      return updated;
+    });
+
+    try {
+      await stocksAPI.toggleFavorite(cleanSym, currentUserId);
+    } catch (err) {
+      console.warn('Backend favorite sync notice:', err);
+    }
+  };
+
+  useEffect(() => {
+    let isMounted = true;
+    stocksAPI.getFavorites(currentUserId).then(res => {
+      if (isMounted && res.data?.data && Array.isArray(res.data.data)) {
+        const favs = res.data.data.map((s: string) => String(s).toUpperCase());
+        setUserFavorites(favs);
+        try {
+          localStorage.setItem(`stocks_user_favorites_${currentUserId}`, JSON.stringify(favs));
+        } catch {}
+      }
+    }).catch(err => {
+      console.warn('Could not load favorites from backend:', err);
+    });
+    return () => { isMounted = false; };
+  }, [currentUserId]);
+
   // Mobile zero-scroll card compactness & info tooltip state
   const [expandedCardIds, setExpandedCardIds] = useState<Record<string, boolean>>({});
   const [activeTooltipId, setActiveTooltipId] = useState<string | null>(null);
@@ -1406,6 +1459,9 @@ const EquityPage: React.FC = () => {
       if (activeTab === 'actionable' && !(s.status === 'TRIGGERED' || s.status === 'IN_BUY_RANGE')) return false;
       if (activeTab === 'clarifications' && !s.requiresClarification) return false;
 
+      // Sub-filter: Favorites / Watchlist Only
+      if (favoritesOnly && !userFavorites.includes(s.symbol?.toUpperCase())) return false;
+
       // Sub-filter: Star Rating (Only active BUY calls can be high-star rated; exited/expired stocks are excluded)
       const star = Number(s.rating || 0);
       const isExit = s.isExitCall || ['SELL', 'EXIT', 'COMPLETE_EXIT', 'PARTIAL_EXIT', 'REMOVED_FROM_WATCHLIST'].includes(s.action) || s.isExpired;
@@ -1487,6 +1543,12 @@ const EquityPage: React.FC = () => {
       return true;
     })
     .sort((a, b) => {
+      // Priority 1: User's Favorited stocks always prioritized on top
+      const isFavA = userFavorites.includes(a.symbol?.toUpperCase());
+      const isFavB = userFavorites.includes(b.symbol?.toUpperCase());
+      if (isFavA && !isFavB) return -1;
+      if (!isFavA && isFavB) return 1;
+
       // User Requirement: When filtering by 4★-5★ (or high ratings / default rating_desc),
       // prioritize stocks currently in CMP buy range at the top, and deprioritize out-of-range stocks below.
       if (ratingFilter === '4plus' || ratingFilter === '3plus' || sortBy === 'rating_desc') {
@@ -2564,6 +2626,13 @@ const EquityPage: React.FC = () => {
             >
               ⭐ 1★–2★
             </button>
+            <button 
+              className={`filter-chip favorite-watchlist-chip ${favoritesOnly ? 'active' : ''}`}
+              onClick={() => setFavoritesOnly(!favoritesOnly)}
+              title="Show only your preferred Watchlist Favorites"
+            >
+              ⭐ Favorites ({userFavorites.length})
+            </button>
           </div>
         </div>
 
@@ -3619,6 +3688,7 @@ const EquityPage: React.FC = () => {
                   const isExpanded = Boolean(expandedCardIds[sig.id]);
                   const isTooltipOpen = activeTooltipId === sig.id;
                   const safeZoneBadge = getSafeZoneCrossBadge(sig);
+                  const isFav = userFavorites.includes(sig.symbol?.toUpperCase());
 
                   const shortStatusText = sig.isExpired 
                     ? '⛔ EXPIRED' 
@@ -3630,11 +3700,24 @@ const EquityPage: React.FC = () => {
                     : (sig.status || 'Active'))))));
 
                   return (
-                    <div key={sig.id} className={`mobile-signal-card ${cardClass} ${isExpanded ? 'is-expanded' : 'is-compact'}`}>
+                    <div key={sig.id} className={`mobile-signal-card ${cardClass} ${isFav ? 'is-favorite-card' : ''} ${isExpanded ? 'is-expanded' : 'is-compact'}`}>
                       {/* Compact Header Line */}
                       <div className="mobile-card-compact-header">
                         <div className="mobile-card-primary-info">
+                          <button
+                            type="button"
+                            className={`star-favorite-btn ${isFav ? 'is-favorited' : ''}`}
+                            onClick={(e) => handleToggleFavorite(sig.symbol, e)}
+                            title={isFav ? 'Remove from My Favorites Watchlist' : 'Add to My Favorites Watchlist'}
+                          >
+                            {isFav ? '★' : '☆'}
+                          </button>
                           <span className="mobile-card-symbol">{sig.symbol}</span>
+                          {isFav && (
+                            <span className="favorite-badge-pill" style={{ background: '#fef3c7', color: '#92400e', border: '1px solid #f59e0b', padding: '1px 5px', borderRadius: '4px', fontWeight: 700, fontSize: '9px' }}>
+                              ⭐ Fav
+                            </span>
+                          )}
                           {star > 0 && !(sig.isExitCall || ['SELL', 'EXIT', 'COMPLETE_EXIT', 'PARTIAL_EXIT', 'REMOVED_FROM_WATCHLIST'].includes(sig.action) || sig.isExpired) && (
                             <span className="mobile-card-stars">{'⭐'.repeat(star)} ({star}★)</span>
                           )}
@@ -3828,9 +3911,10 @@ const EquityPage: React.FC = () => {
                       const statusClass = sig.status?.toLowerCase() || 'active';
                       const isResolvingThis = resolvingId === sig.id;
                       const star = Number(sig.rating || 0);
+                      const isFav = userFavorites.includes(sig.symbol?.toUpperCase());
 
                       return (
-                        <tr key={sig.id} style={sig.isExpired ? { background: '#fff5f5' } : {}}>
+                        <tr key={sig.id} style={sig.isExpired ? { background: '#fff5f5' } : (isFav ? { background: '#fffbeb' } : {})}>
                           <td>
                             <span className={`badge-action ${sig.isExpired ? 'expired' : actionClass}`}>
                               {sig.action}
@@ -3843,7 +3927,22 @@ const EquityPage: React.FC = () => {
                           </td>
                           <td>
                             <div className="symbol-name-col">
-                              <span className="symbol-code">{sig.symbol}</span>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                <button
+                                  type="button"
+                                  className={`star-favorite-btn ${isFav ? 'is-favorited' : ''}`}
+                                  onClick={(e) => handleToggleFavorite(sig.symbol, e)}
+                                  title={isFav ? 'Remove from My Favorites Watchlist' : 'Add to My Favorites Watchlist'}
+                                >
+                                  {isFav ? '★' : '☆'}
+                                </button>
+                                <span className="symbol-code">{sig.symbol}</span>
+                                {isFav && (
+                                  <span style={{ fontSize: '9px', background: '#fef3c7', color: '#92400e', border: '1px solid #f59e0b', borderRadius: '3px', padding: '0 3px', fontWeight: 700 }}>
+                                    Fav
+                                  </span>
+                                )}
+                              </div>
                               <span className="company-sub">
                                 {sig.companyName}
                               </span>
