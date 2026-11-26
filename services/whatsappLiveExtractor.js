@@ -103,6 +103,46 @@ async function selectChatViaListOrClick(waCdp, targetChatName) {
   if (!targetChatName) return false;
 
   try {
+    // 0. Primary Fast-Path: Use WhatsApp Web's internal ChatCollection + Cmd.openChatAt (100% resilient)
+    const directSelect = await waCdp.evaluate(async (q) => {
+      try {
+        const Cmd = window.require?.('WAWebCmd')?.Cmd;
+        const ChatCollection = window.require?.('WAWebChatCollection')?.ChatCollection;
+        if (!Cmd || !ChatCollection) return { success: false, reason: 'No Cmd/ChatCollection' };
+
+        const knownJids = {
+          'soic 3yr research': '120363265236697761@g.us',
+          'watchlist model': '120363428049446259@g.us'
+        };
+        const jid = knownJids[q.toLowerCase().trim()];
+        let chat = null;
+        if (jid && ChatCollection.get) chat = ChatCollection.get(jid);
+        if (!chat && ChatCollection.models) {
+          chat = ChatCollection.models.find(c => {
+            const name = (c.name || c.formattedTitle || '').toLowerCase();
+            return name.includes(q.toLowerCase());
+          });
+        }
+        if (!chat && jid && ChatCollection.find) {
+          chat = await ChatCollection.find(jid);
+        }
+
+        if (chat && Cmd) {
+          Cmd.openChatAt({ chat });
+          return { success: true, chatName: chat.name || chat.formattedTitle };
+        }
+        return { success: false, reason: 'Chat not found' };
+      } catch (err) {
+        return { success: false, error: err.message };
+      }
+    }, targetChatName);
+
+    if (directSelect?.success) {
+      logger.info(`Successfully opened chat "${directSelect.chatName}" using WhatsApp internal Cmd.`);
+      await new Promise(r => setTimeout(r, 1500));
+      return true;
+    }
+
     // 1. Check if target chat is already open in #main
     const isAlreadyOpen = await waCdp.evaluate((q) => {
       const headerTitle = document.querySelector('#main header span[dir="auto"]')?.innerText.toLowerCase() || '';
@@ -300,6 +340,34 @@ async function extractChatMessagesFromCdp(waCdp, defaultChatTitle = 'WhatsApp Ch
         });
       }
     });
+
+    // Also merge messages from internal ChatCollection model to ensure zero loss from DOM virtualization
+    try {
+      const ChatCollection = window.require?.('WAWebChatCollection')?.ChatCollection;
+      if (ChatCollection) {
+        const activeChat = ChatCollection.models?.find(c => (c.name || c.formattedTitle || '').toLowerCase() === chatTitle.toLowerCase());
+        if (activeChat && activeChat.msgs?._models) {
+          activeChat.msgs._models.forEach((m, idx) => {
+            const body = m.body || m.caption || m.__x_body || m.__x_caption;
+            if (body && typeof body === 'string' && body.trim().length > 0) {
+              const alreadyHas = messages.some(existing => existing.text.trim() === body.trim());
+              if (!alreadyHas) {
+                const author = m.author ? (m.author._serialized || m.author) : null;
+                const d = m.t ? new Date(m.t * 1000) : new Date();
+                const pad = n => String(n).padStart(2, '0');
+                const timeHeader = `[${pad(d.getHours())}:${pad(d.getMinutes())}, ${pad(d.getDate())}/${pad(d.getMonth()+1)}/${d.getFullYear()}] ${author || chatTitle}: `;
+                messages.push({
+                  header: timeHeader,
+                  text: body.trim(),
+                  authorHint: author,
+                  domIndex: 1000 + idx
+                });
+              }
+            }
+          });
+        }
+      }
+    } catch (_) {}
 
     return {
       hasMain: true,
