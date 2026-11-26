@@ -253,9 +253,10 @@ function parseStockMessage(rawText, meta = {}) {
       }
       continue;
     }
-    if (/^(?:complete\s+exit|full\s+exit|exit):?$/i.test(line)) {
+    if (/^(?:complete\s+exit|full\s+exit|exit|book\s+profit)(?:\s+(?:at|around)?\s*(?:current\s+levels?|cmp|here|market))?:?$/i.test(line)) {
       if (currentItem.companyName) {
         currentItem.action = 'COMPLETE_EXIT';
+        currentItem.isExitCall = true;
         currentItem.rawLines.push(rawLine);
       } else {
         defaultAction = 'COMPLETE_EXIT';
@@ -282,8 +283,8 @@ function parseStockMessage(rawText, meta = {}) {
       continue;
     }
 
-    // 2c. Conviction Check (e.g. "Conviction - Low", "Conviction: High", "Conviction - Medium")
-    const convictionMatch = line.match(/^conviction\s*[-:]?\s*(low|medium|high)/i);
+    // 2c. Conviction Check (e.g. "Conviction - Low", "Conviction: High", "Conviction - Medium", or standalone "Low", "Medium", "High")
+    const convictionMatch = line.match(/^(?:conviction\s*[-:]?\s*)?(low|medium|high)$/i) || line.match(/^conviction\s*[-:]?\s*(low|medium|high)/i);
     if (convictionMatch) {
       const lvl = convictionMatch[1].toLowerCase();
       currentItem.conviction = lvl.toUpperCase();
