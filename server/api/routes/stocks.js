@@ -764,6 +764,7 @@ router.post('/scheduler/trigger-sheets', async (req, res) => {
 
 const {
   getUserPortfolio,
+  createUserPortfolio,
   saveUserPortfolio,
   updateStrategySettings,
   addOrUpdateHolding,
@@ -779,19 +780,50 @@ const { evaluateUserPortfolio } = require('../../../services/userPortfolioAlertS
 
 /**
  * GET /api/stocks/portfolio/users
- * List all known user portfolios
+ * List all known user portfolios across all devices (Firebase RTDB synced)
  */
 router.get('/portfolio/users', async (req, res) => {
   try {
-    const list = (getAllUserPortfolios() || []).map(p => ({
+    const portfolios = await getAllUserPortfolios();
+    const list = (portfolios || []).map(p => ({
       userId: p.userId,
-      telegramUsername: p.strategy?.telegramUsername || p.telegram?.username || '',
+      telegramUsername: p.strategySettings?.telegramUsername || p.telegram?.username || '',
       holdingsCount: (p.holdings || []).length,
+      mode: p.strategySettings?.portfolioMode || 'RIGOROUS',
+      saturationAmount: p.strategySettings?.defaultStockSaturation || 30000,
       updatedAt: p.updatedAt
     }));
     res.json({ success: true, count: list.length, data: list });
   } catch (error) {
     logger.error('Error listing user portfolios:', { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/stocks/portfolio/users
+ * Register or sync a user profile across devices via Firebase RTDB
+ */
+router.post('/portfolio/users', async (req, res) => {
+  try {
+    const { userId, dematAccounts, strategySettings, telegram } = req.body;
+    if (!userId || !String(userId).trim()) {
+      return res.status(400).json({ success: false, error: 'User ID is required' });
+    }
+    const cleanId = String(userId).trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+    const created = await createUserPortfolio(cleanId, { dematAccounts, strategySettings, telegram });
+    res.json({
+      success: true,
+      data: {
+        userId: created.userId,
+        holdingsCount: (created.holdings || []).length,
+        strategySettings: created.strategySettings,
+        updatedAt: created.updatedAt
+      },
+      message: `User profile "${cleanId}" successfully created and synced to cloud.`
+    });
+  } catch (error) {
+    logger.error('Error creating user profile:', { error: error.message });
     res.status(500).json({ success: false, error: error.message });
   }
 });

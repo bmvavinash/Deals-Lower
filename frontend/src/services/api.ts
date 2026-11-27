@@ -298,6 +298,8 @@ export const stocksAPI = {
     triggerSchedulerSheets: () => api.post('/stocks/scheduler/trigger-sheets'),
   // User Portfolio & Personalized Alerts
   getPortfolioUsers: () => api.get('/stocks/portfolio/users'),
+  createPortfolioUser: (userId: string, data?: any) =>
+    api.post('/stocks/portfolio/users', { userId, ...data }),
   getPortfolio: (userId?: string) => api.get('/stocks/portfolio', { params: userId ? { userId } : undefined }),
   savePortfolioSettings: (data: { userId?: string; telegram?: any; strategySettings?: any; dematAccounts?: string[] }) =>
     api.post('/stocks/portfolio/settings', data),

@@ -155,10 +155,13 @@ async function getUserPortfolio(userId = 'default_user') {
       try {
         const snap = await Promise.race([
           ref.once('value'),
-          new Promise((_, reject) => setTimeout(() => reject(new Error('Firebase timeout')), 2000))
+          new Promise((_, reject) => setTimeout(() => reject(new Error('Firebase timeout')), 2500))
         ]);
         if (snap && snap.exists()) {
           portfolio = snap.val();
+          if (portfolio && typeof portfolio === 'object') {
+            memoryPortfolios.set(key, portfolio);
+          }
         }
       } catch (err) {
         logger.debug('Firebase read timed out for portfolio, using default template');
@@ -474,9 +477,73 @@ function getTelegramChatIdForUsername(username) {
 }
 
 /**
- * Get all users with portfolios
+ * Explicitly create or sync a user profile across devices
  */
-function getAllUserPortfolios() {
+async function createUserPortfolio(userId, initialData = {}) {
+  const key = cleanKey(userId);
+  if (!key) throw new Error('Valid user ID required');
+
+  let portfolio = await getUserPortfolio(key);
+
+  if (initialData && typeof initialData === 'object') {
+    if (initialData.dematAccounts && Array.isArray(initialData.dematAccounts)) {
+      portfolio.dematAccounts = initialData.dematAccounts;
+    }
+    if (initialData.telegram) {
+      portfolio.telegram = { ...(portfolio.telegram || {}), ...initialData.telegram };
+    }
+    if (initialData.strategySettings) {
+      portfolio.strategySettings = {
+        ...(portfolio.strategySettings || DEFAULT_STRATEGY_SETTINGS),
+        ...initialData.strategySettings
+      };
+    }
+  }
+
+  // Force persist and push to cloud Firebase RTDB
+  return await saveUserPortfolio(key, portfolio);
+}
+
+/**
+ * Get all users with portfolios (syncs with Firebase RTDB across all devices)
+ */
+async function getAllUserPortfolios() {
+  const ref = getFirebaseRef('stocks/user_portfolios');
+  if (ref) {
+    try {
+      const snap = await Promise.race([
+        ref.once('value'),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Firebase timeout')), 2500))
+      ]);
+      if (snap && snap.exists()) {
+        const val = snap.val() || {};
+        if (typeof val === 'object') {
+          for (const [k, p] of Object.entries(val)) {
+            if (p && typeof p === 'object' && (p.userId || k)) {
+              const clean = cleanKey(p.userId || k);
+              const existing = memoryPortfolios.get(clean);
+              if (!existing) {
+                memoryPortfolios.set(clean, p);
+              } else {
+                if (new Date(p.updatedAt || 0) > new Date(existing.updatedAt || 0)) {
+                  memoryPortfolios.set(clean, { ...existing, ...p });
+                }
+              }
+            }
+          }
+          persistToDisk();
+        }
+      }
+    } catch (err) {
+      logger.debug('Firebase read for all portfolios timed out or skipped:', { error: err.message });
+    }
+  }
+
+  // Ensure default_user is always present
+  if (!memoryPortfolios.has('default_user')) {
+    await getUserPortfolio('default_user');
+  }
+
   const list = [];
   for (const [userId, portfolio] of memoryPortfolios.entries()) {
     list.push(portfolio);
@@ -570,6 +637,7 @@ async function setUserFavorites(userId = 'default_user', favorites = []) {
 
 module.exports = {
   getUserPortfolio,
+  createUserPortfolio,
   saveUserPortfolio,
   updateStrategySettings,
   addOrUpdateHolding,
