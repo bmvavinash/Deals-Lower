@@ -1329,16 +1329,15 @@ async function extractAndStoreFromUrl(driver, url, sourceType = 'website', categ
 			rawProducts = result.rawProducts;
 			usedPageType = result.usedPageType;
 		} catch (scrapeError) {
-			logger.error('❌ [ERROR] tryConfigs failed in extractAndStoreFromUrl', {
+			logger.warn('⚠️ [WARN] tryConfigs timed out or encountered error in extractAndStoreFromUrl, continuing gracefully', {
 				error: scrapeError.message,
-				errorStack: scrapeError.stack,
-				errorName: scrapeError.name,
 				url,
 				categoryKey,
 				platform: detectedPlatform,
 				configPath
 			});
-			throw scrapeError;
+			rawProducts = [];
+			usedPageType = 'none';
 		}
 		if (ctx) {
 			ctx.pageTypeHits[usedPageType || 'none'] = (ctx.pageTypeHits[usedPageType || 'none'] || 0) + 1;

@@ -269,6 +269,42 @@ async function scrapeGeneral(driver, pageConfig, storeKey) {
     try {
         // Store-specific alternative selectors
         const storeLower = (storeKey || '').toLowerCase();
+
+        // Fast-path for Myntra: Extract structured product array directly from window.__myx JSON payload if present
+        if (storeLower === 'myntra') {
+            try {
+                const myxProducts = await driver.executeScript(`
+                    try {
+                        const prods = window.__myx?.searchData?.results?.products;
+                        if (Array.isArray(prods) && prods.length > 0) {
+                            return prods.map(p => ({
+                                brand: p.brand || '',
+                                title: p.productName || p.additionalInfo || '',
+                                shortText: p.productName || '',
+                                urltext: p.productName || '',
+                                price: p.price ? String(p.price) : '',
+                                mrp: p.mrp ? String(p.mrp) : (p.price ? String(p.price) : ''),
+                                discount: p.discountDisplayLabel || (p.discount ? p.discount + '% OFF' : ''),
+                                rating: p.rating ? String(p.rating) : '',
+                                ratingsCount: p.ratingCount ? String(p.ratingCount) : '',
+                                reviewsCount: p.ratingCount ? String(p.ratingCount) : '',
+                                photo: p.searchImage || (p.images && p.images[0] ? p.images[0].src : ''),
+                                productUrl: p.landingPageUrl ? ('https://www.myntra.com/' + p.landingPageUrl.replace(/^\\/+/, '')) : '',
+                                productCode: p.productId ? String(p.productId) : ''
+                            }));
+                        }
+                    } catch (e) {}
+                    return null;
+                `);
+                if (Array.isArray(myxProducts) && myxProducts.length > 0) {
+                    logger.info('⚡ [FAST-PATH] Successfully extracted Myntra products from window.__myx JSON payload', { count: myxProducts.length });
+                    return myxProducts;
+                }
+            } catch (myxErr) {
+                logger.debug('Myntra window.__myx fast-path skipped, proceeding with DOM selectors', { error: myxErr.message });
+            }
+        }
+
         let fallbackSelectors = [];
         if (storeLower === 'myntra') {
             fallbackSelectors = [
@@ -341,6 +377,39 @@ async function scrapeGeneral(driver, pageConfig, storeKey) {
             }
             
             if (initialEls.length === 0) {
+                if (storeLower === 'myntra') {
+                    try {
+                        const myxProducts = await driver.executeScript(`
+                            try {
+                                const prods = window.__myx?.searchData?.results?.products;
+                                if (Array.isArray(prods) && prods.length > 0) {
+                                    return prods.map(p => ({
+                                        brand: p.brand || '',
+                                        title: p.productName || p.additionalInfo || '',
+                                        shortText: p.productName || '',
+                                        urltext: p.productName || '',
+                                        price: p.price ? String(p.price) : '',
+                                        mrp: p.mrp ? String(p.mrp) : (p.price ? String(p.price) : ''),
+                                        discount: p.discountDisplayLabel || (p.discount ? p.discount + '% OFF' : ''),
+                                        rating: p.rating ? String(p.rating) : '',
+                                        ratingsCount: p.ratingCount ? String(p.ratingCount) : '',
+                                        reviewsCount: p.ratingCount ? String(p.ratingCount) : '',
+                                        photo: p.searchImage || (p.images && p.images[0] ? p.images[0].src : ''),
+                                        productUrl: p.landingPageUrl ? ('https://www.myntra.com/' + p.landingPageUrl.replace(/^\\/+/, '')) : '',
+                                        productCode: p.productId ? String(p.productId) : ''
+                                    }));
+                                }
+                            } catch (e) {}
+                            return null;
+                        `);
+                        if (Array.isArray(myxProducts) && myxProducts.length > 0) {
+                            logger.info('⚡ [FALLBACK] Successfully extracted Myntra products from window.__myx JSON payload', { count: myxProducts.length });
+                            return myxProducts;
+                        }
+                    } catch (myxErr) {
+                        logger.debug('Myntra fallback window.__myx check failed:', { error: myxErr.message });
+                    }
+                }
                 const currentUrl = await driver.getCurrentUrl();
                 let pageTitle = '';
                 try { pageTitle = await driver.getTitle(); } catch (_) {}
