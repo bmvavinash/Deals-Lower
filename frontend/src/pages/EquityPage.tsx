@@ -819,23 +819,44 @@ const EquityPage: React.FC = () => {
     }
   };
 
+  const refreshUserList = async (showToast: boolean = false) => {
+    try {
+      const res = await stocksAPI.getPortfolioUsers();
+      if (res.data?.success && Array.isArray(res.data.data)) {
+        const userIds = res.data.data.map((u: any) => u.userId).filter(Boolean);
+        setAvailableUsers(prev => {
+          const combined = Array.from(new Set(['default_user', ...prev, ...userIds]));
+          try { localStorage.setItem('stocks_portfolio_user_list', JSON.stringify(combined)); } catch (_) {}
+          return combined;
+        });
+        if (showToast) {
+          setBannerNotice({
+            type: 'success',
+            text: `🔄 Synced ${userIds.length} user profile(s) across devices from cloud database.`
+          });
+        }
+      }
+    } catch (err: any) {
+      if (showToast) {
+        setBannerNotice({
+          type: 'info',
+          text: `⚠️ Cloud user sync check: ${err.message || 'Offline fallback active'}`
+        });
+      }
+    }
+  };
+
   useEffect(() => {
     fetchPortfolioData(true);
   }, [currentUserId]);
 
   useEffect(() => {
-    stocksAPI.getPortfolioUsers()
-      .then((res: any) => {
-        if (res.data?.success && Array.isArray(res.data.data)) {
-          const userIds = res.data.data.map((u: any) => u.userId).filter(Boolean);
-          setAvailableUsers(prev => {
-            const combined = Array.from(new Set([...prev, ...userIds]));
-            try { localStorage.setItem('stocks_portfolio_user_list', JSON.stringify(combined)); } catch (_) {}
-            return combined;
-          });
-        }
-      })
-      .catch(() => {});
+    refreshUserList();
+    const handleFocus = () => {
+      refreshUserList();
+    };
+    window.addEventListener('focus', handleFocus);
+    return () => window.removeEventListener('focus', handleFocus);
   }, []);
 
   const handleSwitchUser = (newUserId: string) => {
@@ -854,6 +875,41 @@ const EquityPage: React.FC = () => {
       type: 'success',
       text: `👤 Switched to user profile "${trimmed}". Loading portfolio holdings and alerts...`
     });
+  };
+
+  const handleAddNewUser = async (rawName: string) => {
+    const trimmed = (rawName || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+    if (!trimmed) return;
+
+    // 1. Optimistic local update
+    setAvailableUsers(prev => {
+      const next = prev.includes(trimmed) ? prev : [...prev, trimmed];
+      try { localStorage.setItem('stocks_portfolio_user_list', JSON.stringify(next)); } catch (_) {}
+      return next;
+    });
+    try { localStorage.setItem('stocks_portfolio_user_id', trimmed); } catch (_) {}
+    setCurrentUserId(trimmed);
+
+    setBannerNotice({
+      type: 'info',
+      text: `⏳ Creating and syncing profile "${trimmed}" across all devices...`
+    });
+
+    try {
+      // 2. Persist to cloud Firebase RTDB so other devices receive this user profile
+      await stocksAPI.createPortfolioUser(trimmed);
+      setBannerNotice({
+        type: 'success',
+        text: `👤 User profile "${trimmed}" created and synced to cloud!`
+      });
+      await refreshUserList();
+    } catch (err: any) {
+      console.warn('Backend user creation error:', err.message);
+      setBannerNotice({
+        type: 'info',
+        text: `👤 Switched to profile "${trimmed}". (Cloud sync will complete on next save)`
+      });
+    }
   };
 
   const handleOpenAddHolding = () => {
@@ -2563,90 +2619,173 @@ const EquityPage: React.FC = () => {
         </div>
       )}
 
-      {/* 9. Primary Tab Bar & Search */}
-      <div className="filter-bar">
-        <div className="tabs-group">
-          <button 
-            className={`tab-btn ${activeTab === 'all' ? 'active' : ''}`}
-            onClick={() => setActiveTab('all')}
-          >
-            All Signals ({signals.length})
-          </button>
-          <button 
-            className={`tab-btn ${activeTab === 'portfolio' ? 'active' : ''}`}
-            onClick={() => {
-              setActiveTab('portfolio');
-              fetchPortfolioData(true);
+      {/* 9. Primary Tab Bar & Search (Fully Responsive across Desktop, Tablet & Mobile) */}
+      <div className="filter-bar responsive-nav-container">
+        {/* Mobile Quick View Header with Instant Jump Dropdown */}
+        <div className="mobile-view-selector-header">
+          <div className="mobile-active-view-info">
+            <span className="mobile-view-tag">VIEW</span>
+            <span className="mobile-view-title">
+              {activeTab === 'all' && `📊 All Signals (${signals.length})`}
+              {activeTab === 'portfolio' && `💼 Portfolio (${portfolioData?.holdings?.length || 0})`}
+              {activeTab === 'whatsapp' && `💬 WhatsApp (${whatsappFeed.length})`}
+              {activeTab === 'actionable' && `⚡ Actionable (${actionableBuys + exitsTriggered})`}
+              {activeTab === 'buy' && `🟢 Buy Calls`}
+              {activeTab === 'sell' && `🔴 Sell / Exits`}
+              {activeTab === 'alerts' && `🚨 Live Alerts (${notifications.length})`}
+              {activeTab === 'clarifications' && `⚠️ Needs Resolution (${clarifications.length})`}
+            </span>
+          </div>
+          <select 
+            className="mobile-view-dropdown"
+            value={activeTab}
+            onChange={(e) => {
+              const tab = e.target.value as any;
+              setActiveTab(tab);
+              if (tab === 'portfolio') {
+                fetchPortfolioData(true);
+                refreshUserList();
+              }
             }}
-            style={{ 
-              color: activeTab === 'portfolio' ? '#ffffff' : '#4f46e5',
-              backgroundColor: activeTab === 'portfolio' ? '#4f46e5' : '#eef2ff',
-              fontWeight: 700,
-              border: '1px solid #c7d2fe'
-            }}
+            aria-label="Select View"
           >
-            💼 My Portfolio &amp; Alerts ({portfolioData?.holdings?.length || 0})
-          </button>
-          <button 
-            className={`tab-btn ${activeTab === 'buy' ? 'active' : ''}`}
-            onClick={() => setActiveTab('buy')}
-          >
-            Buy Calls
-          </button>
-          <button 
-            className={`tab-btn ${activeTab === 'sell' ? 'active' : ''}`}
-            onClick={() => setActiveTab('sell')}
-          >
-            Sell / Exits
-          </button>
-          <button 
-            className={`tab-btn ${activeTab === 'actionable' ? 'active' : ''}`}
-            onClick={() => setActiveTab('actionable')}
-          >
-            Actionable CMP ({actionableBuys + exitsTriggered})
-          </button>
-          {notifications.length > 0 && (
+            <optgroup label="Main Hubs">
+              <option value="all">📊 All Signals ({signals.length})</option>
+              <option value="portfolio">💼 My Portfolio &amp; Alerts ({portfolioData?.holdings?.length || 0})</option>
+              <option value="whatsapp">💬 WhatsApp Feed ({whatsappFeed.length})</option>
+            </optgroup>
+            <optgroup label="Action Filters">
+              <option value="actionable">⚡ Actionable CMP ({actionableBuys + exitsTriggered})</option>
+              <option value="buy">🟢 Buy Calls Only</option>
+              <option value="sell">🔴 Sell / Exits Only</option>
+              {notifications.length > 0 && (
+                <option value="alerts">🚨 Alerts ({notifications.length})</option>
+              )}
+              {clarifications.length > 0 && (
+                <option value="clarifications">⚠️ Needs Resolution ({clarifications.length})</option>
+              )}
+            </optgroup>
+          </select>
+        </div>
+
+        {/* 2-Row Grouped Touch Grid on Mobile / Flexible Tab Bar on Desktop */}
+        <div className="responsive-tabs-wrapper">
+          {/* Row 1: Primary Hubs */}
+          <div className="tabs-row hubs-row">
             <button 
-              className={`tab-btn ${activeTab === 'alerts' ? 'active' : ''}`}
-              onClick={() => setActiveTab('alerts')}
-              style={{ color: '#dc2626' }}
+              type="button"
+              className={`tab-btn hub-btn ${activeTab === 'all' ? 'active' : ''}`}
+              onClick={() => setActiveTab('all')}
             >
-              🚨 Alerts ({notifications.length})
+              <span className="tab-icon">📊</span>
+              <span className="tab-text-full">All Signals</span>
+              <span className="tab-text-short">Signals</span>
+              <span className="tab-count-badge">({signals.length})</span>
             </button>
-          )}
-          <button
-            className={`tab-btn ${activeTab === 'whatsapp' ? 'active' : ''}`}
-            onClick={() => setActiveTab('whatsapp')}
-            style={{ color: '#059669' }}
-          >
-            💬 WhatsApp Feed ({whatsappFeed.length})
-          </button>
-          {clarifications.length > 0 && (
             <button 
-              className={`tab-btn ${activeTab === 'clarifications' ? 'active' : ''}`}
-              onClick={() => setActiveTab(activeTab === 'clarifications' ? 'all' : 'clarifications')}
-              style={{ color: '#d97706' }}
-              title={activeTab === 'clarifications' ? 'Click to return to Normal View' : 'Review unmapped ticker clarifications'}
+              type="button"
+              className={`tab-btn hub-btn portfolio-hub-btn ${activeTab === 'portfolio' ? 'active' : ''}`}
+              onClick={() => {
+                setActiveTab('portfolio');
+                fetchPortfolioData(true);
+                refreshUserList();
+              }}
             >
-              {activeTab === 'clarifications' ? '✕ Close Clarifications' : `Needs Resolution (${clarifications.length})`}
+              <span className="tab-icon">💼</span>
+              <span className="tab-text-full">Portfolio &amp; Alerts</span>
+              <span className="tab-text-short">Portfolio</span>
+              <span className="tab-count-badge">({portfolioData?.holdings?.length || 0})</span>
+            </button>
+            <button 
+              type="button"
+              className={`tab-btn hub-btn whatsapp-hub-btn ${activeTab === 'whatsapp' ? 'active' : ''}`}
+              onClick={() => setActiveTab('whatsapp')}
+            >
+              <span className="tab-icon">💬</span>
+              <span className="tab-text-full">WhatsApp Feed</span>
+              <span className="tab-text-short">WhatsApp</span>
+              <span className="tab-count-badge">({whatsappFeed.length})</span>
+            </button>
+          </div>
+
+          {/* Row 2: Action Filters */}
+          <div className="tabs-row filters-row">
+            <button 
+              type="button"
+              className={`tab-btn filter-btn actionable-filter-btn ${activeTab === 'actionable' ? 'active' : ''}`}
+              onClick={() => setActiveTab('actionable')}
+            >
+              <span className="tab-icon">⚡</span>
+              <span className="tab-text-full">Actionable CMP</span>
+              <span className="tab-text-short">Action</span>
+              <span className="tab-count-badge">({actionableBuys + exitsTriggered})</span>
+            </button>
+            <button 
+              type="button"
+              className={`tab-btn filter-btn buy-filter-btn ${activeTab === 'buy' ? 'active' : ''}`}
+              onClick={() => setActiveTab('buy')}
+            >
+              <span className="tab-icon">🟢</span>
+              <span className="tab-text-full">Buy Calls</span>
+              <span className="tab-text-short">Buys</span>
+            </button>
+            <button 
+              type="button"
+              className={`tab-btn filter-btn sell-filter-btn ${activeTab === 'sell' ? 'active' : ''}`}
+              onClick={() => setActiveTab('sell')}
+            >
+              <span className="tab-icon">🔴</span>
+              <span className="tab-text-full">Sell / Exits</span>
+              <span className="tab-text-short">Exits</span>
+            </button>
+            {notifications.length > 0 && (
+              <button 
+                type="button"
+                className={`tab-btn filter-btn alert-filter-btn ${activeTab === 'alerts' ? 'active' : ''}`}
+                onClick={() => setActiveTab('alerts')}
+              >
+                <span className="tab-icon">🚨</span>
+                <span className="tab-text-full">Live Alerts</span>
+                <span className="tab-text-short">Alerts</span>
+                <span className="tab-count-badge">({notifications.length})</span>
+              </button>
+            )}
+            {clarifications.length > 0 && (
+              <button 
+                type="button"
+                className={`tab-btn filter-btn clarify-filter-btn ${activeTab === 'clarifications' ? 'active' : ''}`}
+                onClick={() => setActiveTab(activeTab === 'clarifications' ? 'all' : 'clarifications')}
+                title={activeTab === 'clarifications' ? 'Click to return to Normal View' : 'Review unmapped ticker clarifications'}
+              >
+                <span className="tab-icon">⚠️</span>
+                <span className="tab-text-full">{activeTab === 'clarifications' ? '✕ Close' : `Needs Resolution (${clarifications.length})`}</span>
+                <span className="tab-text-short">{activeTab === 'clarifications' ? '✕ Close' : `Resolve (${clarifications.length})`}</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Search Bar (Responsive full-width on mobile, neat inline on desktop) */}
+        <div className="search-bar-wrapper">
+          <span className="search-prefix-icon">🔍</span>
+          <input 
+            type="text" 
+            placeholder="Search symbol, company or source..." 
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="search-input-responsive"
+          />
+          {searchQuery && (
+            <button 
+              type="button"
+              className="search-clear-btn" 
+              onClick={() => setSearchQuery('')}
+              title="Clear search"
+            >
+              ✕
             </button>
           )}
         </div>
-
-        <input 
-          type="text" 
-          placeholder="Search symbol, company or source..." 
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          className="search-input-mobile"
-          style={{
-            padding: '8px 14px',
-            borderRadius: '8px',
-            border: '1px solid #d1d5db',
-            fontSize: '13px',
-            width: '280px'
-          }}
-        />
       </div>
 
       {/* 10. Sub-Filters and Sorting Toolbar */}
@@ -3049,7 +3188,7 @@ const EquityPage: React.FC = () => {
                     if (val === '__add_new__') {
                       const newName = window.prompt('Enter new User Profile ID / Name (e.g. rajesh, demo_user, family_portfolio):');
                       if (newName && newName.trim()) {
-                        handleSwitchUser(newName);
+                        handleAddNewUser(newName);
                       }
                     } else {
                       handleSwitchUser(val);
@@ -3070,12 +3209,20 @@ const EquityPage: React.FC = () => {
                   onClick={() => {
                     const newName = window.prompt('Enter new User Profile ID / Name (e.g. rajesh, demo_user, family_portfolio):');
                     if (newName && newName.trim()) {
-                      handleSwitchUser(newName);
+                      handleAddNewUser(newName);
                     }
                   }}
-                  title="Create a new user portfolio"
+                  title="Create a new user portfolio and sync across devices"
                 >
                   + Add User
+                </button>
+                <button
+                  type="button"
+                  className="btn-sync-users-quick"
+                  onClick={() => refreshUserList(true)}
+                  title="Sync and refresh user profiles across all devices from cloud"
+                >
+                  🔄 Sync
                 </button>
               </div>
               {portfolioData?.telegram?.username ? (
