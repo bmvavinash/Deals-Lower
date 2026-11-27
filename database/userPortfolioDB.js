@@ -19,6 +19,13 @@ if (!fs.existsSync(BACKUP_DIR)) {
 
 // Default strategy settings per user
 const DEFAULT_STRATEGY_SETTINGS = {
+  // Mode: 'RIGOROUS' (Intraday/Swing micro dip 2-3% / surge +5% alerts) | 'LONG_TERM' (Patient accumulation & exit calls)
+  portfolioMode: 'RIGOROUS',
+  // Saturation Point: Default allocation target per stock (e.g. ₹30,000)
+  defaultStockSaturation: 30000,
+  // Per-stock custom saturation limit overrides: { 'SYMBOL': 50000 }
+  stockSaturationOverrides: {},
+  // Star Cappings (Upper overall portfolio exposure ceiling per star tier)
   starCapping: {
     star5: 100000, // ₹1,00,000 for 5-star
     star4: 80000,  // ₹80,000 for 4-star
@@ -27,11 +34,21 @@ const DEFAULT_STRATEGY_SETTINGS = {
     star1: 10000,  // ₹10,000 for 1-star
     unrated: 25000 // ₹25,000 for unrated
   },
-  buyDipThresholdPercent: 10,   // Alert buy if price drops 10% below avg buy price
-  sellProfitThresholdPercent: 20, // Alert sell if price gains 20% above avg buy price
-  sellOnAdvisoryExit: true,     // Alert sell if WhatsApp/Advisory triggers EXIT/SELL for held stock
+  // Rigorous Mode: 2% to 3% dip buys, +5% surge sells for 3★, 4★, 5★ stocks
+  rigorousDipPercent: 2.5,        // 2% - 3% dip threshold for accumulation
+  rigorousProfitPercent: 5.0,     // 5% gain threshold for profit booking
+  rigorousStarFilter: [3, 4, 5],  // Applicable to 3★, 4★, 5★ stocks
+  
+  // Long-Term Mode: Focus on entry zone & deep value accumulation
+  longTermDipPercent: 10.0,
+  longTermProfitPercent: 25.0,
+
+  // General thresholds (backwards compatible)
+  buyDipThresholdPercent: 2.5,
+  sellProfitThresholdPercent: 5.0,
+  sellOnAdvisoryExit: true,     // Inviolable: Alert sell on WhatsApp/Advisory SELL / EXIT regardless of mode
   enableTelegram: true,
-  cooldownHours: 12
+  cooldownHours: 6
 };
 
 const DEFAULT_DEMAT_ACCOUNTS = [
@@ -172,9 +189,16 @@ async function getUserPortfolio(userId = 'default_user') {
   if (!portfolio.strategySettings) {
     portfolio.strategySettings = { ...DEFAULT_STRATEGY_SETTINGS };
   } else {
-    portfolio.strategySettings.starCapping = {
-      ...DEFAULT_STRATEGY_SETTINGS.starCapping,
-      ...(portfolio.strategySettings.starCapping || {})
+    portfolio.strategySettings = {
+      ...DEFAULT_STRATEGY_SETTINGS,
+      ...portfolio.strategySettings,
+      starCapping: {
+        ...DEFAULT_STRATEGY_SETTINGS.starCapping,
+        ...(portfolio.strategySettings.starCapping || {})
+      },
+      stockSaturationOverrides: {
+        ...(portfolio.strategySettings.stockSaturationOverrides || {})
+      }
     };
   }
 
@@ -188,6 +212,18 @@ async function getUserPortfolio(userId = 'default_user') {
 
   if (!Array.isArray(portfolio.alertsHistory)) {
     portfolio.alertsHistory = [];
+  } else {
+    // Sanitize alertsHistory to eliminate any undefined values for Firebase
+    portfolio.alertsHistory = portfolio.alertsHistory.map(a => ({
+      id: a.id || `alt_${Date.now()}`,
+      symbol: a.symbol || '',
+      alertType: a.alertType || '',
+      cmp: Number(a.cmp) || 0,
+      weightedAvgBuyPrice: Number(a.weightedAvgBuyPrice) || 0,
+      pnlPercent: Number(a.pnlPercent) || 0,
+      deliveredVia: a.deliveredVia || 'channel_mention',
+      sentAt: a.sentAt || new Date().toISOString()
+    }));
   }
 
   if (!Array.isArray(portfolio.favorites)) {
@@ -213,10 +249,11 @@ async function saveUserPortfolio(userId = 'default_user', updates = {}) {
   memoryPortfolios.set(key, updated);
   persistToDisk();
 
-  // Async sync to Firebase RTDB
+  // Async sync to Firebase RTDB (clean undefined properties for Firebase)
   const ref = getFirebaseRef(`stocks/user_portfolios/${key}`);
   if (ref) {
-    ref.set(updated).catch(err => {
+    const cleanPayload = JSON.parse(JSON.stringify(updated));
+    ref.set(cleanPayload).catch(err => {
       logger.warn('Failed to sync user portfolio to Firebase:', { error: err.message });
     });
   }
@@ -230,13 +267,43 @@ async function saveUserPortfolio(userId = 'default_user', updates = {}) {
 async function updateStrategySettings(userId = 'default_user', settings = {}) {
   const portfolio = await getUserPortfolio(userId);
   portfolio.strategySettings = {
+    ...DEFAULT_STRATEGY_SETTINGS,
     ...portfolio.strategySettings,
     ...settings,
     starCapping: {
       ...(portfolio.strategySettings?.starCapping || DEFAULT_STRATEGY_SETTINGS.starCapping),
       ...(settings.starCapping || {})
+    },
+    stockSaturationOverrides: {
+      ...(portfolio.strategySettings?.stockSaturationOverrides || {}),
+      ...(settings.stockSaturationOverrides || {})
     }
   };
+  return saveUserPortfolio(userId, portfolio);
+}
+
+/**
+ * Set custom saturation point for a specific stock
+ */
+async function setStockSaturation(userId = 'default_user', symbol, saturationAmount) {
+  const portfolio = await getUserPortfolio(userId);
+  const cleanSym = String(symbol || '').toUpperCase().trim();
+  if (!cleanSym) throw new Error('Stock symbol is required');
+
+  if (!portfolio.strategySettings) {
+    portfolio.strategySettings = { ...DEFAULT_STRATEGY_SETTINGS };
+  }
+  if (!portfolio.strategySettings.stockSaturationOverrides) {
+    portfolio.strategySettings.stockSaturationOverrides = {};
+  }
+
+  const amt = Math.max(0, Number(saturationAmount) || 0);
+  if (amt > 0) {
+    portfolio.strategySettings.stockSaturationOverrides[cleanSym] = amt;
+  } else {
+    delete portfolio.strategySettings.stockSaturationOverrides[cleanSym];
+  }
+
   return saveUserPortfolio(userId, portfolio);
 }
 
@@ -425,7 +492,12 @@ async function recordUserAlert(userId, alertRecord) {
   if (!portfolio.alertsHistory) portfolio.alertsHistory = [];
   portfolio.alertsHistory.unshift({
     id: `alt_${Date.now()}`,
-    ...alertRecord,
+    symbol: alertRecord.symbol || '',
+    alertType: alertRecord.alertType || '',
+    cmp: Number(alertRecord.cmp) || 0,
+    weightedAvgBuyPrice: Number(alertRecord.weightedAvgBuyPrice) || 0,
+    pnlPercent: Number(alertRecord.pnlPercent) || 0,
+    deliveredVia: alertRecord.deliveredVia || 'channel_mention',
     sentAt: new Date().toISOString()
   });
 
@@ -510,6 +582,7 @@ module.exports = {
   getUserFavorites,
   toggleUserFavorite,
   setUserFavorites,
+  setStockSaturation,
   DEFAULT_STRATEGY_SETTINGS,
   DEFAULT_DEMAT_ACCOUNTS
 };

@@ -100,8 +100,11 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
 
     const aggregatedPositions = [];
     const triggeredAlerts = [];
-    const cooldownMs = (settings.cooldownHours || 12) * 60 * 60 * 1000;
+    const cooldownMs = (settings.cooldownHours || 6) * 60 * 60 * 1000;
     const now = Date.now();
+    const portfolioMode = String(settings.portfolioMode || 'RIGOROUS').toUpperCase(); // 'RIGOROUS' | 'LONG_TERM'
+    const defaultStockSaturation = Number(settings.defaultStockSaturation || 30000);
+    const saturationOverrides = settings.stockSaturationOverrides || {};
 
     // 3. Evaluate each aggregated position
     for (const [sym, pos] of symbolMap.entries()) {
@@ -112,6 +115,14 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
       const starRating = Number(scraped?.rating || scraped?.consensusRating || 0);
       const starKey = starRating >= 5 ? 'star5' : (starRating === 4 ? 'star4' : (starRating === 3 ? 'star3' : (starRating === 2 ? 'star2' : (starRating === 1 ? 'star1' : 'unrated'))));
       const maxCap = Number(starCapping[starKey] || 25000);
+
+      // Saturation Point: Default allocation target (e.g. ₹30,000) or per-stock custom override
+      const customSaturation = Number(saturationOverrides[sym] || 0);
+      const targetSaturation = customSaturation > 0 ? customSaturation : defaultStockSaturation;
+      const effectiveSaturation = targetSaturation;
+      const isSaturated = pos.totalInvested >= effectiveSaturation;
+      const saturationRemaining = Math.max(0, effectiveSaturation - pos.totalInvested);
+      const saturationPercent = effectiveSaturation > 0 ? Math.min(100, Math.round((pos.totalInvested / effectiveSaturation) * 100)) : 100;
 
       // Determine Live CMP
       let cmp = Number(scraped?.currentCMP || 0);
@@ -138,7 +149,11 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
       // Advisory state
       const advisoryStatus = scraped?.status || 'MONITORING';
       const advisoryAction = (scraped?.action || '').toUpperCase();
-      const isAdvisoryExit = advisoryStatus === 'TRIGGERED' || advisoryAction.includes('SELL') || advisoryAction.includes('EXIT');
+      const isAdvisoryExit = advisoryStatus === 'TRIGGERED' || 
+                             advisoryAction.includes('SELL') || 
+                             advisoryAction.includes('EXIT') || 
+                             advisoryAction.includes('COMPLETE_EXIT') ||
+                             advisoryAction.includes('REMOVED');
 
       const positionSummary = {
         symbol: sym,
@@ -157,90 +172,41 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
         remainingCap: Math.round(remainingCap),
         capUtilizationPercent: Math.round(capUtilizationPercent),
         isCapReached,
+        // Saturation tracking
+        effectiveSaturation,
+        saturationRemaining: Math.round(saturationRemaining),
+        saturationPercent,
+        isSaturated,
+        portfolioMode,
         dematAccounts: pos.accounts,
         holdingsBreakdown: pos.holdingsBreakdown,
         advisoryStatus,
         advisoryAction,
         source: scraped?.source || 'Advisory',
-        strategyStatus: 'HOLD'
+        strategyStatus: isSaturated ? 'SATURATED' : 'HOLD'
       };
 
       // ──────────────────────────────────────────────────────────────────────────
-      // STRATEGY ENGINE: BUY / DIP ACCUMULATION CHECK
-      // Rule: Price drop >= buyDipThresholdPercent (e.g. 10%) from avg buy price
-      //       AND user has NOT reached max cap for this star rating.
+      // INVIOLABLE UNIVERSAL RULE: ADVISORY EXIT / SELL NOTIFICATION
+      // User requirement: "whenever an exit notification is provided, you should trigger
+      // it irrespective of the stock position or the modes."
+      // Triggers immediately regardless of P&L, saturation, or portfolioMode!
       // ──────────────────────────────────────────────────────────────────────────
-      const buyDipThreshold = Number(settings.buyDipThresholdPercent || 10);
-      const isDipMet = pnlPercent <= -buyDipThreshold;
-
-      if (isDipMet && !isCapReached && cmp > 0) {
-        positionSummary.strategyStatus = 'BUY_DIP';
-        const dipPercentAbs = Math.abs(pnlPercent).toFixed(1);
-
-        // Check cooldown
-        const recentAlert = (portfolio.alertsHistory || []).find(a => 
+      if (isAdvisoryExit && cmp > 0) {
+        positionSummary.strategyStatus = 'ADVISORY_EXIT';
+        const recentExitAlert = (portfolio.alertsHistory || []).find(a => 
           a.symbol === sym && 
-          a.alertType === 'BUY_DIP' && 
+          a.alertType === 'ADVISORY_EXIT' && 
           (now - new Date(a.sentAt).getTime()) < cooldownMs
         );
 
-        if (!recentAlert || options.forceCheck) {
-          const suggestedTranche = Math.min(remainingCap, Math.round(maxCap * 0.2));
-          const alert = {
+        if (!recentExitAlert || options.forceCheck) {
+          const gainPercentStr = pnlPercent >= 0 ? `+${pnlPercent.toFixed(1)}%` : `${pnlPercent.toFixed(1)}%`;
+          const exitAlert = {
             userId,
             symbol: sym,
-            alertType: 'BUY_DIP',
-            starRating,
-            cmp,
-            weightedAvgBuyPrice: positionSummary.weightedAvgBuyPrice,
-            pnlPercent: positionSummary.pnlPercent,
-            totalInvested: positionSummary.totalInvested,
-            maxCap,
-            remainingCap,
-            suggestedTranche,
-            dematAccounts: pos.accounts,
-            title: `🟢 BUY / DIP ACCUMULATION ALERT: ${sym} (${starRating}★)`,
-            message: `*${sym}* has dipped *${dipPercentAbs}%* below your average buy price!\n` +
-              `• *Live CMP*: ${formatINR(cmp)} (Avg Buy: ${formatINR(weightedAvgBuy)})\n` +
-              `• *Scraped Conviction*: ${starRating}★ Stock\n` +
-              `• *Current Invested*: ${formatINR(pos.totalInvested)} / ${formatINR(maxCap)} Cap (${positionSummary.capUtilizationPercent}% filled)\n` +
-              `• *Remaining Room*: ${formatINR(remainingCap)}\n` +
-              `• *Suggested Next Tranche*: ~${formatINR(suggestedTranche)}\n` +
-              `• *Accounts Holding*: ${pos.accounts.join(', ')}`
-          };
-          triggeredAlerts.push(alert);
-        }
-      } else if (isCapReached) {
-        positionSummary.strategyStatus = 'CAP_REACHED';
-      }
-
-      // ──────────────────────────────────────────────────────────────────────────
-      // STRATEGY ENGINE: SELL / PROFIT BOOKING & ADVISORY EXIT CHECK
-      // Rule: Price gain >= sellProfitThresholdPercent (e.g. 20%) OR Advisory Exit.
-      // STRICT INVIOLABLE RULE: User MUST own the stock to receive a sell alert!
-      // (Guaranteed because we only loop through user's active holdings).
-      // ──────────────────────────────────────────────────────────────────────────
-      const sellProfitThreshold = Number(settings.sellProfitThresholdPercent || 20);
-      const isProfitTargetMet = pnlPercent >= sellProfitThreshold;
-      const isAdvisorySellTriggered = settings.sellOnAdvisoryExit && isAdvisoryExit;
-
-      if ((isProfitTargetMet || isAdvisorySellTriggered) && cmp > 0) {
-        positionSummary.strategyStatus = 'SELL_PROFIT';
-        const alertType = isAdvisorySellTriggered ? 'ADVISORY_EXIT' : 'PROFIT_BOOKING';
-
-        // Check cooldown
-        const recentAlert = (portfolio.alertsHistory || []).find(a => 
-          a.symbol === sym && 
-          a.alertType === alertType && 
-          (now - new Date(a.sentAt).getTime()) < cooldownMs
-        );
-
-        if (!recentAlert || options.forceCheck) {
-          const gainPercentStr = pnlPercent > 0 ? `+${pnlPercent.toFixed(1)}%` : `${pnlPercent.toFixed(1)}%`;
-          const alert = {
-            userId,
-            symbol: sym,
-            alertType,
+            alertType: 'ADVISORY_EXIT',
+            priority: 'HIGH',
             starRating,
             cmp,
             weightedAvgBuyPrice: positionSummary.weightedAvgBuyPrice,
@@ -248,23 +214,201 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
             pnlAmount: positionSummary.pnlAmount,
             totalInvested: positionSummary.totalInvested,
             dematAccounts: pos.accounts,
-            title: isAdvisorySellTriggered
-              ? `🚨 ADVISORY EXIT / SELL ALERT: ${sym}`
-              : `🎯 PROFIT BOOKING TARGET MET: ${sym} (${gainPercentStr})`,
-            message: isAdvisorySellTriggered
-              ? `*${sym}* advisory signal has transitioned to *${advisoryStatus}* (${advisoryAction || 'EXIT'})!\n` +
-                `• *Live CMP*: ${formatINR(cmp)} (Avg Buy: ${formatINR(weightedAvgBuy)})\n` +
-                `• *Your P&L*: ${gainPercentStr} (${formatINR(pnlAmount)})\n` +
-                `• *Accounts Holding*: ${pos.accounts.join(', ')}\n` +
-                `• *Action*: Recommend reviewing or exiting holdings.`
-              : `*${sym}* has achieved your profit target of *+${sellProfitThreshold}%*!\n` +
-                `• *Live CMP*: ${formatINR(cmp)} (Avg Buy: ${formatINR(weightedAvgBuy)})\n` +
-                `• *Unrealized Profit*: ${gainPercentStr} (${formatINR(pnlAmount)})\n` +
-                `• *Current Value*: ${formatINR(currentMarketValue)} on ${formatINR(pos.totalInvested)} invested\n` +
-                `• *Accounts Holding*: ${pos.accounts.join(', ')}\n` +
-                `• *Action*: Consider booking partial or full profits.`
+            portfolioMode,
+            title: `🚨 [CRITICAL EXIT CALL] ADVISORY EXIT: ${sym}`,
+            message: `*${sym}* advisory signal has transitioned to *${advisoryStatus}* (${advisoryAction || 'EXIT'})!\n` +
+              `• *Live CMP*: ${formatINR(cmp)} (Avg Buy: ${formatINR(weightedAvgBuy)})\n` +
+              `• *Your P&L*: ${gainPercentStr} (${formatINR(pnlAmount)})\n` +
+              `• *Accounts Holding*: ${pos.accounts.join(', ')}\n` +
+              `• *Active Mode*: ${portfolioMode === 'RIGOROUS' ? '⚡ Rigorous' : '🛡️ Long-Term'}\n` +
+              `• *Action*: Immediate exit/review recommended irrespective of position or profit.`
           };
-          triggeredAlerts.push(alert);
+          triggeredAlerts.push(exitAlert);
+        }
+      }
+
+      // If not an exit call, evaluate mode-specific Dip Buys and Profit Sells:
+      if (!isAdvisoryExit && cmp > 0) {
+        if (portfolioMode === 'RIGOROUS') {
+          // ──────────────────────────────────────────────────────────────────────────
+          // RIGOROUS MODE:
+          // 1. Buy notification triggered whenever stock is reduced by 2% to 3%
+          //    UNTIL the saturation point (e.g. ₹30k) is reached.
+          // 2. Sell notification triggered whenever stock is increasing by 5%.
+          // 3. Targeted for 5, 4, 3-star stocks.
+          // ──────────────────────────────────────────────────────────────────────────
+          const rigorousStarFilter = settings.rigorousStarFilter || [3, 4, 5];
+          const isStarEligible = rigorousStarFilter.includes(starRating) || starRating === 0;
+          const dipThreshold = Number(settings.rigorousDipPercent || settings.buyDipThresholdPercent || 2.5); // 2% - 3% dip
+          const surgeThreshold = Number(settings.rigorousProfitPercent || settings.sellProfitThresholdPercent || 5.0); // +5% surge
+
+          // Check Rigorous DIP / BUY:
+          if (isStarEligible && pnlPercent <= -dipThreshold) {
+            if (!isSaturated) {
+              positionSummary.strategyStatus = 'BUY_DIP';
+              const dipPercentAbs = Math.abs(pnlPercent).toFixed(1);
+
+              // Cooldown with tiered dip step check:
+              // If price dropped further by >= 2% below previous alert, trigger next accumulation tranche
+              const recentAlert = (portfolio.alertsHistory || []).find(a => 
+                a.symbol === sym && 
+                a.alertType === 'RIGOROUS_BUY_DIP' && 
+                (now - new Date(a.sentAt).getTime()) < cooldownMs
+              );
+
+              const priceDippedFurther = recentAlert && recentAlert.cmp ? (cmp <= Number(recentAlert.cmp) * 0.98) : false;
+
+              if (!recentAlert || priceDippedFurther || options.forceCheck) {
+                const suggestedTranche = Math.min(saturationRemaining, Math.max(Math.round(cmp), Math.round(effectiveSaturation * 0.2)));
+                const alert = {
+                  userId,
+                  symbol: sym,
+                  alertType: 'RIGOROUS_BUY_DIP',
+                  starRating,
+                  cmp,
+                  weightedAvgBuyPrice: positionSummary.weightedAvgBuyPrice,
+                  pnlPercent: positionSummary.pnlPercent,
+                  totalInvested: positionSummary.totalInvested,
+                  effectiveSaturation,
+                  saturationRemaining,
+                  saturationPercent,
+                  suggestedTranche,
+                  dematAccounts: pos.accounts,
+                  portfolioMode: 'RIGOROUS',
+                  title: `⚡ [RIGOROUS MODE] BUY DIP: ${sym} (${starRating}★ | -${dipPercentAbs}%)`,
+                  message: `*${sym}* has reduced by *-${dipPercentAbs}%* below your average cost price!\n` +
+                    `• *Live CMP*: ${formatINR(cmp)} (Avg Cost: ${formatINR(weightedAvgBuy)})\n` +
+                    `• *Conviction*: ${starRating}★ Stock\n` +
+                    `• *Current Invested*: ${formatINR(pos.totalInvested)} / ${formatINR(effectiveSaturation)} Saturation (${saturationPercent}% filled)\n` +
+                    `• *Room Under Saturation*: ${formatINR(saturationRemaining)}\n` +
+                    `• *Suggested Accumulation Tranche*: ~${formatINR(suggestedTranche)}\n` +
+                    `• *Accounts Holding*: ${pos.accounts.join(', ')}\n` +
+                    `• *Mode*: ⚡ Rigorous Accumulation`
+                };
+                triggeredAlerts.push(alert);
+              }
+            } else {
+              // Saturation point reached: Stop buying alerts!
+              positionSummary.strategyStatus = 'SATURATED';
+            }
+          }
+
+          // Check Rigorous SURGE / SELL:
+          if (pnlPercent >= surgeThreshold && pos.totalQuantity > 0) {
+            positionSummary.strategyStatus = 'SELL_PROFIT';
+            const gainPercentStr = `+${pnlPercent.toFixed(1)}%`;
+
+            const recentAlert = (portfolio.alertsHistory || []).find(a => 
+              a.symbol === sym && 
+              a.alertType === 'RIGOROUS_PROFIT_BOOK' && 
+              (now - new Date(a.sentAt).getTime()) < cooldownMs
+            );
+
+            const surgedFurther = recentAlert && recentAlert.cmp ? (cmp >= Number(recentAlert.cmp) * 1.03) : false;
+
+            if (!recentAlert || surgedFurther || options.forceCheck) {
+              const alert = {
+                userId,
+                symbol: sym,
+                alertType: 'RIGOROUS_PROFIT_BOOK',
+                starRating,
+                cmp,
+                weightedAvgBuyPrice: positionSummary.weightedAvgBuyPrice,
+                pnlPercent: positionSummary.pnlPercent,
+                pnlAmount: positionSummary.pnlAmount,
+                totalInvested: positionSummary.totalInvested,
+                dematAccounts: pos.accounts,
+                portfolioMode: 'RIGOROUS',
+                title: `🎯 [RIGOROUS MODE] SELL / +5% SURGE: ${sym} (${gainPercentStr})`,
+                message: `*${sym}* has surged by *${gainPercentStr}* above your cost price!\n` +
+                  `• *Live CMP*: ${formatINR(cmp)} (Avg Buy: ${formatINR(weightedAvgBuy)})\n` +
+                  `• *Unrealized Gain*: ${gainPercentStr} (${formatINR(pnlAmount)})\n` +
+                  `• *Total Current Value*: ${formatINR(currentMarketValue)} on ${formatINR(pos.totalInvested)} invested\n` +
+                  `• *Accounts Holding*: ${pos.accounts.join(', ')}\n` +
+                  `• *Action*: Consider booking partial/full swing profits.`
+              };
+              triggeredAlerts.push(alert);
+            }
+          }
+        } else {
+          // ──────────────────────────────────────────────────────────────────────────
+          // LONG-TERM ACCUMULATION MODE:
+          // Gradual micro-dip (2-3%) and micro-surge (+5%) alerts are NOT required.
+          // Focuses on entry positions and deep accumulation under saturation point.
+          // ──────────────────────────────────────────────────────────────────────────
+          const longTermDip = Number(settings.longTermDipPercent || 10.0);
+          const longTermProfit = Number(settings.longTermProfitPercent || 25.0);
+
+          if (pnlPercent <= -longTermDip && !isSaturated) {
+            positionSummary.strategyStatus = 'BUY_DIP';
+            const dipPercentAbs = Math.abs(pnlPercent).toFixed(1);
+
+            const recentAlert = (portfolio.alertsHistory || []).find(a => 
+              a.symbol === sym && 
+              a.alertType === 'LONG_TERM_ACCUMULATE' && 
+              (now - new Date(a.sentAt).getTime()) < cooldownMs
+            );
+
+            if (!recentAlert || options.forceCheck) {
+              const suggestedTranche = Math.min(saturationRemaining, Math.max(Math.round(cmp), Math.round(effectiveSaturation * 0.25)));
+              const alert = {
+                userId,
+                symbol: sym,
+                alertType: 'LONG_TERM_ACCUMULATE',
+                starRating,
+                cmp,
+                weightedAvgBuyPrice: positionSummary.weightedAvgBuyPrice,
+                pnlPercent: positionSummary.pnlPercent,
+                totalInvested: positionSummary.totalInvested,
+                effectiveSaturation,
+                saturationRemaining,
+                saturationPercent,
+                suggestedTranche,
+                dematAccounts: pos.accounts,
+                portfolioMode: 'LONG_TERM',
+                title: `🛡️ [LONG-TERM] DEEP ACCUMULATION DIP: ${sym} (${starRating}★ | -${dipPercentAbs}%)`,
+                message: `*${sym}* is available at a deep *-${dipPercentAbs}%* discount for long-term compounding!\n` +
+                  `• *Live CMP*: ${formatINR(cmp)} (Avg Cost: ${formatINR(weightedAvgBuy)})\n` +
+                  `• *Current Invested*: ${formatINR(pos.totalInvested)} / ${formatINR(effectiveSaturation)} Saturation (${saturationPercent}% filled)\n` +
+                  `• *Room Remaining*: ${formatINR(saturationRemaining)}\n` +
+                  `• *Suggested Tranche*: ~${formatINR(suggestedTranche)}\n` +
+                  `• *Mode*: 🛡️ Long-Term Accumulation`
+              };
+              triggeredAlerts.push(alert);
+            }
+          } else if (pnlPercent >= longTermProfit && pos.totalQuantity > 0) {
+            positionSummary.strategyStatus = 'SELL_PROFIT';
+            const gainPercentStr = `+${pnlPercent.toFixed(1)}%`;
+
+            const recentAlert = (portfolio.alertsHistory || []).find(a => 
+              a.symbol === sym && 
+              a.alertType === 'LONG_TERM_TARGET' && 
+              (now - new Date(a.sentAt).getTime()) < cooldownMs
+            );
+
+            if (!recentAlert || options.forceCheck) {
+              const alert = {
+                userId,
+                symbol: sym,
+                alertType: 'LONG_TERM_TARGET',
+                starRating,
+                cmp,
+                weightedAvgBuyPrice: positionSummary.weightedAvgBuyPrice,
+                pnlPercent: positionSummary.pnlPercent,
+                pnlAmount: positionSummary.pnlAmount,
+                totalInvested: positionSummary.totalInvested,
+                dematAccounts: pos.accounts,
+                portfolioMode: 'LONG_TERM',
+                title: `🎯 [LONG-TERM] MAJOR PROFIT MILESTONE: ${sym} (${gainPercentStr})`,
+                message: `*${sym}* has achieved a major long-term milestone of *${gainPercentStr}*!\n` +
+                  `• *Live CMP*: ${formatINR(cmp)} (Avg Cost: ${formatINR(weightedAvgBuy)})\n` +
+                  `• *P&L*: ${gainPercentStr} (${formatINR(pnlAmount)})\n` +
+                  `• *Current Value*: ${formatINR(currentMarketValue)} on ${formatINR(pos.totalInvested)} invested\n` +
+                  `• *Action*: Long-term target achieved. Review rebalancing.`
+              };
+              triggeredAlerts.push(alert);
+            }
+          }
         }
       }
 
@@ -376,6 +520,63 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
           };
           triggeredAlerts.push(alert);
         }
+      }
+    }
+
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // 3c. Universal Advisory Exit Check across all active signals
+    // Requirement: "whenever an exit notification is provided, you should trigger
+    // it irrespective of the stock position or the modes."
+    // If WhatsApp/Advisory issued an exit (COMPLETE_EXIT / FULL EXIT / SELL / REMOVED)
+    // for ANY stock in active signals, ensure user receives exit notification even
+    // if not in Demat holdings.
+    // ──────────────────────────────────────────────────────────────────────────
+    const allSignalsList = [...insightMap.values(), ...signalMap.values()];
+    const seenExitSymbols = new Set(aggregatedPositions.map(p => p.symbol));
+
+    for (const sig of allSignalsList) {
+      const sym = (sig.symbol || '').toUpperCase().trim();
+      if (!sym || seenExitSymbols.has(sym)) continue;
+
+      const act = (sig.action || '').toUpperCase();
+      const st = sig.status || '';
+      const isExit = st === 'TRIGGERED' || 
+                     act.includes('EXIT') || 
+                     act.includes('SELL') || 
+                     act.includes('COMPLETE_EXIT') || 
+                     act.includes('REMOVED');
+      if (!isExit) continue;
+
+      seenExitSymbols.add(sym);
+      const cmp = Number(sig.currentCMP || 0);
+      const star = Number(sig.rating || sig.consensusRating || 0);
+
+      const recentExit = (portfolio.alertsHistory || []).find(a => 
+        a.symbol === sym && 
+        a.alertType === 'ADVISORY_EXIT' && 
+        (now - new Date(a.sentAt).getTime()) < cooldownMs
+      );
+
+      if (!recentExit || options.forceCheck) {
+        const exitAlert = {
+          userId,
+          symbol: sym,
+          alertType: 'ADVISORY_EXIT',
+          priority: 'HIGH',
+          starRating: star,
+          cmp,
+          dematAccounts: [],
+          portfolioMode,
+          title: `🚨 [CRITICAL EXIT CALL] ADVISORY EXIT: ${sym}`,
+          message: `*${sym}* has received an official advisory *${act || 'EXIT'}* call (${st})!\n` +
+            `• *Live CMP*: ${formatINR(cmp)}\n` +
+            `• *Conviction*: ${star > 0 ? `${star}★` : 'Advisory'}\n` +
+            `• *Source*: ${sig.source || 'WhatsApp / Advisory'}\n` +
+            `• *Active Mode*: ${portfolioMode === 'RIGOROUS' ? '⚡ Rigorous' : '🛡️ Long-Term'}\n` +
+            `• *Action*: Universal exit notification triggered across all modes irrespective of position.`
+        };
+        triggeredAlerts.push(exitAlert);
       }
     }
 

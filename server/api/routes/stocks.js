@@ -772,7 +772,8 @@ const {
   getAllUserPortfolios,
   getUserFavorites,
   toggleUserFavorite,
-  setUserFavorites
+  setUserFavorites,
+  setStockSaturation
 } = require('../../../database/userPortfolioDB');
 const { evaluateUserPortfolio } = require('../../../services/userPortfolioAlertService');
 
@@ -836,6 +837,28 @@ router.post('/portfolio/settings', async (req, res) => {
     });
   } catch (error) {
     logger.error('Error updating portfolio settings:', { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/stocks/portfolio/saturation
+ * Set custom saturation point for a specific stock
+ */
+router.post('/portfolio/saturation', async (req, res) => {
+  try {
+    const { userId = 'default_user', symbol, saturationAmount } = req.body;
+    if (!symbol) {
+      return res.status(400).json({ success: false, error: 'Stock symbol is required.' });
+    }
+    const saved = await setStockSaturation(userId, symbol, saturationAmount);
+    res.json({
+      success: true,
+      data: saved.strategySettings,
+      message: `Updated saturation point for ${symbol} to ₹${saturationAmount}`
+    });
+  } catch (error) {
+    logger.error('Error setting stock saturation:', { error: error.message });
     res.status(500).json({ success: false, error: error.message });
   }
 });
