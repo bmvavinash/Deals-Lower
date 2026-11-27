@@ -301,6 +301,8 @@ export const stocksAPI = {
   getPortfolio: (userId?: string) => api.get('/stocks/portfolio', { params: userId ? { userId } : undefined }),
   savePortfolioSettings: (data: { userId?: string; telegram?: any; strategySettings?: any; dematAccounts?: string[] }) =>
     api.post('/stocks/portfolio/settings', data),
+  setStockSaturation: (data: { userId?: string; symbol: string; saturationAmount: number }) =>
+    api.post('/stocks/portfolio/saturation', data),
   saveHolding: (data: { userId?: string; holding: any }) => api.post('/stocks/portfolio/holdings', data),
   deleteHolding: (holdingId: string, userId?: string) =>
     api.delete(`/stocks/portfolio/holdings/${holdingId}`, { params: userId ? { userId } : undefined }),

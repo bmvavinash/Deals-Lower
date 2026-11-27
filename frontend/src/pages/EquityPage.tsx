@@ -276,14 +276,18 @@ const EquityPage: React.FC = () => {
   const [strategyForm, setStrategyForm] = useState({
     telegramUsername: initialPortfolioCached?.portfolioData?.telegram?.username || '',
     telegramChatId: initialPortfolioCached?.portfolioData?.telegram?.chatId || '',
+    portfolioMode: (initSettings.portfolioMode || 'RIGOROUS') as 'RIGOROUS' | 'LONG_TERM',
+    defaultStockSaturation: initSettings.defaultStockSaturation ?? 30000,
+    rigorousDipPercent: initSettings.rigorousDipPercent ?? 2.5,
+    rigorousProfitPercent: initSettings.rigorousProfitPercent ?? 5.0,
     star5: initCapping.star5 ?? 100000,
     star4: initCapping.star4 ?? 80000,
     star3: initCapping.star3 ?? 50000,
     star2: initCapping.star2 ?? 30000,
     star1: initCapping.star1 ?? 10000,
     unrated: initCapping.unrated ?? 25000,
-    buyDipThresholdPercent: initSettings.buyDipThresholdPercent ?? 10,
-    sellProfitThresholdPercent: initSettings.sellProfitThresholdPercent ?? 20,
+    buyDipThresholdPercent: initSettings.buyDipThresholdPercent ?? 2.5,
+    sellProfitThresholdPercent: initSettings.sellProfitThresholdPercent ?? 5.0,
     sellOnAdvisoryExit: initSettings.sellOnAdvisoryExit ?? true,
     enableTelegram: initSettings.enableTelegram ?? true
   });
@@ -784,14 +788,18 @@ const EquityPage: React.FC = () => {
         setStrategyForm({
           telegramUsername: p.telegram?.username || '',
           telegramChatId: p.telegram?.chatId || '',
+          portfolioMode: (settings.portfolioMode || 'RIGOROUS') as 'RIGOROUS' | 'LONG_TERM',
+          defaultStockSaturation: settings.defaultStockSaturation ?? 30000,
+          rigorousDipPercent: settings.rigorousDipPercent ?? 2.5,
+          rigorousProfitPercent: settings.rigorousProfitPercent ?? 5.0,
           star5: capping.star5 ?? 100000,
           star4: capping.star4 ?? 80000,
           star3: capping.star3 ?? 50000,
           star2: capping.star2 ?? 30000,
           star1: capping.star1 ?? 10000,
           unrated: capping.unrated ?? 25000,
-          buyDipThresholdPercent: settings.buyDipThresholdPercent ?? 10,
-          sellProfitThresholdPercent: settings.sellProfitThresholdPercent ?? 20,
+          buyDipThresholdPercent: settings.buyDipThresholdPercent ?? 2.5,
+          sellProfitThresholdPercent: settings.sellProfitThresholdPercent ?? 5.0,
           sellOnAdvisoryExit: settings.sellOnAdvisoryExit ?? true,
           enableTelegram: settings.enableTelegram ?? true
         });
@@ -1158,6 +1166,44 @@ const EquityPage: React.FC = () => {
     }
   };
 
+  const handleTogglePortfolioMode = async () => {
+    const nextMode = strategyForm.portfolioMode === 'RIGOROUS' ? 'LONG_TERM' : 'RIGOROUS';
+    setStrategyForm(prev => ({ ...prev, portfolioMode: nextMode }));
+    try {
+      await stocksAPI.savePortfolioSettings({
+        userId: currentUserId,
+        strategySettings: {
+          portfolioMode: nextMode
+        }
+      });
+      setBannerNotice({
+        type: 'success',
+        text: nextMode === 'RIGOROUS' 
+          ? '⚡ Switched to Rigorous Mode! Notifying on 2-3% dips and +5% surges until ₹30,000 saturation point.' 
+          : '🛡️ Switched to Long-Term Mode! Focused on entry zone accumulation and unconditional advisory exit calls.'
+      });
+      await fetchPortfolioData(true);
+    } catch (err: any) {
+      console.warn('Failed to switch portfolio mode:', err);
+    }
+  };
+
+  const handleEditStockSaturation = async (symbol: string, currentSat: number) => {
+    const val = window.prompt(`Enter Saturation Budget for ${symbol} (₹):\n(Buy dip alerts will stop once accumulated investment reaches this saturation point)`, String(currentSat || 30000));
+    if (val !== null) {
+      const num = Number(val);
+      if (!isNaN(num) && num >= 0) {
+        try {
+          await stocksAPI.setStockSaturation({ userId: currentUserId, symbol, saturationAmount: num });
+          setBannerNotice({ type: 'success', text: `Updated ${symbol} saturation point to ₹${num.toLocaleString('en-IN')}` });
+          await fetchPortfolioData(true);
+        } catch (err: any) {
+          alert('Failed to update saturation point: ' + err.message);
+        }
+      }
+    }
+  };
+
   const handleSaveStrategySettings = async () => {
     try {
       await stocksAPI.savePortfolioSettings({
@@ -1167,6 +1213,10 @@ const EquityPage: React.FC = () => {
           chatId: strategyForm.telegramChatId.trim()
         },
         strategySettings: {
+          portfolioMode: strategyForm.portfolioMode,
+          defaultStockSaturation: Number(strategyForm.defaultStockSaturation) || 30000,
+          rigorousDipPercent: Number(strategyForm.rigorousDipPercent) || 2.5,
+          rigorousProfitPercent: Number(strategyForm.rigorousProfitPercent) || 5.0,
           starCapping: {
             star5: Number(strategyForm.star5) || 100000,
             star4: Number(strategyForm.star4) || 80000,
@@ -1175,14 +1225,17 @@ const EquityPage: React.FC = () => {
             star1: Number(strategyForm.star1) || 10000,
             unrated: Number(strategyForm.unrated) || 25000
           },
-          buyDipThresholdPercent: Number(strategyForm.buyDipThresholdPercent) || 10,
-          sellProfitThresholdPercent: Number(strategyForm.sellProfitThresholdPercent) || 20,
+          buyDipThresholdPercent: Number(strategyForm.rigorousDipPercent) || 2.5,
+          sellProfitThresholdPercent: Number(strategyForm.rigorousProfitPercent) || 5.0,
           sellOnAdvisoryExit: strategyForm.sellOnAdvisoryExit,
           enableTelegram: strategyForm.enableTelegram
         }
       });
       setShowStrategyModal(false);
-      setBannerNotice({ type: 'success', text: 'Strategy capping rules and Telegram settings updated!' });
+      setBannerNotice({ 
+        type: 'success', 
+        text: `Strategy settings saved! Active Mode: ${strategyForm.portfolioMode === 'RIGOROUS' ? '⚡ Rigorous (2-3% Dips / +5% Sells)' : '🛡️ Long-Term Accumulation'}` 
+      });
       await fetchPortfolioData(true);
     } catch (err: any) {
       alert(`Failed to save settings: ${err.message}`);
@@ -3050,6 +3103,17 @@ const EquityPage: React.FC = () => {
             <div className="portfolio-action-btns">
               <button
                 type="button"
+                className={`btn-mode-toggle ${strategyForm.portfolioMode === 'RIGOROUS' ? 'mode-rigorous' : 'mode-longterm'}`}
+                onClick={handleTogglePortfolioMode}
+                title="Click to toggle between ⚡ Rigorous Mode and 🛡️ Long-Term Mode"
+              >
+                <span>{strategyForm.portfolioMode === 'RIGOROUS' ? '⚡ Rigorous Mode' : '🛡️ Long-Term Mode'}</span>
+                <span className="mode-toggle-sub">
+                  {strategyForm.portfolioMode === 'RIGOROUS' ? '2-3% Dip / +5% Sell' : 'Accumulate & Exit'}
+                </span>
+              </button>
+              <button
+                type="button"
                 className="btn-primary"
                 style={{
                   background: isBulkDumpOpen ? '#1e293b' : 'linear-gradient(135deg, #2563eb 0%, #4f46e5 100%)',
@@ -3567,14 +3631,37 @@ const EquityPage: React.FC = () => {
                                 <div
                                   className="portfolio-cap-fill"
                                   style={{
-                                    width: `${capFillPercent}%`,
-                                    background: isCapReached ? '#94a3b8' : '#4f46e5'
+                                    width: `${pos?.saturationPercent !== undefined ? pos.saturationPercent : capFillPercent}%`,
+                                    background: (pos?.isSaturated || isCapReached) ? '#f59e0b' : '#4f46e5'
                                   }}
                                 />
                               </div>
-                              <div className="portfolio-cap-text">
-                                <span>₹{(totalInvestedInStock / 1000).toFixed(0)}k / ₹{(maxCap / 1000).toFixed(0)}k</span>
-                                <span>{capFillPercent}%</span>
+                              <div className="portfolio-cap-text" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                <span>₹{(totalInvestedInStock / 1000).toFixed(0)}k / ₹{((pos?.effectiveSaturation || maxCap) / 1000).toFixed(0)}k</span>
+                                <span style={{ fontWeight: 700, color: (pos?.isSaturated || isCapReached) ? '#d97706' : '#4f46e5' }}>
+                                  {pos?.isSaturated ? '🎯 SATURATED' : `${pos?.saturationPercent || capFillPercent}%`}
+                                </span>
+                              </div>
+                              <div style={{ marginTop: '3px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                <span style={{ fontSize: '10px', color: '#64748b' }}>
+                                  {pos?.isSaturated ? 'Max saturation reached' : `Room: ₹${(pos?.saturationRemaining || 0).toLocaleString('en-IN')}`}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleEditStockSaturation(h.symbol, pos?.effectiveSaturation || strategyForm.defaultStockSaturation)}
+                                  title="Edit custom saturation point for this stock"
+                                  style={{
+                                    fontSize: '9px',
+                                    padding: '1px 5px',
+                                    borderRadius: '4px',
+                                    border: '1px solid #cbd5e1',
+                                    background: '#f8fafc',
+                                    cursor: 'pointer',
+                                    color: '#475569'
+                                  }}
+                                >
+                                  ✏️ Edit Cap
+                                </button>
                               </div>
                             </div>
                           </td>
@@ -4603,6 +4690,110 @@ const EquityPage: React.FC = () => {
               <button className="modal-close-btn" onClick={() => setShowStrategyModal(false)}>✕</button>
             </div>
             <div className="portfolio-modal-body">
+              {/* Portfolio Mode Selection */}
+              <div style={{ marginBottom: '16px' }}>
+                <div style={{ fontWeight: 700, fontSize: '13px', color: '#0f172a', marginBottom: '4px' }}>
+                  ⚡ Alert Strategy Mode
+                </div>
+                <div style={{ fontSize: '12px', color: '#64748b', marginBottom: '10px' }}>
+                  Choose your monitoring mode. Both modes strictly monitor WhatsApp &amp; SOIC signals 24/7.
+                </div>
+                <div className="mode-selection-cards">
+                  <div
+                    className={`mode-card ${strategyForm.portfolioMode === 'RIGOROUS' ? 'selected rigorous' : ''}`}
+                    onClick={() => setStrategyForm({ ...strategyForm, portfolioMode: 'RIGOROUS' })}
+                  >
+                    <div className="mode-card-header">
+                      <div className="mode-card-title" style={{ color: '#92400e' }}>
+                        <span>⚡</span> Rigorous Mode
+                      </div>
+                      <span className="mode-card-badge" style={{ background: '#fef3c7', color: '#92400e', border: '1px solid #f59e0b' }}>
+                        Active Dip/Surge
+                      </span>
+                    </div>
+                    <div className="mode-card-desc">
+                      • <strong>Buy on 2% - 3% Dips:</strong> Triggers accumulation alerts on dips until saturation is reached.<br />
+                      • <strong>Sell on +5% Surges:</strong> Alerts profit booking when stock gains +5%.<br />
+                      • <strong>Saturation Capping:</strong> Pauses buy alerts once target allocation is reached.<br />
+                      • <strong>Target Stars:</strong> 3★, 4★, and 5★ conviction stocks.
+                    </div>
+                  </div>
+
+                  <div
+                    className={`mode-card ${strategyForm.portfolioMode === 'LONG_TERM' ? 'selected longterm' : ''}`}
+                    onClick={() => setStrategyForm({ ...strategyForm, portfolioMode: 'LONG_TERM' })}
+                  >
+                    <div className="mode-card-header">
+                      <div className="mode-card-title" style={{ color: '#1e40af' }}>
+                        <span>🛡️</span> Long-Term Mode
+                      </div>
+                      <span className="mode-card-badge" style={{ background: '#eff6ff', color: '#1e40af', border: '1px solid #3b82f6' }}>
+                        Accumulation &amp; Exits
+                      </span>
+                    </div>
+                    <div className="mode-card-desc">
+                      • <strong>Entry Zone Accumulation:</strong> Notifies when solid stocks enter Buy Zone.<br />
+                      • <strong>Noise-Free:</strong> Suppresses micro 2-3% fluctuations and +5% noise.<br />
+                      • <strong>Deep Value:</strong> Only alerts on deep accumulation dips under saturation.<br />
+                      • <strong>Long-Term Target:</strong> Alerts on major milestone targets.
+                    </div>
+                  </div>
+                </div>
+
+                {/* Inviolable Exit Call Callout */}
+                <div style={{ background: '#fef2f2', border: '1px solid #fca5a5', padding: '10px 14px', borderRadius: '8px', fontSize: '12px', color: '#991b1b', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span style={{ fontSize: '16px' }}>🚨</span>
+                  <span><strong>Universal Rule:</strong> WhatsApp / Advisory <strong>COMPLETE_EXIT</strong> &amp; <strong>SELL</strong> calls trigger instant alerts across <em>both</em> modes irrespective of positions or profit!</span>
+                </div>
+              </div>
+
+              {/* Saturation Point per Stock */}
+              <div style={{ background: '#f8fafc', padding: '12px 16px', borderRadius: '8px', border: '1px solid #e2e8f0', marginBottom: '16px' }}>
+                <div style={{ fontWeight: 700, fontSize: '13px', color: '#0f172a', marginBottom: '4px' }}>
+                  🎯 Stock Saturation Budget (Max Accumulation per Stock)
+                </div>
+                <div style={{ fontSize: '12px', color: '#64748b', marginBottom: '10px' }}>
+                  Maximum allocation budget to accumulate into a single stock across buy dips (e.g. ₹30,000). Once reached, buy alerts stop.
+                </div>
+                <div className="portfolio-form-row">
+                  <div className="portfolio-form-group">
+                    <label className="portfolio-form-label">Default Saturation Point per Stock (₹)</label>
+                    <input
+                      type="number"
+                      step="5000"
+                      className="portfolio-form-input"
+                      value={strategyForm.defaultStockSaturation}
+                      onChange={(e) => setStrategyForm({ ...strategyForm, defaultStockSaturation: Number(e.target.value) })}
+                    />
+                    <span style={{ fontSize: '11px', color: '#64748b' }}>e.g. ₹30,000 default (customizable per stock in Holdings table)</span>
+                  </div>
+                  <div className="portfolio-form-group">
+                    <label className="portfolio-form-label">Rigorous Dip Alert Threshold (%)</label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      className="portfolio-form-input"
+                      value={strategyForm.rigorousDipPercent}
+                      onChange={(e) => setStrategyForm({ ...strategyForm, rigorousDipPercent: Number(e.target.value) })}
+                    />
+                    <span style={{ fontSize: '11px', color: '#64748b' }}>Triggers buy alert when stock reduces by <strong>{strategyForm.rigorousDipPercent}%</strong></span>
+                  </div>
+                </div>
+                <div className="portfolio-form-row" style={{ marginTop: '10px' }}>
+                  <div className="portfolio-form-group">
+                    <label className="portfolio-form-label">Rigorous Profit Surge Threshold (%)</label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      className="portfolio-form-input"
+                      value={strategyForm.rigorousProfitPercent}
+                      onChange={(e) => setStrategyForm({ ...strategyForm, rigorousProfitPercent: Number(e.target.value) })}
+                    />
+                    <span style={{ fontSize: '11px', color: '#64748b' }}>Triggers profit-booking alert when stock gains <strong>+{strategyForm.rigorousProfitPercent}%</strong></span>
+                  </div>
+                </div>
+              </div>
+
               {/* Telegram User Section */}
               <div style={{ background: '#eff6ff', padding: '12px 16px', borderRadius: '8px', border: '1px solid #bfdbfe' }}>
                 <div style={{ fontWeight: 700, fontSize: '13px', color: '#1e40af', marginBottom: '8px' }}>

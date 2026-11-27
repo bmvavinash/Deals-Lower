@@ -3071,3 +3071,122 @@
   background: linear-gradient(180deg, #fffdfa 0%, #ffffff 100%);
 }
 
+
+
+/* ─── Portfolio Mode Toggle & Selection Cards ─── */
+.btn-mode-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+}
+
+.btn-mode-toggle.mode-rigorous {
+  border: 1.5px solid #f59e0b;
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.btn-mode-toggle.mode-rigorous:hover {
+  background: #fde68a;
+}
+
+.btn-mode-toggle.mode-longterm {
+  border: 1.5px solid #3b82f6;
+  background: #eff6ff;
+  color: #1e40af;
+}
+
+.btn-mode-toggle.mode-longterm:hover {
+  background: #dbeafe;
+}
+
+.mode-toggle-sub {
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 800;
+}
+
+.btn-mode-toggle.mode-rigorous .mode-toggle-sub {
+  background: #f59e0b;
+  color: #ffffff;
+}
+
+.btn-mode-toggle.mode-longterm .mode-toggle-sub {
+  background: #3b82f6;
+  color: #ffffff;
+}
+
+.mode-selection-cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+@media (max-width: 640px) {
+  .mode-selection-cards {
+    grid-template-columns: 1fr;
+  }
+}
+
+.mode-card {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 2px solid #e2e8f0;
+  background: #ffffff;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  position: relative;
+}
+
+.mode-card:hover {
+  border-color: #cbd5e1;
+}
+
+.mode-card.selected.rigorous {
+  border-color: #f59e0b;
+  background: #fffbeb;
+  box-shadow: 0 0 0 1px #f59e0b;
+}
+
+.mode-card.selected.longterm {
+  border-color: #3b82f6;
+  background: #eff6ff;
+  box-shadow: 0 0 0 1px #3b82f6;
+}
+
+.mode-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.mode-card-title {
+  font-weight: 700;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mode-card-badge {
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 700;
+}
+
+.mode-card-desc {
+  font-size: 11px;
+  color: #64748b;
+  line-height: 1.5;
+}
