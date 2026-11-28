@@ -3445,3 +3445,90 @@
   color: #64748b;
   line-height: 1.5;
 }
+
+/* ─────────────────────────────────────────────────────────────
+   Broker Excel & CSV Upload & Extracted Holdings Preview
+   ───────────────────────────────────────────────────────────── */
+.btn-excel-attach {
+  border: 1px solid #0284c7;
+  color: #0284c7;
+  background: transparent;
+  padding: 8px 14px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  transition: all 0.2s ease;
+  user-select: none;
+}
+
+.btn-excel-attach:hover {
+  background: #f0f9ff;
+  border-color: #0369a1;
+  color: #0369a1;
+}
+
+.excel-upload-dropzone {
+  border: 2px dashed #93c5fd;
+  background: #f8fafc;
+  border-radius: 10px;
+  padding: 16px 20px;
+  transition: all 0.2s ease;
+  margin-bottom: 8px;
+}
+
+.excel-upload-dropzone:hover {
+  border-color: #3b82f6;
+  background: #eff6ff;
+}
+
+.excel-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 12px;
+}
+
+.excel-summary-card {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.excel-summary-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.excel-summary-value {
+  font-size: 16px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.excel-preview-modal-content {
+  max-width: 900px;
+  width: 95%;
+  max-height: 90vh;
+}
+
+@media (max-width: 768px) {
+  .excel-summary-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+
+  .excel-summary-card {
+    padding: 8px 10px;
+  }
+
+  .excel-summary-value {
+    font-size: 14px;
+  }
+}
+

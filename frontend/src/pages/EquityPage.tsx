@@ -260,6 +260,13 @@ const EquityPage: React.FC = () => {
   const [bulkImportText, setBulkImportText] = useState<string>('');
   const [bulkReplaceExisting, setBulkReplaceExisting] = useState<boolean>(false);
 
+  // Excel & Broker File Upload / Extraction State
+  const [isExtractingExcel, setIsExtractingExcel] = useState<boolean>(false);
+  const [excelExtractionResult, setExcelExtractionResult] = useState<any | null>(null);
+  const [showExcelPreviewModal, setShowExcelPreviewModal] = useState<boolean>(false);
+  const [excelTargetDemat, setExcelTargetDemat] = useState<string>('Zerodha');
+  const [excelReplaceExisting, setExcelReplaceExisting] = useState<boolean>(false);
+
   // Fast Multi-Broker Bulk Dump & Importer Workspace State (50-100+ Stocks)
   const [isBulkDumpOpen, setIsBulkDumpOpen] = useState<boolean>(false);
   const [selectedBrokerPreset, setSelectedBrokerPreset] = useState<'zerodha' | 'groww' | 'angel' | 'upstox' | 'excel' | 'auto'>('auto');
@@ -1174,9 +1181,117 @@ const EquityPage: React.FC = () => {
     setParsedDumpHoldings(parsed);
   };
 
+  const handleExcelFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setIsExtractingExcel(true);
+    setBannerNotice({
+      type: 'info',
+      text: `⏳ Extracting all fields from "${file.name}"...`
+    });
+
+    try {
+      const reader = new FileReader();
+      reader.onload = async (evt) => {
+        try {
+          const base64Data = evt.target?.result as string;
+          const res = await stocksAPI.parseBrokerExcel({
+            fileBase64: base64Data,
+            fileName: file.name,
+            dematAccount: excelTargetDemat || 'Zerodha'
+          });
+
+          if (res.data?.success && Array.isArray(res.data.holdings)) {
+            setExcelExtractionResult(res.data);
+            setShowExcelPreviewModal(true);
+            setBannerNotice({
+              type: 'success',
+              text: `✅ Extracted ${res.data.totalHoldings} holdings from ${res.data.brokerDetected} Excel! (Total Invested: ₹${res.data.totalInvested?.toLocaleString('en-IN')})`
+            });
+          } else {
+            throw new Error(res.data?.error || 'Failed to parse holdings from Excel file');
+          }
+        } catch (err: any) {
+          console.error('Error parsing Excel:', err);
+          alert(`Excel Extraction Error: ${err.message || 'Could not parse Excel contents'}`);
+          setBannerNotice({
+            type: 'error',
+            text: `❌ Extraction failed: ${err.message}`
+          });
+        } finally {
+          setIsExtractingExcel(false);
+          e.target.value = '';
+        }
+      };
+      reader.readAsDataURL(file);
+    } catch (err: any) {
+      setIsExtractingExcel(false);
+      alert(`Could not read file: ${err.message}`);
+    }
+  };
+
+  const handleConfirmExcelImport = async () => {
+    if (!excelExtractionResult || !Array.isArray(excelExtractionResult.holdings) || excelExtractionResult.holdings.length === 0) {
+      alert('No extracted holdings available to import.');
+      return;
+    }
+
+    setIsImportingDump(true);
+    try {
+      const finalHoldings = excelExtractionResult.holdings.map((h: any) => ({
+        ...h,
+        dematAccount: excelTargetDemat || h.dematAccount || 'Zerodha',
+        avgBuyPrice: h.buyPrice || h.avgBuyPrice || 0
+      }));
+
+      const res = await stocksAPI.bulkImportHoldings({
+        userId: currentUserId,
+        holdings: finalHoldings,
+        replaceExisting: excelReplaceExisting
+      });
+
+      const count = res.data?.importedCount || finalHoldings.length;
+      setShowExcelPreviewModal(false);
+      setExcelExtractionResult(null);
+      setBannerNotice({
+        type: 'success',
+        text: `🎉 Successfully imported ${count} stocks from ${excelExtractionResult.brokerDetected} Excel into "${currentUserId}" profile!`
+      });
+      await fetchPortfolioData(true);
+    } catch (err: any) {
+      alert(`Import failed: ${err.message}`);
+    } finally {
+      setIsImportingDump(false);
+    }
+  };
+
+  const handleRemoveExcelPreviewRow = (idx: number) => {
+    if (!excelExtractionResult) return;
+    const nextHoldings = excelExtractionResult.holdings.filter((_: any, i: number) => i !== idx);
+    const totalInvested = nextHoldings.reduce((sum: number, h: any) => sum + (h.invested || 0), 0);
+    const totalCurrentValue = nextHoldings.reduce((sum: number, h: any) => sum + (h.currentValue || 0), 0);
+    const totalPnl = totalCurrentValue - totalInvested;
+    const totalPnlPercent = totalInvested > 0 ? Math.round((totalPnl / totalInvested) * 10000) / 100 : 0;
+
+    setExcelExtractionResult({
+      ...excelExtractionResult,
+      totalHoldings: nextHoldings.length,
+      totalInvested: Math.round(totalInvested * 100) / 100,
+      totalCurrentValue: Math.round(totalCurrentValue * 100) / 100,
+      totalPnl: Math.round(totalPnl * 100) / 100,
+      totalPnlPercent,
+      holdings: nextHoldings
+    });
+  };
+
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.name.endsWith('.xlsx') || file.name.endsWith('.xls')) {
+      handleExcelFileSelect(e);
+      return;
+    }
     const reader = new FileReader();
     reader.onload = (evt) => {
       const content = evt.target?.result as string;
@@ -3278,6 +3393,29 @@ const EquityPage: React.FC = () => {
                   {isBulkDumpOpen ? 'Hide' : 'Zerodha / Groww / Angel'}
                 </span>
               </button>
+              <label
+                className="btn-outline btn-excel-attach"
+                style={{
+                  borderColor: '#0284c7',
+                  color: '#0284c7',
+                  background: isExtractingExcel ? '#f0f9ff' : 'transparent',
+                  fontWeight: 600,
+                  cursor: isExtractingExcel ? 'wait' : 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px'
+                }}
+                title="Attach Zerodha/Broker Excel file (.xlsx, .xls, .csv) to automatically extract and preview all fields"
+              >
+                <span>{isExtractingExcel ? '⏳ Extracting Fields...' : '📊 Attach Zerodha Excel'}</span>
+                <input
+                  type="file"
+                  accept=".xlsx, .xls, .csv"
+                  style={{ display: 'none' }}
+                  onChange={handleExcelFileSelect}
+                  disabled={isExtractingExcel}
+                />
+              </label>
               <button
                 type="button"
                 className="btn-outline"
@@ -4782,6 +4920,40 @@ const EquityPage: React.FC = () => {
               <button className="modal-close-btn" onClick={() => setShowBulkImportModal(false)}>✕</button>
             </div>
             <div className="portfolio-modal-body">
+              {/* Option A: Direct Excel / CSV Attachment */}
+              <div className="excel-upload-dropzone">
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                  <div style={{ fontSize: '28px' }}>📑</div>
+                  <div style={{ flex: 1, minWidth: '220px' }}>
+                    <div style={{ fontWeight: 700, fontSize: '13px', color: '#0f172a' }}>
+                      Attach Zerodha / Broker Excel File (.xlsx, .xls, .csv)
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
+                      Automatically extracts Symbol, Quantity, Buy Price (Avg. cost), CMP, Invested, and P&amp;L
+                    </div>
+                  </div>
+                  <label className="btn-primary" style={{ background: '#0284c7', cursor: isExtractingExcel ? 'wait' : 'pointer', padding: '6px 14px', fontSize: '12px', whiteSpace: 'nowrap' }}>
+                    {isExtractingExcel ? '⏳ Extracting...' : '📁 Choose Excel File'}
+                    <input
+                      type="file"
+                      accept=".xlsx, .xls, .csv"
+                      style={{ display: 'none' }}
+                      onChange={(e) => {
+                        setShowBulkImportModal(false);
+                        handleExcelFileSelect(e);
+                      }}
+                      disabled={isExtractingExcel}
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', margin: '4px 0' }}>
+                <div style={{ flex: 1, height: '1px', background: '#e2e8f0' }}></div>
+                <span style={{ fontSize: '11px', color: '#94a3b8', fontWeight: 700 }}>OR PASTE TEXT DATA</span>
+                <div style={{ flex: 1, height: '1px', background: '#e2e8f0' }}></div>
+              </div>
+
               <div style={{ fontSize: '13px', color: '#475569', lineHeight: 1.5 }}>
                 Paste tabular data directly from <strong>Excel</strong> or <strong>CSV</strong>.
                 <div style={{ marginTop: '6px', fontSize: '12px', background: '#f8fafc', padding: '8px 12px', borderRadius: '6px', fontFamily: 'monospace' }}>
@@ -5132,6 +5304,209 @@ const EquityPage: React.FC = () => {
               <button className="btn-primary" style={{ background: '#4f46e5' }} onClick={handleSaveStrategySettings}>
                 Save Strategy Settings
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 4: Extracted Holdings Preview (Excel / Broker) */}
+      {showExcelPreviewModal && excelExtractionResult && (
+        <div className="modal-overlay" onClick={() => setShowExcelPreviewModal(false)}>
+          <div className="portfolio-modal-content excel-preview-modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '900px', width: '95%' }}>
+            <div className="modal-header" style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', padding: '14px 20px' }}>
+              <div>
+                <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '8px', fontSize: '16px', color: '#0f172a' }}>
+                  <span>📊</span> Extracted Holdings Preview
+                  <span style={{ fontSize: '11px', background: '#e0f2fe', color: '#0369a1', padding: '2px 8px', borderRadius: '12px', fontWeight: 700, border: '1px solid #bae6fd' }}>
+                    {excelExtractionResult.brokerDetected || 'Zerodha'}
+                  </span>
+                </h3>
+                <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>
+                  {excelExtractionResult.fileName ? `File: "${excelExtractionResult.fileName}" • ` : ''}
+                  Extracted <strong>{excelExtractionResult.totalHoldings || 0}</strong> holdings
+                </div>
+              </div>
+              <button className="modal-close-btn" onClick={() => setShowExcelPreviewModal(false)}>✕</button>
+            </div>
+
+            <div className="portfolio-modal-body" style={{ maxHeight: '70vh', overflowY: 'auto', padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              {/* Summary KPI Cards */}
+              <div className="excel-summary-grid">
+                <div className="excel-summary-card">
+                  <span className="excel-summary-label">Total Stocks</span>
+                  <span className="excel-summary-value">{excelExtractionResult.totalHoldings || 0}</span>
+                </div>
+                <div className="excel-summary-card">
+                  <span className="excel-summary-label">Total Invested</span>
+                  <span className="excel-summary-value">₹{(excelExtractionResult.totalInvested || 0).toLocaleString('en-IN')}</span>
+                </div>
+                <div className="excel-summary-card">
+                  <span className="excel-summary-label">Current Valuation</span>
+                  <span className="excel-summary-value">₹{(excelExtractionResult.totalCurrentValue || 0).toLocaleString('en-IN')}</span>
+                </div>
+                <div className="excel-summary-card" style={{
+                  background: (excelExtractionResult.totalPnl || 0) >= 0 ? '#f0fdf4' : '#fef2f2',
+                  borderColor: (excelExtractionResult.totalPnl || 0) >= 0 ? '#bbf7d0' : '#fecaca'
+                }}>
+                  <span className="excel-summary-label">Total P&amp;L</span>
+                  <span className="excel-summary-value" style={{
+                    color: (excelExtractionResult.totalPnl || 0) >= 0 ? '#16a34a' : '#dc2626'
+                  }}>
+                    {(excelExtractionResult.totalPnl || 0) >= 0 ? '+' : ''}₹{(excelExtractionResult.totalPnl || 0).toLocaleString('en-IN')}
+                    <span style={{ fontSize: '11px', fontWeight: 600, marginLeft: '4px' }}>
+                      ({(excelExtractionResult.totalPnlPercent || 0) >= 0 ? '+' : ''}{excelExtractionResult.totalPnlPercent || 0}%)
+                    </span>
+                  </span>
+                </div>
+              </div>
+
+              {/* Import Options Toolbar */}
+              <div className="excel-import-options-bar" style={{
+                background: '#f8fafc',
+                padding: '10px 14px',
+                borderRadius: '8px',
+                border: '1px solid #e2e8f0',
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <label style={{ fontSize: '13px', fontWeight: 600, color: '#334155' }}>Demat Account:</label>
+                  <select
+                    className="portfolio-form-input"
+                    style={{ width: '160px', padding: '4px 8px', fontSize: '13px', height: '32px' }}
+                    value={excelTargetDemat}
+                    onChange={(e) => setExcelTargetDemat(e.target.value)}
+                  >
+                    <option value="Zerodha">Zerodha</option>
+                    <option value="Groww">Groww</option>
+                    <option value="Angel One">Angel One</option>
+                    <option value="Upstox">Upstox</option>
+                    <option value="Demat 1">Demat 1</option>
+                    <option value="Demat 2">Demat 2</option>
+                  </select>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <input
+                    type="checkbox"
+                    id="excelReplaceExisting"
+                    checked={excelReplaceExisting}
+                    onChange={(e) => setExcelReplaceExisting(e.target.checked)}
+                  />
+                  <label htmlFor="excelReplaceExisting" style={{ fontSize: '13px', color: '#334155', cursor: 'pointer' }}>
+                    Replace existing holdings in portfolio
+                  </label>
+                </div>
+              </div>
+
+              {/* Extracted Holdings Table */}
+              <div className="excel-table-scroll-container" style={{ border: '1px solid #e2e8f0', borderRadius: '8px', overflowX: 'auto', maxHeight: '340px' }}>
+                <table className="excel-preview-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px', textAlign: 'left' }}>
+                  <thead>
+                    <tr style={{ background: '#f1f5f9', borderBottom: '2px solid #e2e8f0', color: '#475569', fontWeight: 700, position: 'sticky', top: 0, zIndex: 2 }}>
+                      <th style={{ padding: '8px 10px' }}>#</th>
+                      <th style={{ padding: '8px 10px' }}>Symbol</th>
+                      <th style={{ padding: '8px 10px', textAlign: 'right' }}>Qty</th>
+                      <th style={{ padding: '8px 10px', textAlign: 'right' }}>Avg Price (₹)</th>
+                      <th style={{ padding: '8px 10px', textAlign: 'right' }}>CMP (₹)</th>
+                      <th style={{ padding: '8px 10px', textAlign: 'right' }}>Invested (₹)</th>
+                      <th style={{ padding: '8px 10px', textAlign: 'right' }}>Current (₹)</th>
+                      <th style={{ padding: '8px 10px', textAlign: 'right' }}>P&amp;L (₹ / %)</th>
+                      <th style={{ padding: '8px 10px', textAlign: 'center' }}>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {excelExtractionResult.holdings.map((h: any, idx: number) => {
+                      const pnlVal = h.pnl != null ? h.pnl : ((h.currentValue || 0) - (h.invested || 0));
+                      const isPositive = pnlVal >= 0;
+                      return (
+                        <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9', background: idx % 2 === 0 ? '#fff' : '#fafafa' }}>
+                          <td style={{ padding: '8px 10px', color: '#94a3b8', fontSize: '11px' }}>{idx + 1}</td>
+                          <td style={{ padding: '8px 10px' }}>
+                            <div style={{ fontWeight: 700, color: '#0f172a' }}>{h.symbol}</div>
+                            {h.isin && <div style={{ fontSize: '10px', color: '#94a3b8', fontFamily: 'monospace' }}>{h.isin}</div>}
+                          </td>
+                          <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: 600 }}>{h.quantity}</td>
+                          <td style={{ padding: '8px 10px', textAlign: 'right' }}>₹{Number(h.buyPrice || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                          <td style={{ padding: '8px 10px', textAlign: 'right', color: '#0369a1', fontWeight: 600 }}>
+                            ₹{Number(h.cmp || h.buyPrice || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                          </td>
+                          <td style={{ padding: '8px 10px', textAlign: 'right' }}>₹{Number(h.invested || 0).toLocaleString('en-IN')}</td>
+                          <td style={{ padding: '8px 10px', textAlign: 'right' }}>₹{Number(h.currentValue || 0).toLocaleString('en-IN')}</td>
+                          <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: 700, color: isPositive ? '#16a34a' : '#dc2626' }}>
+                            {isPositive ? '+' : ''}₹{Number(pnlVal || 0).toLocaleString('en-IN')}
+                            <div style={{ fontSize: '10px', fontWeight: 600 }}>
+                              {isPositive ? '+' : ''}{Number(h.pnlPercent || 0).toFixed(2)}%
+                            </div>
+                          </td>
+                          <td style={{ padding: '8px 10px', textAlign: 'center' }}>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveExcelPreviewRow(idx)}
+                              title="Remove from import"
+                              style={{
+                                background: 'transparent',
+                                border: 'none',
+                                color: '#94a3b8',
+                                cursor: 'pointer',
+                                fontSize: '14px',
+                                padding: '2px 6px',
+                                borderRadius: '4px'
+                              }}
+                              onMouseEnter={(e) => (e.currentTarget.style.color = '#dc2626')}
+                              onMouseLeave={(e) => (e.currentTarget.style.color = '#94a3b8')}
+                            >
+                              ✕
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="modal-footer" style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              padding: '12px 20px',
+              borderTop: '1px solid #e2e8f0',
+              background: '#f8fafc',
+              flexWrap: 'wrap',
+              gap: '10px'
+            }}>
+              <div style={{ fontSize: '12px', color: '#64748b' }}>
+                💡 Click <strong>Confirm &amp; Import</strong> to save to your personal portfolio and activate live monitoring.
+              </div>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => setShowExcelPreviewModal(false)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  style={{
+                    background: 'linear-gradient(135deg, #059669 0%, #047857 100%)',
+                    color: '#fff',
+                    fontWeight: 700,
+                    padding: '8px 18px',
+                    boxShadow: '0 2px 6px rgba(5, 150, 105, 0.3)'
+                  }}
+                  onClick={handleConfirmExcelImport}
+                  disabled={isImportingDump || (excelExtractionResult.holdings?.length === 0)}
+                >
+                  {isImportingDump ? '⏳ Importing Holdings...' : `✅ Confirm & Import (${excelExtractionResult.totalHoldings || 0} Stocks)`}
+                </button>
+              </div>
             </div>
           </div>
         </div>
