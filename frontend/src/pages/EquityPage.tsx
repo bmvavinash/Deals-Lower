@@ -1367,6 +1367,28 @@ const EquityPage: React.FC = () => {
         try {
           await stocksAPI.setStockSaturation({ userId: currentUserId, symbol, saturationAmount: num });
           setBannerNotice({ type: 'success', text: `Updated ${symbol} saturation point to ₹${num.toLocaleString('en-IN')}` });
+          // Optimistically update portfolioInsights in local state for instantaneous UI response
+          setPortfolioInsights((prev: any) => {
+            if (!prev || !Array.isArray(prev.aggregatedPositions)) return prev;
+            const updated = prev.aggregatedPositions.map((p: any) => {
+              if (p.symbol !== symbol) return p;
+              const effectiveSaturation = num > 0 ? num : (p.maxCap || 25000);
+              const isSaturated = p.totalInvested >= effectiveSaturation;
+              const saturationRemaining = Math.max(0, effectiveSaturation - p.totalInvested);
+              const saturationPercent = effectiveSaturation > 0 ? Math.min(100, Math.round((p.totalInvested / effectiveSaturation) * 100)) : 100;
+              return {
+                ...p,
+                maxCap: effectiveSaturation,
+                effectiveSaturation,
+                isSaturated,
+                isCapReached: isSaturated,
+                saturationRemaining,
+                saturationPercent,
+                strategyStatus: isSaturated ? 'SATURATED' : (p.strategyStatus === 'SATURATED' ? 'HOLD' : p.strategyStatus)
+              };
+            });
+            return { ...prev, aggregatedPositions: updated };
+          });
           await fetchPortfolioData(true);
         } catch (err: any) {
           alert('Failed to update saturation point: ' + err.message);
@@ -3881,15 +3903,19 @@ const EquityPage: React.FC = () => {
                       const pnlPercent = h.avgBuyPrice > 0 && cmp > 0 ? (((cmp - h.avgBuyPrice) / h.avgBuyPrice) * 100) : 0;
                       const pnlAmount = cmp > 0 ? ((cmp - h.avgBuyPrice) * h.quantity) : 0;
                       const starRating = pos?.starRating || 0;
-                      const maxCap = pos?.maxCap || 25000;
+                      const effectiveCap = pos?.effectiveSaturation || pos?.maxCap || Number(strategyForm.defaultStockSaturation) || 25000;
                       const totalInvestedInStock = pos?.totalInvested || h.investedAmount;
-                      const capFillPercent = Math.min(100, Math.round((totalInvestedInStock / maxCap) * 100));
-                      const isCapReached = totalInvestedInStock >= maxCap;
+                      const capFillPercent = effectiveCap > 0 ? Math.min(100, Math.round((totalInvestedInStock / effectiveCap) * 100)) : 100;
+                      const isCapReached = pos?.isSaturated !== undefined 
+                        ? pos.isSaturated 
+                        : (totalInvestedInStock >= effectiveCap);
 
                       // Strategy Status
-                      const buyDipThreshold = Number(strategyForm.buyDipThresholdPercent || 10);
-                      const isDip = pnlPercent <= -buyDipThreshold && !isCapReached && cmp > 0;
-                      const isProfitMet = pnlPercent >= Number(strategyForm.sellProfitThresholdPercent || 20) && cmp > 0;
+                      const isRigorous = strategyForm.portfolioMode === 'RIGOROUS';
+                      const buyDipThreshold = isRigorous ? Number(strategyForm.rigorousDipPercent || 2.5) : Number(strategyForm.buyDipThresholdPercent || 10);
+                      const sellProfitThreshold = isRigorous ? Number(strategyForm.rigorousProfitPercent || 5.0) : Number(strategyForm.sellProfitThresholdPercent || 20);
+                      const isDip = (pos?.strategyStatus === 'BUY_DIP' || pnlPercent <= -buyDipThreshold) && !isCapReached && cmp > 0;
+                      const isProfitMet = (pos?.strategyStatus === 'PROFIT_TARGET_MET' || pnlPercent >= sellProfitThreshold) && cmp > 0;
                       const isAdvisoryExit = pos?.advisoryStatus === 'TRIGGERED' || (pos?.advisoryAction || '').includes('SELL');
 
                       return (
@@ -3945,23 +3971,23 @@ const EquityPage: React.FC = () => {
                                   className="portfolio-cap-fill"
                                   style={{
                                     width: `${pos?.saturationPercent !== undefined ? pos.saturationPercent : capFillPercent}%`,
-                                    background: (pos?.isSaturated || isCapReached) ? '#f59e0b' : '#4f46e5'
+                                    background: isCapReached ? '#f59e0b' : '#4f46e5'
                                   }}
                                 />
                               </div>
                               <div className="portfolio-cap-text" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                <span>₹{(totalInvestedInStock / 1000).toFixed(0)}k / ₹{((pos?.effectiveSaturation || maxCap) / 1000).toFixed(0)}k</span>
-                                <span style={{ fontWeight: 700, color: (pos?.isSaturated || isCapReached) ? '#d97706' : '#4f46e5' }}>
-                                  {pos?.isSaturated ? '🎯 SATURATED' : `${pos?.saturationPercent || capFillPercent}%`}
+                                <span>₹{(totalInvestedInStock / 1000).toFixed(0)}k / ₹{(effectiveCap / 1000).toFixed(0)}k</span>
+                                <span style={{ fontWeight: 700, color: isCapReached ? '#d97706' : '#4f46e5' }}>
+                                  {isCapReached ? '🎯 SATURATED' : `${pos?.saturationPercent || capFillPercent}%`}
                                 </span>
                               </div>
                               <div style={{ marginTop: '3px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                 <span style={{ fontSize: '10px', color: '#64748b' }}>
-                                  {pos?.isSaturated ? 'Max saturation reached' : `Room: ₹${(pos?.saturationRemaining || 0).toLocaleString('en-IN')}`}
+                                  {isCapReached ? 'Max saturation reached' : `Room: ₹${(pos?.saturationRemaining !== undefined ? pos.saturationRemaining : Math.max(0, effectiveCap - totalInvestedInStock)).toLocaleString('en-IN')}`}
                                 </span>
                                 <button
                                   type="button"
-                                  onClick={() => handleEditStockSaturation(h.symbol, pos?.effectiveSaturation || strategyForm.defaultStockSaturation)}
+                                  onClick={() => handleEditStockSaturation(h.symbol, effectiveCap)}
                                   title="Edit custom saturation point for this stock"
                                   style={{
                                     fontSize: '9px',
@@ -3979,20 +4005,20 @@ const EquityPage: React.FC = () => {
                             </div>
                           </td>
                           <td>
-                            {isDip ? (
-                              <span className="portfolio-strategy-badge buy_dip" title={`CMP down ${Math.abs(pnlPercent).toFixed(1)}% and cap has room. Recommend accumulating next tranche!`}>
-                                🟢 Dip Buy Eligible
-                              </span>
-                            ) : isAdvisoryExit ? (
+                            {isAdvisoryExit ? (
                               <span className="portfolio-strategy-badge sell_profit" title="WhatsApp / Advisory issued SELL/EXIT call for this stock">
                                 🚨 Advisory Exit
                               </span>
                             ) : isProfitMet ? (
-                              <span className="portfolio-strategy-badge sell_profit" title={`Profit target of +${strategyForm.sellProfitThresholdPercent}% met. Consider booking profit!`}>
+                              <span className="portfolio-strategy-badge sell_profit" title={`Profit target of +${sellProfitThreshold}% met. Consider booking profit!`}>
                                 🎯 Profit Target Met
                               </span>
+                            ) : isDip ? (
+                              <span className="portfolio-strategy-badge buy_dip" title={`CMP down ${Math.abs(pnlPercent).toFixed(1)}% and cap has room. Recommend accumulating next tranche!`}>
+                                🟢 Dip Buy Eligible
+                              </span>
                             ) : isCapReached ? (
-                              <span className="portfolio-strategy-badge cap_reached" title="Star rating capital cap reached. Buy alerts paused.">
+                              <span className="portfolio-strategy-badge cap_reached" title="Capital saturation cap reached. Buy alerts paused.">
                                 ⚪ Cap Reached
                               </span>
                             ) : (
