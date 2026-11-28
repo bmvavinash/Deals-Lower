@@ -16,8 +16,28 @@ const COLUMN_ALIASES = {
     'stock', 'stock name', 'ticker', 'company', 'security', 'security name'
   ],
   quantity: [
-    'qty', 'qty.', 'quantity', 'available qty', 'available quantity',
-    'total qty', 'net qty', 'shares', 'holding qty', 'holdings'
+    'qty', 'qty.', 'quantity', 'total qty', 'net qty', 'shares', 'holding qty', 'holdings'
+  ],
+  quantityAvailable: [
+    'quantity available', 'available qty', 'available quantity', 'free qty', 'free quantity'
+  ],
+  quantityPledgedMargin: [
+    'quantity pledged (margin)', 'pledged qty (margin)', 'quantity pledged margin', 'pledged (margin)'
+  ],
+  quantityPledgedLoan: [
+    'quantity pledged (loan)', 'pledged qty (loan)', 'quantity pledged loan', 'pledged (loan)'
+  ],
+  quantityPledgedGeneric: [
+    'quantity pledged', 'pledged qty', 'pledged quantity', 'total pledged'
+  ],
+  quantityDiscrepant: [
+    'quantity discrepant', 'discrepant qty', 'discrepant quantity', 'discrepancy'
+  ],
+  quantityLongTerm: [
+    'quantity long term', 'long term qty', 'long term quantity', 'ltcg qty'
+  ],
+  sector: [
+    'sector', 'industry', 'category'
   ],
   buyPrice: [
     'avg. cost', 'avg cost', 'avg. price', 'avg price', 'average price',
@@ -26,7 +46,8 @@ const COLUMN_ALIASES = {
   ],
   cmp: [
     'ltp', 'cmp', 'last price', 'last traded price', 'market price',
-    'current price', 'close', 'prev. close', 'previous close'
+    'current price', 'close', 'prev. close', 'previous close',
+    'previous closing price', 'prev closing price', 'closing price'
   ],
   invested: [
     'invested', 'buy value', 'total cost', 'invested value', 'investment',
@@ -42,7 +63,8 @@ const COLUMN_ALIASES = {
   ],
   pnlPercent: [
     'net chg.', 'net chg', 'net chg %', '% chg', 'chg %', 'p&l %',
-    'unrealized p&l %', 'returns %', '% return', 'gain/loss %'
+    'unrealized p&l %', 'unrealized p&l pct.', 'unrealized p&l pct',
+    'p&l pct', 'p&l pct.', 'returns %', '% return', 'gain/loss %'
   ],
   isin: [
     'isin', 'isin code', 'security isin'
@@ -176,8 +198,11 @@ function parseBrokerExcel(input, options = {}) {
       }
     });
 
-    // Check if we found at least symbol and (quantity OR buyPrice)
-    if (matchedCols.symbol !== undefined && (matchedCols.quantity !== undefined || matchedCols.buyPrice !== undefined)) {
+    // Check if we found at least symbol and (quantity OR quantityAvailable OR buyPrice)
+    const hasSymbol = matchedCols.symbol !== undefined;
+    const hasQty = matchedCols.quantity !== undefined || matchedCols.quantityAvailable !== undefined;
+    const hasPrice = matchedCols.buyPrice !== undefined;
+    if (hasSymbol && (hasQty || hasPrice)) {
       headerRowIndex = r;
       columnMap = matchedCols;
       break;
@@ -205,17 +230,21 @@ function parseBrokerExcel(input, options = {}) {
 
   // Detect broker flavor
   const headerStrings = (rawRows[headerRowIndex] || []).map(v => String(v).toLowerCase()).join(' ');
-  if (headerStrings.includes('instrument') && headerStrings.includes('avg. cost')) {
-    brokerDetected = 'Zerodha';
+  if (headerStrings.includes('quantity available') || headerStrings.includes('quantity discrepant') || headerStrings.includes('quantity long term')) {
+    brokerDetected = 'Zerodha Console';
+  } else if (headerStrings.includes('instrument') && (headerStrings.includes('avg. cost') || headerStrings.includes('cur. val'))) {
+    brokerDetected = 'Zerodha Kite';
   } else if (headerStrings.includes('scrip name') || headerStrings.includes('buy avg. price')) {
     brokerDetected = 'Upstox';
   } else if (headerStrings.includes('stock name') && headerStrings.includes('shares')) {
     brokerDetected = 'Groww';
   } else if (headerStrings.includes('symbol name') && headerStrings.includes('ltp')) {
     brokerDetected = 'Angel One';
+  } else if (headerStrings.includes('zerodha')) {
+    brokerDetected = 'Zerodha';
   }
 
-  const defaultDemat = options.dematAccount || (brokerDetected !== 'Generic Broker' ? brokerDetected : 'Zerodha');
+  const defaultDemat = options.dematAccount || (brokerDetected.includes('Zerodha') ? 'Zerodha' : (brokerDetected !== 'Generic Broker' ? brokerDetected : 'Zerodha'));
 
   // 2. Extract Data Rows
   const extractedHoldings = [];
@@ -233,7 +262,35 @@ function parseBrokerExcel(input, options = {}) {
     // Skip duplicate headers if multiple sections
     if (symbol === 'INSTRUMENT' || symbol === 'SYMBOL' || symbol === 'SCRIP') continue;
 
-    const quantity = cleanNumber(columnMap.quantity !== undefined ? row[columnMap.quantity] : 1);
+    // Quantity calculation: Support detailed Zerodha Console breakdown
+    let quantity = 0;
+    const hasDetailedQty = columnMap.quantityAvailable !== undefined || 
+                           columnMap.quantityPledgedMargin !== undefined || 
+                           columnMap.quantityPledgedGeneric !== undefined || 
+                           columnMap.quantityDiscrepant !== undefined;
+
+    let qAvail = 0;
+    let qPledged = 0;
+    let qDiscrepant = 0;
+    let qLongTerm = 0;
+
+    if (hasDetailedQty) {
+      qAvail = cleanNumber(columnMap.quantityAvailable !== undefined ? row[columnMap.quantityAvailable] : 0);
+      const qPledgedM = cleanNumber(columnMap.quantityPledgedMargin !== undefined ? row[columnMap.quantityPledgedMargin] : 0);
+      const qPledgedL = cleanNumber(columnMap.quantityPledgedLoan !== undefined ? row[columnMap.quantityPledgedLoan] : 0);
+      const qPledgedG = cleanNumber(columnMap.quantityPledgedGeneric !== undefined ? row[columnMap.quantityPledgedGeneric] : 0);
+      qPledged = (qPledgedM + qPledgedL) > 0 ? (qPledgedM + qPledgedL) : qPledgedG;
+      qDiscrepant = cleanNumber(columnMap.quantityDiscrepant !== undefined ? row[columnMap.quantityDiscrepant] : 0);
+      qLongTerm = cleanNumber(columnMap.quantityLongTerm !== undefined ? row[columnMap.quantityLongTerm] : 0);
+      
+      quantity = qAvail + qPledged + qDiscrepant;
+      if (quantity <= 0 && columnMap.quantity !== undefined) {
+        quantity = cleanNumber(row[columnMap.quantity]);
+      }
+    } else if (columnMap.quantity !== undefined) {
+      quantity = cleanNumber(row[columnMap.quantity]);
+    }
+
     if (quantity <= 0) continue;
 
     const buyPrice = cleanNumber(columnMap.buyPrice !== undefined ? row[columnMap.buyPrice] : 0);
@@ -258,11 +315,26 @@ function parseBrokerExcel(input, options = {}) {
     const pnl = rawPnl !== null ? rawPnl : Math.round((currentValue - invested) * 100) / 100;
 
     const rawPnlPct = columnMap.pnlPercent !== undefined ? cleanNumber(row[columnMap.pnlPercent]) : null;
-    const pnlPercent = rawPnlPct !== null 
-      ? rawPnlPct 
-      : (invested > 0 ? Math.round(((currentValue - invested) / invested) * 10000) / 100 : 0);
+    let pnlPercent = 0;
+    if (rawPnlPct !== null) {
+      // In Excel, percentage may be stored as decimal (e.g. 0.084 instead of 8.4%)
+      if (Math.abs(rawPnlPct) <= 1 && invested > 0 && Math.abs(pnl / invested) > 0.015) {
+        pnlPercent = Math.round(rawPnlPct * 10000) / 100;
+      } else {
+        pnlPercent = Math.round(rawPnlPct * 100) / 100;
+      }
+    } else if (invested > 0) {
+      pnlPercent = Math.round(((currentValue - invested) / invested) * 10000) / 100;
+    }
 
     const isin = columnMap.isin !== undefined ? String(row[columnMap.isin] || '').trim() : '';
+    const sector = columnMap.sector !== undefined ? String(row[columnMap.sector] || '').trim() : '';
+
+    let noteParts = [];
+    if (sector) noteParts.push(`Sector: ${sector}`);
+    if (qPledged > 0) noteParts.push(`Pledged: ${qPledged}`);
+    if (qLongTerm > 0) noteParts.push(`LTCG: ${qLongTerm}`);
+    noteParts.push(`Imported from ${brokerDetected} Excel (${new Date().toLocaleDateString('en-IN')})`);
 
     extractedHoldings.push({
       symbol,
@@ -276,7 +348,8 @@ function parseBrokerExcel(input, options = {}) {
       pnlPercent,
       dematAccount: defaultDemat,
       isin,
-      notes: `Imported from ${brokerDetected} Excel (${new Date().toLocaleDateString('en-IN')})`
+      sector: sector || undefined,
+      notes: noteParts.join(' • ')
     });
 
     seenSymbols.add(symbol);

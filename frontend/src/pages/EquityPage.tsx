@@ -5427,7 +5427,10 @@ const EquityPage: React.FC = () => {
                           <td style={{ padding: '8px 10px', color: '#94a3b8', fontSize: '11px' }}>{idx + 1}</td>
                           <td style={{ padding: '8px 10px' }}>
                             <div style={{ fontWeight: 700, color: '#0f172a' }}>{h.symbol}</div>
-                            {h.isin && <div style={{ fontSize: '10px', color: '#94a3b8', fontFamily: 'monospace' }}>{h.isin}</div>}
+                            <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap', marginTop: '2px' }}>
+                              {h.isin && <span style={{ fontSize: '10px', color: '#94a3b8', fontFamily: 'monospace' }}>{h.isin}</span>}
+                              {h.sector && <span style={{ fontSize: '10px', background: '#f1f5f9', color: '#475569', padding: '1px 5px', borderRadius: '4px' }}>{h.sector}</span>}
+                            </div>
                           </td>
                           <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: 600 }}>{h.quantity}</td>
                           <td style={{ padding: '8px 10px', textAlign: 'right' }}>₹{Number(h.buyPrice || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
