@@ -341,6 +341,7 @@ function parseBrokerExcel(input, options = {}) {
       companyName: String(rawSymbol || symbol).trim(),
       quantity,
       buyPrice,
+      avgBuyPrice: buyPrice,
       cmp: cmp > 0 ? cmp : buyPrice,
       invested,
       currentValue,

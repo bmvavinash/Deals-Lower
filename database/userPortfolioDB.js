@@ -391,9 +391,11 @@ async function bulkImportHoldings(userId = 'default_user', newHoldings = [], rep
     if (!symbol) continue;
 
     const quantity = Math.max(0, Number(String(item.quantity || item.Qty || item.Quantity || item.Shares || 0).replace(/[^\d.]/g, '')));
-    const avgBuyPrice = Math.max(0, Number(String(item.avgBuyPrice || item.AvgPrice || item.Price || item.BuyPrice || item['Avg. cost'] || item['Avg. price'] || 0).replace(/[^\d.]/g, '')));
+    const avgBuyPrice = Math.max(0, Number(String(item.avgBuyPrice || item.buyPrice || item.AvgPrice || item.Price || item.BuyPrice || item['Avg. cost'] || item['Avg. price'] || 0).replace(/[^\d.]/g, '')));
     const dematAccount = String(item.dematAccount || item.Account || item.Demat || item.Broker || 'Zerodha').trim();
     const notes = item.notes || item.Notes || '';
+    const isin = item.isin || item.ISIN || undefined;
+    const sector = item.sector || item.Sector || undefined;
 
     if (quantity <= 0 || avgBuyPrice <= 0) continue;
 
@@ -411,6 +413,8 @@ async function bulkImportHoldings(userId = 'default_user', newHoldings = [], rep
       avgBuyPrice,
       investedAmount: quantity * avgBuyPrice,
       notes,
+      isin,
+      sector,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString()
     };
