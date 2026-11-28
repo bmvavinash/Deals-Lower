@@ -2060,6 +2060,34 @@ const EquityPage: React.FC = () => {
             </span>
           </button>
 
+          {/* Quick Access: Attach Zerodha Excel (Always visible on all tabs & mobile) */}
+          <label 
+            className="btn-outline btn-excel-attach-header"
+            style={{ 
+              borderColor: '#0284c7', 
+              color: '#0284c7', 
+              display: 'inline-flex', 
+              alignItems: 'center', 
+              gap: '6px', 
+              fontWeight: 700, 
+              background: '#f0f9ff',
+              cursor: isExtractingExcel ? 'wait' : 'pointer',
+              padding: '8px 14px',
+              borderRadius: '6px',
+              fontSize: '13px'
+            }}
+            title="Attach Zerodha/Broker Excel file (.xlsx, .xls, .csv) to automatically extract and preview all fields"
+          >
+            <span>{isExtractingExcel ? '⏳ Extracting...' : '📊 Attach Zerodha Excel'}</span>
+            <input
+              type="file"
+              accept=".xlsx, .xls, .csv"
+              style={{ display: 'none' }}
+              onChange={handleExcelFileSelect}
+              disabled={isExtractingExcel}
+            />
+          </label>
+
           {/* Priority 1: Force Refresh CMP */}
           <button 
             className="btn-primary"
