@@ -203,6 +203,10 @@ api.interceptors.response.use(
     // Network error or 5xx server error fallback between Oracle Cloud and Render
     const isNetworkOrServerError = Boolean((error && !error.response) || (error?.response?.status && error.response.status >= 500));
     if (config && !config._retried && isNetworkOrServerError) {
+      // In local development, avoid redirecting stocks endpoints to sleeping Render
+      if (isLocal && config.url?.includes('/stocks/')) {
+        return Promise.reject(error);
+      }
       config._retried = true;
       const currentBase = config.baseURL || API_BASE_URL;
 
@@ -309,9 +313,9 @@ export const stocksAPI = {
   deleteHolding: (holdingId: string, userId?: string) =>
     api.delete(`/stocks/portfolio/holdings/${holdingId}`, { params: userId ? { userId } : undefined }),
   parseBrokerExcel: (data: { fileBase64?: string; fileName?: string; dematAccount?: string; rawText?: string; filePath?: string }) =>
-    api.post('/stocks/portfolio/parse-excel', data),
+    api.post('/stocks/portfolio/parse-excel', data, { timeout: 60000 }),
   uploadBrokerExcel: (data: { userId?: string; fileBase64?: string; fileName?: string; dematAccount?: string; replaceExisting?: boolean; rawText?: string; filePath?: string }) =>
-    api.post('/stocks/portfolio/upload-excel', data),
+    api.post('/stocks/portfolio/upload-excel', data, { timeout: 60000 }),
   bulkImportHoldings: (data: { userId?: string; holdings: any[]; replaceExisting?: boolean }) =>
     api.post('/stocks/portfolio/bulk-import', data),
   getPortfolioInsights: (userId?: string) =>
