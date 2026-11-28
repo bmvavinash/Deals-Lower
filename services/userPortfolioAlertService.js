@@ -114,12 +114,13 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
       // Scraped Star Rating comes directly from WhatsApp / Google Sheets insights (irrespective of capital)
       const starRating = Number(scraped?.rating || scraped?.consensusRating || 0);
       const starKey = starRating >= 5 ? 'star5' : (starRating === 4 ? 'star4' : (starRating === 3 ? 'star3' : (starRating === 2 ? 'star2' : (starRating === 1 ? 'star1' : 'unrated'))));
-      const maxCap = Number(starCapping[starKey] || 25000);
+      const starBasedCap = Number(starCapping[starKey] || 25000);
 
-      // Saturation Point: Default allocation target (e.g. ₹30,000) or per-stock custom override
+      // Saturation Point: Default allocation target (e.g. ₹30,000) or per-stock custom override (Edit Cap)
       const customSaturation = Number(saturationOverrides[sym] || 0);
-      const targetSaturation = customSaturation > 0 ? customSaturation : defaultStockSaturation;
-      const effectiveSaturation = targetSaturation;
+      // When a user sets a custom saturation/cap override for a stock, it takes precedence as the effective cap
+      const maxCap = customSaturation > 0 ? customSaturation : starBasedCap;
+      const effectiveSaturation = maxCap;
       const isSaturated = pos.totalInvested >= effectiveSaturation;
       const saturationRemaining = Math.max(0, effectiveSaturation - pos.totalInvested);
       const saturationPercent = effectiveSaturation > 0 ? Math.min(100, Math.round((pos.totalInvested / effectiveSaturation) * 100)) : 100;
