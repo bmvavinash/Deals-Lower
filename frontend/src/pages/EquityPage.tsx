@@ -2060,6 +2060,34 @@ const EquityPage: React.FC = () => {
             </span>
           </button>
 
+          {/* Quick Access: Attach Zerodha Excel (Always visible on all tabs & mobile) */}
+          <label 
+            className="btn-outline btn-excel-attach-header"
+            style={{ 
+              borderColor: '#0284c7', 
+              color: '#0284c7', 
+              display: 'inline-flex', 
+              alignItems: 'center', 
+              gap: '6px', 
+              fontWeight: 700, 
+              background: '#f0f9ff',
+              cursor: isExtractingExcel ? 'wait' : 'pointer',
+              padding: '8px 14px',
+              borderRadius: '6px',
+              fontSize: '13px'
+            }}
+            title="Attach Zerodha/Broker Excel file (.xlsx, .xls, .csv) to automatically extract and preview all fields"
+          >
+            <span>{isExtractingExcel ? '⏳ Extracting...' : '📊 Attach Zerodha Excel'}</span>
+            <input
+              type="file"
+              accept=".xlsx, .xls, .csv"
+              style={{ display: 'none' }}
+              onChange={handleExcelFileSelect}
+              disabled={isExtractingExcel}
+            />
+          </label>
+
           {/* Priority 1: Force Refresh CMP */}
           <button 
             className="btn-primary"
@@ -5427,7 +5455,10 @@ const EquityPage: React.FC = () => {
                           <td style={{ padding: '8px 10px', color: '#94a3b8', fontSize: '11px' }}>{idx + 1}</td>
                           <td style={{ padding: '8px 10px' }}>
                             <div style={{ fontWeight: 700, color: '#0f172a' }}>{h.symbol}</div>
-                            {h.isin && <div style={{ fontSize: '10px', color: '#94a3b8', fontFamily: 'monospace' }}>{h.isin}</div>}
+                            <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap', marginTop: '2px' }}>
+                              {h.isin && <span style={{ fontSize: '10px', color: '#94a3b8', fontFamily: 'monospace' }}>{h.isin}</span>}
+                              {h.sector && <span style={{ fontSize: '10px', background: '#f1f5f9', color: '#475569', padding: '1px 5px', borderRadius: '4px' }}>{h.sector}</span>}
+                            </div>
                           </td>
                           <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: 600 }}>{h.quantity}</td>
                           <td style={{ padding: '8px 10px', textAlign: 'right' }}>₹{Number(h.buyPrice || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
