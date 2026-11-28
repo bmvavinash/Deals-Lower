@@ -777,6 +777,7 @@ const {
   setStockSaturation
 } = require('../../../database/userPortfolioDB');
 const { evaluateUserPortfolio } = require('../../../services/userPortfolioAlertService');
+const { parseBrokerExcel } = require('../../../services/brokerExcelParser');
 
 /**
  * GET /api/stocks/portfolio/users
@@ -936,6 +937,66 @@ router.delete('/portfolio/holdings/:id', async (req, res) => {
   } catch (error) {
     logger.error('Error deleting holding:', { error: error.message });
     res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/stocks/portfolio/parse-excel
+ * Parse uploaded Zerodha / Broker Excel or CSV file without modifying portfolio (Preview mode)
+ */
+router.post('/portfolio/parse-excel', async (req, res) => {
+  try {
+    const { fileBase64, fileName, dematAccount, rawText, filePath } = req.body;
+    let input = fileBase64 || rawText || filePath;
+    if (!input) {
+      return res.status(400).json({ success: false, error: 'No file data provided (expected fileBase64, rawText, or filePath).' });
+    }
+
+    const result = parseBrokerExcel(input, { dematAccount, fileName });
+    res.json({
+      success: true,
+      ...result,
+      message: `Extracted ${result.totalHoldings} holdings from ${result.brokerDetected} Excel.`
+    });
+  } catch (error) {
+    logger.error('Error parsing broker Excel:', { error: error.message });
+    res.status(400).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/stocks/portfolio/upload-excel
+ * Parse and immediately import Zerodha / Broker Excel holdings into user's portfolio
+ */
+router.post('/portfolio/upload-excel', async (req, res) => {
+  try {
+    const { userId = 'default_user', fileBase64, fileName, dematAccount, replaceExisting = false, rawText, filePath } = req.body;
+    let input = fileBase64 || rawText || filePath;
+    if (!input) {
+      return res.status(400).json({ success: false, error: 'No file data provided (expected fileBase64, rawText, or filePath).' });
+    }
+
+    const parseResult = parseBrokerExcel(input, { dematAccount, fileName });
+    const importResult = await bulkImportHoldings(userId, parseResult.holdings, replaceExisting);
+
+    // Trigger instant evaluation in background
+    evaluateUserPortfolio(userId, { dispatchTelegram: false, forceCheck: true }).catch(() => {});
+
+    res.json({
+      success: true,
+      brokerDetected: parseResult.brokerDetected,
+      sheetName: parseResult.sheetName,
+      extractedHoldings: parseResult.totalHoldings,
+      totalInvested: parseResult.totalInvested,
+      totalCurrentValue: parseResult.totalCurrentValue,
+      totalPnl: parseResult.totalPnl,
+      totalPnlPercent: parseResult.totalPnlPercent,
+      importResult,
+      message: `Successfully extracted and imported ${importResult.importedCount} holdings from ${parseResult.brokerDetected} Excel.`
+    });
+  } catch (error) {
+    logger.error('Error uploading broker Excel:', { error: error.message });
+    res.status(400).json({ success: false, error: error.message });
   }
 });
 

@@ -308,6 +308,10 @@ export const stocksAPI = {
   saveHolding: (data: { userId?: string; holding: any }) => api.post('/stocks/portfolio/holdings', data),
   deleteHolding: (holdingId: string, userId?: string) =>
     api.delete(`/stocks/portfolio/holdings/${holdingId}`, { params: userId ? { userId } : undefined }),
+  parseBrokerExcel: (data: { fileBase64?: string; fileName?: string; dematAccount?: string; rawText?: string; filePath?: string }) =>
+    api.post('/stocks/portfolio/parse-excel', data),
+  uploadBrokerExcel: (data: { userId?: string; fileBase64?: string; fileName?: string; dematAccount?: string; replaceExisting?: boolean; rawText?: string; filePath?: string }) =>
+    api.post('/stocks/portfolio/upload-excel', data),
   bulkImportHoldings: (data: { userId?: string; holdings: any[]; replaceExisting?: boolean }) =>
     api.post('/stocks/portfolio/bulk-import', data),
   getPortfolioInsights: (userId?: string) =>
