@@ -8,6 +8,7 @@ const {
 const { getBestInsights, getAllSignals } = require('../database/stocksMultiDB');
 const { getLiveQuote } = require('./marketQuoteService');
 const { sendRawTelegramMessage, getBot } = require('./genericTelegramDispatcher');
+const { dispatchUserWhatsappAlerts } = require('./whatsappStockAlertService');
 const constants = require('../config/constants');
 
 const logger = getModuleLogger('userPortfolioAlertService');
@@ -586,6 +587,11 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
       await dispatchUserTelegramAlerts(portfolio, triggeredAlerts);
     }
 
+    // 5. Dispatch WhatsApp Notifications with Anti-Spam (if enabled and requested)
+    if (options.dispatchWhatsapp !== false && settings.enableWhatsapp && triggeredAlerts.length > 0) {
+      await dispatchUserWhatsappAlerts(portfolio, triggeredAlerts, options);
+    }
+
     // Portfolio Totals
     const totalInvestedAll = aggregatedPositions.reduce((acc, p) => acc + p.totalInvested, 0);
     const totalCurrentValueAll = aggregatedPositions.reduce((acc, p) => acc + p.currentMarketValue, 0);
@@ -700,5 +706,6 @@ async function evaluateAllUsersPortfolios(options = { dispatchTelegram: true }) 
 module.exports = {
   evaluateUserPortfolio,
   evaluateAllUsersPortfolios,
-  dispatchUserTelegramAlerts
+  dispatchUserTelegramAlerts,
+  dispatchUserWhatsappAlerts
 };

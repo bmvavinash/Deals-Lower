@@ -778,6 +778,7 @@ const {
 } = require('../../../database/userPortfolioDB');
 const { evaluateUserPortfolio } = require('../../../services/userPortfolioAlertService');
 const { parseBrokerExcel } = require('../../../services/brokerExcelParser');
+const { sendWhatsAppDirectMessage } = require('../../../services/whatsappStockAlertService');
 
 /**
  * GET /api/stocks/portfolio/users
@@ -849,13 +850,14 @@ router.get('/portfolio', async (req, res) => {
 
 /**
  * POST /api/stocks/portfolio/settings
- * Update strategy settings and Telegram configuration for user
+ * Update strategy settings, WhatsApp & Telegram configuration for user
  */
 router.post('/portfolio/settings', async (req, res) => {
   try {
-    const { userId = 'default_user', telegram, strategySettings, dematAccounts } = req.body;
+    const { userId = 'default_user', telegram, whatsapp, strategySettings, dematAccounts } = req.body;
     const updates = {};
     if (telegram) updates.telegram = telegram;
+    if (whatsapp) updates.whatsapp = whatsapp;
     if (dematAccounts && Array.isArray(dematAccounts)) updates.dematAccounts = dematAccounts;
 
     let saved = await saveUserPortfolio(userId, updates);
@@ -870,6 +872,82 @@ router.post('/portfolio/settings', async (req, res) => {
     });
   } catch (error) {
     logger.error('Error updating portfolio settings:', { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/stocks/portfolio/test-telegram
+ * Dispatch a live test notification to user's Telegram
+ */
+router.post('/portfolio/test-telegram', async (req, res) => {
+  try {
+    const { userId = 'default_user', chatId, username } = req.body;
+    const portfolio = await getUserPortfolio(userId);
+    const targetChatId = chatId || portfolio.telegram?.chatId || portfolio.strategySettings?.telegramChatId;
+
+    if (!targetChatId) {
+      return res.status(400).json({
+        success: false,
+        error: 'No Telegram Chat ID found. Please click "Connect Telegram Bot" or tap Start in @all1appbot first!'
+      });
+    }
+
+    const testText = `🔔 *[TEST ALERT] DealsOptimised Stock Alerts Hub*\n` +
+      `━━━━━━━━━━━━━━━━━━━━\n` +
+      `Hello! Your 1-to-1 Telegram alerts are working perfectly.\n\n` +
+      `• *Linked User*: \`${userId}\`\n` +
+      `• *Chat ID*: \`${targetChatId}\`\n` +
+      `• *Channels Active*: 🟢 Buy Dips • 🎯 Profit Targets • 🚨 Advisory Exits\n` +
+      `━━━━━━━━━━━━━━━━━━━━\n` +
+      `🕒 _${new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' })} IST_`;
+
+    const result = await sendRawTelegramMessage(targetChatId, testText);
+    res.json({
+      success: result.success,
+      message: result.success ? `Test Telegram message sent to Chat ID ${targetChatId}!` : 'Failed sending Telegram test',
+      result
+    });
+  } catch (error) {
+    logger.error('Error testing Telegram alert:', { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/stocks/portfolio/test-whatsapp
+ * Dispatch a live test notification to user's WhatsApp via local Chrome
+ */
+router.post('/portfolio/test-whatsapp', async (req, res) => {
+  try {
+    const { userId = 'default_user', phone } = req.body;
+    const portfolio = await getUserPortfolio(userId);
+    const targetPhone = phone || portfolio.strategySettings?.whatsappPhone || portfolio.whatsapp?.phone;
+
+    if (!targetPhone) {
+      return res.status(400).json({
+        success: false,
+        error: 'No WhatsApp phone number provided. Please enter your WhatsApp number (e.g. 919951797149).'
+      });
+    }
+
+    const testText = `🔔 *[TEST ALERT] DealsOptimised Stock Alerts Hub*\n` +
+      `━━━━━━━━━━━━━━━━━━━━\n` +
+      `Hello! Your WhatsApp stock notifications are active and ready.\n\n` +
+      `• *Linked User*: ${userId}\n` +
+      `• *Anti-Spam*: Active (6h cooldown per stock • Max 5 alerts/day)\n` +
+      `• *Channels Active*: 🟢 Buy Dips • 🎯 Profit Targets • 🚨 Advisory Exits\n` +
+      `━━━━━━━━━━━━━━━━━━━━\n` +
+      `🕒 _${new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' })} IST_`;
+
+    const result = await sendWhatsAppDirectMessage(targetPhone, testText);
+    res.json({
+      success: true,
+      message: `Test WhatsApp message sent to ${targetPhone}!`,
+      result
+    });
+  } catch (error) {
+    logger.error('Error testing WhatsApp alert:', { error: error.message });
     res.status(500).json({ success: false, error: error.message });
   }
 });
@@ -1043,16 +1121,20 @@ router.get('/portfolio/insights', async (req, res) => {
 
 /**
  * POST /api/stocks/portfolio/evaluate-alerts
- * Trigger evaluation and dispatch personal Telegram notifications for buy dips or profit targets
+ * Trigger evaluation and dispatch personal Telegram & WhatsApp notifications for buy dips or profit targets
  */
 router.post('/portfolio/evaluate-alerts', async (req, res) => {
   try {
-    const { userId = 'default_user', forceCheck = false } = req.body;
-    const evaluation = await evaluateUserPortfolio(userId, { dispatchTelegram: true, forceCheck: Boolean(forceCheck) });
+    const { userId = 'default_user', forceCheck = false, dispatchWhatsapp = true } = req.body;
+    const evaluation = await evaluateUserPortfolio(userId, { 
+      dispatchTelegram: true, 
+      dispatchWhatsapp: Boolean(dispatchWhatsapp),
+      forceCheck: Boolean(forceCheck) 
+    });
     res.json({
       success: true,
       data: evaluation,
-      message: `Evaluated ${evaluation.aggregatedPositions?.length || 0} stocks. ${evaluation.triggeredAlerts?.length || 0} alerts dispatched.`
+      message: `Evaluated ${evaluation.aggregatedPositions?.length || 0} stocks. ${evaluation.triggeredAlerts?.length || 0} alerts evaluated.`
     });
   } catch (error) {
     logger.error('Error triggering portfolio alerts:', { error: error.message });

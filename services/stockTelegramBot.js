@@ -10,7 +10,7 @@ const {
   resolveClarification, 
   getBestInsights 
 } = require('../database/stocksMultiDB');
-const { saveTelegramUserLink } = require('../database/userPortfolioDB');
+const { saveTelegramUserLink, linkTelegramToUser } = require('../database/userPortfolioDB');
 const { generateBestInsights, formatTelegramInsightsMessage } = require('./stockInsightsAggregator');
 const { getModuleLogger } = require('../logger/logger');
 
@@ -44,25 +44,57 @@ function initStockTelegramBot(token = null) {
 
     logger.info('Stock Telegram Bot started polling successfully.');
 
-    // Command: /start
-    botInstance.onText(/\/start/, (msg) => {
+    // Command: /start [userId] (Deep-link auto-start support: https://t.me/all1appbot?start=USER_ID)
+    botInstance.onText(/\/start(?:\s+(.+))?/i, async (msg, match) => {
       const chatId = msg.chat.id;
       const username = msg.from?.username || '';
+      const startParam = match && match[1] ? match[1].trim() : '';
+
+      // Deep link parameter links directly to a specific portfolio profile
+      if (startParam) {
+        const targetUserId = startParam.replace(/^user_/i, '').trim();
+        try {
+          await linkTelegramToUser(targetUserId, chatId, msg.from || {});
+          const nameDisplay = username ? `@${username}` : (msg.from?.first_name || 'Personal Account');
+          const linkedMsg = `🚀 *Portfolio Alerts Successfully Linked!*\n` +
+            `━━━━━━━━━━━━━━━━━━━━\n` +
+            `👤 *Portfolio Profile*: \`${targetUserId}\`\n` +
+            `🆔 *Telegram Chat ID*: \`${chatId}\`\n` +
+            `💬 *Telegram Identity*: ${nameDisplay}\n\n` +
+            `🔔 *Personalized 1-to-1 Notifications Activated*:\n` +
+            `• 🟢 *Dip Buys*: When your stocks drop into accumulation zone with cap headroom\n` +
+            `• 🎯 *Profit Targets*: When surge targets (+5% / +20%) are reached\n` +
+            `• 🚨 *Advisory Exits*: Instant alert when advisory issues SELL/EXIT\n\n` +
+            `💡 *Quick Commands*:\n` +
+            `• */myportfolio* — Check live holdings, P&L & saturation\n` +
+            `• */insights* — View top research advisory calls\n` +
+            `• */signals* — View recent active stock signals`;
+
+          return botInstance.sendMessage(chatId, linkedMsg, { parse_mode: 'Markdown' });
+        } catch (err) {
+          logger.error('Failed to link Telegram user from deep link:', { error: err.message, startParam });
+        }
+      }
+
       if (username) {
         saveTelegramUserLink(username, chatId, msg.from || {});
       }
 
-      let welcome = `📈 *Welcome to Equity Stock Insights Hub Bot*!\n\n` +
+      let welcome = `📈 *Welcome to Equity Stock Insights Hub Bot*!\n` +
+        `━━━━━━━━━━━━━━━━━━━━\n` +
+        `🆔 *Your Chat ID*: \`${chatId}\`\n` +
+        (username ? `💬 *Your Username*: @${username}\n\n` : `\n`) +
         `• *Forward Stock Calls*: Forward any trade advisory message from WhatsApp or other channels here.\n` +
+        `• */myportfolio*: View your personal portfolio holdings, P&L & strategy alerts.\n` +
         `• */insights*: View top aggregated high-conviction insights.\n` +
         `• */signals*: View recent active stock signals with live CMP.\n` +
-        `• */myportfolio*: View your personal portfolio holdings, P&L & strategy alerts.\n` +
         `• */doubts*: View pending questions/unclear stock names.\n` +
-        `• */resolve [ID] [SYMBOL]*: Resolve unmapped company ticker.\n` +
         `• */status*: Check database and scraper metrics.`;
 
       if (username) {
         welcome += `\n\n✅ *Personal Alerts Activated*: Linked to @${username}. You will receive direct notifications for *Buy Dips* and *Profit Targets* according to your conviction star-capping rules!`;
+      } else {
+        welcome += `\n\n💡 *Tip*: Your Chat ID \`${chatId}\` is auto-detected! You can receive direct 1-to-1 alerts even without a public Telegram @username.`;
       }
       botInstance.sendMessage(chatId, welcome, { parse_mode: 'Markdown' });
     });

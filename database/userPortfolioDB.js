@@ -48,7 +48,10 @@ const DEFAULT_STRATEGY_SETTINGS = {
   sellProfitThresholdPercent: 5.0,
   sellOnAdvisoryExit: true,     // Inviolable: Alert sell on WhatsApp/Advisory SELL / EXIT regardless of mode
   enableTelegram: true,
-  cooldownHours: 6
+  enableWhatsapp: true,
+  whatsappPhone: '',            // User's WhatsApp phone number (e.g. 919951797149)
+  cooldownHours: 6,
+  maxDailyAlerts: 5             // Anti-Spam: Max 5 alerts per day per user
 };
 
 const DEFAULT_DEMAT_ACCOUNTS = [
@@ -481,6 +484,37 @@ function getTelegramChatIdForUsername(username) {
 }
 
 /**
+ * Link Telegram Account (chatId + username) directly to a user's portfolio profile via /start deep-link
+ */
+async function linkTelegramToUser(userId, chatId, extra = {}) {
+  const cleanId = cleanKey(userId);
+  if (!cleanId) return null;
+
+  const portfolio = await getUserPortfolio(cleanId);
+  const username = extra.username ? String(extra.username).replace(/^@/, '').trim() : '';
+
+  if (!portfolio.telegram) portfolio.telegram = {};
+  if (username) portfolio.telegram.username = `@${username}`;
+  portfolio.telegram.chatId = String(chatId);
+
+  if (!portfolio.strategySettings) {
+    portfolio.strategySettings = { ...DEFAULT_STRATEGY_SETTINGS };
+  }
+  portfolio.strategySettings.telegramChatId = String(chatId);
+  if (username) portfolio.strategySettings.telegramUsername = `@${username}`;
+  portfolio.strategySettings.enableTelegram = true;
+
+  await saveUserPortfolio(cleanId, portfolio);
+
+  if (username) {
+    saveTelegramUserLink(username, chatId, extra);
+  }
+
+  logger.info(`✅ Successfully linked Telegram to portfolio profile "${cleanId}": chatId=${chatId}, username=@${username || 'N/A'}`);
+  return portfolio;
+}
+
+/**
  * Explicitly create or sync a user profile across devices
  */
 async function createUserPortfolio(userId, initialData = {}) {
@@ -648,6 +682,7 @@ module.exports = {
   deleteHolding,
   bulkImportHoldings,
   saveTelegramUserLink,
+  linkTelegramToUser,
   getTelegramChatIdForUsername,
   getAllUserPortfolios,
   recordUserAlert,
