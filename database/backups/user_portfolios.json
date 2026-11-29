@@ -1504,7 +1504,6 @@
     "whatsapp": {
       "enabled": true,
       "phone": ""
-    },
-    "favorites": []
+    }
   }
 }

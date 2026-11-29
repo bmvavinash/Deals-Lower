@@ -837,7 +837,7 @@ router.post('/portfolio/users', async (req, res) => {
  */
 router.get('/portfolio', async (req, res) => {
   try {
-    const userId = req.query.userId || req.headers['x-user-id'] || 'default_user';
+    const userId = req.query.userId || req.query.user || req.headers['x-user-id'] || 'default_user';
     const forceSync = req.query.sync === 'true' || req.query.sync === true;
     const portfolio = await getUserPortfolio(userId, { forceRemoteSync: forceSync });
     res.json({
@@ -1006,7 +1006,7 @@ router.post('/portfolio/holdings', async (req, res) => {
  */
 router.delete('/portfolio/holdings/:id', async (req, res) => {
   try {
-    const userId = req.query.userId || req.headers['x-user-id'] || 'default_user';
+    const userId = req.query.userId || req.query.user || req.headers['x-user-id'] || 'default_user';
     const holdingId = req.params.id;
 
     const saved = await deleteHolding(userId, holdingId);
@@ -1112,7 +1112,7 @@ router.post('/portfolio/bulk-import', async (req, res) => {
  */
 router.get('/portfolio/insights', async (req, res) => {
   try {
-    const userId = req.query.userId || req.headers['x-user-id'] || 'default_user';
+    const userId = req.query.userId || req.query.user || req.headers['x-user-id'] || 'default_user';
     const evaluation = await evaluateUserPortfolio(userId, { dispatchTelegram: false, forceCheck: false });
     res.json({
       success: true,
@@ -1153,7 +1153,7 @@ router.post('/portfolio/evaluate-alerts', async (req, res) => {
  */
 router.get('/favorites', async (req, res) => {
   try {
-    const userId = req.query.userId || req.headers['x-user-id'] || 'default_user';
+    const userId = req.query.userId || req.query.user || req.headers['x-user-id'] || 'default_user';
     const favorites = await getUserFavorites(userId);
     res.json({
       success: true,
