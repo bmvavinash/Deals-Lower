@@ -320,8 +320,12 @@ export const stocksAPI = {
     api.post('/stocks/portfolio/bulk-import', data),
   getPortfolioInsights: (userId?: string) =>
     api.get('/stocks/portfolio/insights', { params: userId ? { userId } : undefined }),
-  evaluatePortfolioAlerts: (data: { userId?: string; forceCheck?: boolean }) =>
+  evaluatePortfolioAlerts: (data: { userId?: string; forceCheck?: boolean; dispatchWhatsapp?: boolean }) =>
     api.post('/stocks/portfolio/evaluate-alerts', data),
+  testTelegramAlert: (data: { userId?: string; chatId?: string; username?: string }) =>
+    api.post('/stocks/portfolio/test-telegram', data),
+  testWhatsappAlert: (data: { userId?: string; phone?: string }) =>
+    api.post('/stocks/portfolio/test-whatsapp', data),
   // User Favorites / Watchlist
   getFavorites: (userId?: string) => api.get('/stocks/favorites', { params: userId ? { userId } : undefined }),
   toggleFavorite: (symbol: string, userId?: string) => api.post('/stocks/favorites/toggle', { symbol, userId }),

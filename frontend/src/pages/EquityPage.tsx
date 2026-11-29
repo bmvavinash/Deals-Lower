@@ -304,6 +304,7 @@ const EquityPage: React.FC = () => {
   const [strategyForm, setStrategyForm] = useState({
     telegramUsername: initialPortfolioCached?.portfolioData?.telegram?.username || '',
     telegramChatId: initialPortfolioCached?.portfolioData?.telegram?.chatId || '',
+    whatsappPhone: initialPortfolioCached?.portfolioData?.strategySettings?.whatsappPhone || initialPortfolioCached?.portfolioData?.whatsapp?.phone || '',
     portfolioMode: (initSettings.portfolioMode || 'RIGOROUS') as 'RIGOROUS' | 'LONG_TERM',
     defaultStockSaturation: initSettings.defaultStockSaturation ?? 30000,
     rigorousDipPercent: initSettings.rigorousDipPercent ?? 2.5,
@@ -317,7 +318,10 @@ const EquityPage: React.FC = () => {
     buyDipThresholdPercent: initSettings.buyDipThresholdPercent ?? 2.5,
     sellProfitThresholdPercent: initSettings.sellProfitThresholdPercent ?? 5.0,
     sellOnAdvisoryExit: initSettings.sellOnAdvisoryExit ?? true,
-    enableTelegram: initSettings.enableTelegram ?? true
+    enableTelegram: initSettings.enableTelegram ?? true,
+    enableWhatsapp: initSettings.enableWhatsapp ?? true,
+    cooldownHours: initSettings.cooldownHours ?? 6,
+    maxDailyAlerts: initSettings.maxDailyAlerts ?? 5
   });
 
   // Portfolio Strategy Filter: 'ALL' | 'ACTIONABLE' | 'BUY_DIP' | 'PROFIT_MET'
@@ -861,6 +865,7 @@ const EquityPage: React.FC = () => {
         setStrategyForm({
           telegramUsername: p.telegram?.username || '',
           telegramChatId: p.telegram?.chatId || '',
+          whatsappPhone: settings.whatsappPhone || p.whatsapp?.phone || '',
           portfolioMode: (settings.portfolioMode || 'RIGOROUS') as 'RIGOROUS' | 'LONG_TERM',
           defaultStockSaturation: settings.defaultStockSaturation ?? 30000,
           rigorousDipPercent: settings.rigorousDipPercent ?? 2.5,
@@ -874,7 +879,10 @@ const EquityPage: React.FC = () => {
           buyDipThresholdPercent: settings.buyDipThresholdPercent ?? 2.5,
           sellProfitThresholdPercent: settings.sellProfitThresholdPercent ?? 5.0,
           sellOnAdvisoryExit: settings.sellOnAdvisoryExit ?? true,
-          enableTelegram: settings.enableTelegram ?? true
+          enableTelegram: settings.enableTelegram ?? true,
+          enableWhatsapp: settings.enableWhatsapp ?? true,
+          cooldownHours: settings.cooldownHours ?? 6,
+          maxDailyAlerts: settings.maxDailyAlerts ?? 5
         });
       }
       let pIns = portfolioInsights;
@@ -1520,6 +1528,10 @@ const EquityPage: React.FC = () => {
           username: strategyForm.telegramUsername.trim(),
           chatId: strategyForm.telegramChatId.trim()
         },
+        whatsapp: {
+          phone: strategyForm.whatsappPhone.trim(),
+          enabled: strategyForm.enableWhatsapp
+        },
         strategySettings: {
           portfolioMode: strategyForm.portfolioMode,
           defaultStockSaturation: Number(strategyForm.defaultStockSaturation) || 30000,
@@ -1536,17 +1548,64 @@ const EquityPage: React.FC = () => {
           buyDipThresholdPercent: Number(strategyForm.rigorousDipPercent) || 2.5,
           sellProfitThresholdPercent: Number(strategyForm.rigorousProfitPercent) || 5.0,
           sellOnAdvisoryExit: strategyForm.sellOnAdvisoryExit,
-          enableTelegram: strategyForm.enableTelegram
+          enableTelegram: strategyForm.enableTelegram,
+          enableWhatsapp: strategyForm.enableWhatsapp,
+          whatsappPhone: strategyForm.whatsappPhone.trim(),
+          cooldownHours: Number(strategyForm.cooldownHours) || 6,
+          maxDailyAlerts: Number(strategyForm.maxDailyAlerts) || 5
         }
       });
       setShowStrategyModal(false);
       setBannerNotice({ 
         type: 'success', 
-        text: `Strategy settings saved! Active Mode: ${strategyForm.portfolioMode === 'RIGOROUS' ? '⚡ Rigorous (2-3% Dips / +5% Sells)' : '🛡️ Long-Term Accumulation'}` 
+        text: `Strategy & Alerts settings saved! Telegram: ${strategyForm.telegramChatId ? 'Connected' : 'Pending'} | WhatsApp: ${strategyForm.whatsappPhone ? 'Configured' : 'Off'}` 
       });
       await fetchPortfolioData(true);
     } catch (err: any) {
       alert(`Failed to save settings: ${err.message}`);
+    }
+  };
+
+  const handleTestTelegramAlert = async () => {
+    if (!strategyForm.telegramChatId) {
+      alert('Please click "Open Telegram Bot (@all1appbot)" and tap Start first to auto-link your Chat ID!');
+      return;
+    }
+    try {
+      setBannerNotice({ type: 'info', text: 'Sending test notification to your Telegram...' });
+      const res = await stocksAPI.testTelegramAlert({
+        userId: currentUserId,
+        chatId: strategyForm.telegramChatId,
+        username: strategyForm.telegramUsername
+      });
+      if (res.data?.success) {
+        setBannerNotice({ type: 'success', text: `✅ Live test message sent to Telegram Chat ID ${strategyForm.telegramChatId}!` });
+      } else {
+        alert(res.data?.error || 'Failed to send test Telegram message.');
+      }
+    } catch (err: any) {
+      alert(`Telegram test failed: ${err.response?.data?.error || err.message}`);
+    }
+  };
+
+  const handleTestWhatsappAlert = async () => {
+    if (!strategyForm.whatsappPhone) {
+      alert('Please enter your WhatsApp phone number first.');
+      return;
+    }
+    try {
+      setBannerNotice({ type: 'info', text: `Sending test WhatsApp notification via Chrome to ${strategyForm.whatsappPhone}...` });
+      const res = await stocksAPI.testWhatsappAlert({
+        userId: currentUserId,
+        phone: strategyForm.whatsappPhone
+      });
+      if (res.data?.success) {
+        setBannerNotice({ type: 'success', text: `✅ Live test message delivered to WhatsApp ${strategyForm.whatsappPhone}!` });
+      } else {
+        alert(res.data?.error || 'Failed to send test WhatsApp message.');
+      }
+    } catch (err: any) {
+      alert(`WhatsApp test failed: ${err.response?.data?.error || err.message}`);
     }
   };
 
@@ -5612,13 +5671,74 @@ const EquityPage: React.FC = () => {
               </div>
 
               {/* Telegram User Section */}
-              <div style={{ background: '#eff6ff', padding: '12px 16px', borderRadius: '8px', border: '1px solid #bfdbfe' }}>
-                <div style={{ fontWeight: 700, fontSize: '13px', color: '#1e40af', marginBottom: '8px' }}>
-                  📱 Personalized Telegram Alerts Routing
+              <div style={{ background: '#eff6ff', padding: '14px 16px', borderRadius: '10px', border: '1px solid #bfdbfe', marginBottom: '14px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                  <div style={{ fontWeight: 700, fontSize: '13px', color: '#1e40af', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <span>📱 Personalized Telegram Alerts Routing</span>
+                  </div>
+                  <div>
+                    {strategyForm.telegramChatId ? (
+                      <span style={{ fontSize: '11px', color: '#15803d', background: '#dcfce7', padding: '3px 8px', borderRadius: '9999px', fontWeight: 700, border: '1px solid #86efac' }}>
+                        🟢 Linked (Chat ID: {strategyForm.telegramChatId})
+                      </span>
+                    ) : (
+                      <span style={{ fontSize: '11px', color: '#c2410c', background: '#ffedd5', padding: '3px 8px', borderRadius: '9999px', fontWeight: 600, border: '1px solid #fed7aa' }}>
+                        ⚪ Not Linked
+                      </span>
+                    )}
+                  </div>
                 </div>
+
+                {/* Direct Telegram Auto-Start Link Action */}
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center', marginBottom: '12px', background: '#ffffff', padding: '10px 12px', borderRadius: '8px', border: '1px solid #dbeafe' }}>
+                  <a
+                    href={`https://t.me/all1appbot?start=${encodeURIComponent(currentUserId)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      background: '#0284c7',
+                      color: '#ffffff',
+                      padding: '8px 14px',
+                      borderRadius: '6px',
+                      fontWeight: 700,
+                      fontSize: '12px',
+                      textDecoration: 'none',
+                      cursor: 'pointer',
+                      boxShadow: '0 1px 3px rgba(2, 132, 199, 0.3)'
+                    }}
+                    title="Click to open @all1appbot in Telegram and tap 'Start' to automatically link your Chat ID and Username"
+                  >
+                    <span>🚀 Open Telegram Bot (@all1appbot)</span>
+                    <span style={{ background: '#0369a1', padding: '2px 6px', borderRadius: '4px', fontSize: '10px', letterSpacing: '0.5px' }}>TAP START TO LINK</span>
+                  </a>
+
+                  {strategyForm.telegramChatId && (
+                    <button
+                      type="button"
+                      onClick={handleTestTelegramAlert}
+                      className="btn-outline"
+                      style={{
+                        fontSize: '11px',
+                        padding: '7px 12px',
+                        background: '#f8fafc',
+                        color: '#0369a1',
+                        borderColor: '#93c5fd',
+                        fontWeight: 600,
+                        cursor: 'pointer'
+                      }}
+                      title="Send a live test message to your Telegram to confirm alerts are working"
+                    >
+                      🔔 Send Test Alert
+                    </button>
+                  )}
+                </div>
+
                 <div className="portfolio-form-row">
                   <div className="portfolio-form-group">
-                    <label className="portfolio-form-label">Telegram Username *</label>
+                    <label className="portfolio-form-label">Telegram Username</label>
                     <input
                       type="text"
                       className="portfolio-form-input"
@@ -5628,7 +5748,7 @@ const EquityPage: React.FC = () => {
                     />
                   </div>
                   <div className="portfolio-form-group">
-                    <label className="portfolio-form-label">Telegram Chat ID (Optional)</label>
+                    <label className="portfolio-form-label">Telegram Chat ID (Auto-Detected)</label>
                     <input
                       type="text"
                       className="portfolio-form-input"
@@ -5638,8 +5758,93 @@ const EquityPage: React.FC = () => {
                     />
                   </div>
                 </div>
-                <div style={{ fontSize: '11px', color: '#3b82f6', marginTop: '6px' }}>
-                  💡 <strong>Tip:</strong> Send <code>/start</code> to our Telegram Bot to automatically link your 1-to-1 chat ID for direct alerts! Fallback tags <code>@{strategyForm.telegramUsername || 'username'}</code> in the Stocks group.
+
+                {/* Collapsible Username & Chat ID Guidance */}
+                <div style={{ background: '#f8fafc', padding: '8px 12px', borderRadius: '6px', border: '1px solid #e2e8f0', marginTop: '8px', fontSize: '11px', color: '#475569' }}>
+                  <details style={{ cursor: 'pointer' }}>
+                    <summary style={{ fontWeight: 600, color: '#0369a1' }}>
+                      ℹ️ How Telegram Linking &amp; Username works (Click for details)
+                    </summary>
+                    <div style={{ marginTop: '8px', lineHeight: '1.6' }}>
+                      <p style={{ margin: '0 0 6px 0' }}>
+                        <strong>1. Auto-Detection:</strong> When you click the <strong>Open Telegram Bot</strong> button above and tap <strong>START</strong> in Telegram, our bot automatically captures both your <strong>Chat ID</strong> and your <strong>@username</strong>!
+                      </p>
+                      <p style={{ margin: '0 0 6px 0' }}>
+                        <strong>2. No Username? No Problem!</strong> Direct 1-to-1 notifications in Telegram work 100% through your unique <strong>Chat ID</strong>. You will receive private alerts even if you haven't created a public @username!
+                      </p>
+                      <p style={{ margin: 0 }}>
+                        <strong>3. How to find or set your Telegram Username:</strong><br />
+                        • Open the Telegram app on your phone or desktop.<br />
+                        • Go to <strong>Settings ⚙️ &rarr; Edit Profile</strong> (or tap your name/photo).<br />
+                        • Tap <strong>Username</strong>. If it says "None", choose your handle (e.g. <code>@my_name</code>) and tap Save.
+                      </p>
+                    </div>
+                  </details>
+                </div>
+              </div>
+
+              {/* WhatsApp User Section */}
+              <div style={{ background: '#f0fdf4', padding: '14px 16px', borderRadius: '10px', border: '1px solid #bbf7d0', marginBottom: '14px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                  <div style={{ fontWeight: 700, fontSize: '13px', color: '#166534', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <span>💬 Personalized WhatsApp Alerts Routing (Chrome Port 9222 / 9223)</span>
+                  </div>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 600, color: '#166534', cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={strategyForm.enableWhatsapp}
+                      onChange={(e) => setStrategyForm({ ...strategyForm, enableWhatsapp: e.target.checked })}
+                    />
+                    Enable WhatsApp
+                  </label>
+                </div>
+
+                <div className="portfolio-form-row">
+                  <div className="portfolio-form-group" style={{ flex: 2 }}>
+                    <label className="portfolio-form-label">WhatsApp Phone Number *</label>
+                    <input
+                      type="text"
+                      className="portfolio-form-input"
+                      placeholder="e.g. 919951797149 (with country code, no + or spaces)"
+                      value={strategyForm.whatsappPhone}
+                      onChange={(e) => setStrategyForm({ ...strategyForm, whatsappPhone: e.target.value })}
+                    />
+                    <span style={{ fontSize: '10px', color: '#16a34a' }}>Dispatches direct WhatsApp notifications for Dip Buys, Profit Targets &amp; Exits via Chrome</span>
+                  </div>
+                  <div className="portfolio-form-group" style={{ flex: 1, display: 'flex', alignItems: 'flex-end' }}>
+                    <button
+                      type="button"
+                      onClick={handleTestWhatsappAlert}
+                      disabled={!strategyForm.whatsappPhone}
+                      className="btn-outline"
+                      style={{
+                        fontSize: '11px',
+                        padding: '8px 12px',
+                        background: '#ffffff',
+                        color: strategyForm.whatsappPhone ? '#15803d' : '#94a3b8',
+                        borderColor: strategyForm.whatsappPhone ? '#86efac' : '#cbd5e1',
+                        cursor: strategyForm.whatsappPhone ? 'pointer' : 'not-allowed',
+                        width: '100%',
+                        fontWeight: 600
+                      }}
+                      title="Send a live test message to your WhatsApp number via Chrome 9222/9223"
+                    >
+                      💬 Test WhatsApp
+                    </button>
+                  </div>
+                </div>
+
+                {/* Anti-Spam & Rate-Limiting Guarantees */}
+                <div style={{ background: '#dcfce7', padding: '8px 12px', borderRadius: '6px', marginTop: '8px', fontSize: '11px', color: '#14532d' }}>
+                  <div style={{ fontWeight: 700, marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    <span>🛡️ Active Anti-Spam &amp; Rate-Limiting Protections:</span>
+                  </div>
+                  <ul style={{ margin: '2px 0 0 16px', padding: 0, lineHeight: '1.5' }}>
+                    <li><strong>6-Hour Cooldown per Stock:</strong> Alerts for the same stock ticker won't repeat within 6 hours unless price drops or surges by an additional &ge; 2%.</li>
+                    <li><strong>Max 5 Alerts per Day:</strong> Strictly capped to prevent notification spam or cluttering your chats.</li>
+                    <li><strong>Smart Multi-Stock Digest:</strong> If multiple holdings qualify simultaneously, they are batched into a single summary digest instead of sending multiple pings.</li>
+                    <li><strong>Actionable Only:</strong> Alerts trigger strictly for valid Buy Dips (under cap headroom), Profit Targets, and Advisory Exits. Never for normal hold fluctuations.</li>
+                  </ul>
                 </div>
               </div>
 

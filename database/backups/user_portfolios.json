@@ -771,7 +771,10 @@
       "sellProfitThresholdPercent": 20,
       "sellOnAdvisoryExit": true,
       "enableTelegram": true,
-      "cooldownHours": 12
+      "enableWhatsapp": true,
+      "whatsappPhone": "",
+      "cooldownHours": 12,
+      "maxDailyAlerts": 5
     },
     "telegram": {
       "chatId": "",
