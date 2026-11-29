@@ -905,6 +905,15 @@ function cleanupStaleTempProfiles() {
   }
 }
 
+function cleanupOrphanedBrowsers() {
+  if (isAnyDaemonCommandRunning) return;
+  if (process.platform === 'linux' && daemonType === 'oracle') {
+    try {
+      exec('killall -9 chrome chromium chromedriver 2>/dev/null || true');
+    } catch (_) {}
+  }
+}
+
 let schedulerPollerInterval = null;
 
 /**
@@ -970,6 +979,8 @@ async function main() {
   setInterval(() => selfHealStaleExecution(false), 60000);
   // Periodically clean stale temp browser profiles every 30 minutes
   setInterval(cleanupStaleTempProfiles, 30 * 60 * 1000);
+  // Auto-prune orphaned browser processes on Oracle cloud every 30 minutes when idle
+  setInterval(cleanupOrphanedBrowsers, 30 * 60 * 1000);
 }
 
 // Start the daemon
