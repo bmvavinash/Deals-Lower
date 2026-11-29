@@ -7,6 +7,7 @@ const {
     isProductCarousel
 } = require('../utils/commonUtils');
 const { ImprovedBannerValidator } = require('../utils/improvedBannerValidator');
+const { classifyBanner, parseAjioMetadata } = require('../utils/bannerCategorizer');
 const { getModuleLogger } = require('../logger/logger');
 const { bannerDB } = require('../database/firebaseDB/bannerDB');
 const { bannerUrlFixer } = require('../services/bannerUrlFixer');
@@ -541,8 +542,13 @@ class BannerExtractor {
         return null;
     }
 
-    deriveBannerTitle(altText, rawTitle, ariaLabel, clickRedirectUrl, platformKey) {
-        const genericWords = /^(banner|image|slide|hero|carousel|ad|promo|advertisement|untitled|default|offer)$/i;
+    deriveBannerTitle(altText, rawTitle, ariaLabel, clickRedirectUrl, platformKey, imageUrl) {
+        if (imageUrl && (platformKey === 'ajio' || String(imageUrl).includes('ajio'))) {
+            const ajioMeta = parseAjioMetadata(imageUrl);
+            if (ajioMeta && ajioMeta.title) return ajioMeta.title;
+        }
+
+        const genericWords = /^(banner(\s+image)?|image|slide|hero|carousel|ad|promo|advertisement|untitled|default|offer)$/i;
 
         // 1. Try candidate titles in priority order
         const candidates = [rawTitle, altText, ariaLabel];
@@ -654,9 +660,17 @@ class BannerExtractor {
 
                     // Generate banner data with semantic derived title and auto-approval
                     const timestamp = generateBannerTimestamp();
-                    const derivedTitle = this.deriveBannerTitle(altText, imgTitle, ariaLabel, clickRedirectUrl, platformKey);
+                    const derivedTitle = this.deriveBannerTitle(altText, imgTitle, ariaLabel, clickRedirectUrl, platformKey, imageUrl);
+                    const classification = classifyBanner({
+                        title: derivedTitle,
+                        description: altText || derivedTitle,
+                        clickRedirectUrl,
+                        url: imageUrl,
+                        platform: platformKey
+                    });
+
                     const banner = {
-                        id: generateBannerId(platformKey, validationResult.category),
+                        id: generateBannerId(platformKey, classification.category),
                         url: imageUrl,
                         clickRedirectUrl: clickRedirectUrl,
                         isActive: true, // Auto-approve verified high-signal banner directly without manual approval
@@ -664,9 +678,11 @@ class BannerExtractor {
                         creationTimestamp: timestamp,
                         updateTimestamp: timestamp,
                         platform: platformKey,
-                        category: validationResult.category,
+                        category: classification.category,
+                        subcategory: classification.subcategory,
+                        bannerType: validationResult.category,
                         priority: validationResult.category === 'hero' ? 1 : (validationResult.category === 'seasonal' ? 2 : (validationResult.category === 'promotional' ? 3 : 4)),
-                        title: derivedTitle,
+                        title: classification.title || derivedTitle,
                         description: altText || derivedTitle,
                         confidence: validationResult.confidence,
                         validationReasons: validationResult.reasons
@@ -786,9 +802,17 @@ class BannerExtractor {
             
             // Generate banner data with semantic derived title and auto-approval
             const timestamp = generateBannerTimestamp();
-            const derivedTitle = this.deriveBannerTitle(altText, linkTitle, linkAria, clickRedirectUrl, platformKey);
+            const derivedTitle = this.deriveBannerTitle(altText, linkTitle, linkAria, clickRedirectUrl, platformKey, imageUrl);
+            const classification = classifyBanner({
+                title: derivedTitle,
+                description: altText || derivedTitle,
+                clickRedirectUrl,
+                url: imageUrl,
+                platform: platformKey
+            });
+
             const banner = {
-                id: generateBannerId(platformKey, validationResult.category),
+                id: generateBannerId(platformKey, classification.category),
                 url: imageUrl,
                 clickRedirectUrl: clickRedirectUrl,
                 isActive: true, // Auto-approve verified high-signal banner directly without manual approval
@@ -796,9 +820,11 @@ class BannerExtractor {
                 creationTimestamp: timestamp,
                 updateTimestamp: timestamp,
                 platform: platformKey,
-                category: validationResult.category,
+                category: classification.category,
+                subcategory: classification.subcategory,
+                bannerType: validationResult.category,
                 priority: validationResult.category === 'hero' ? 1 : (validationResult.category === 'seasonal' ? 2 : (validationResult.category === 'promotional' ? 3 : 4)),
-                title: derivedTitle,
+                title: classification.title || derivedTitle,
                 description: altText || derivedTitle,
                 confidence: validationResult.confidence,
                 validationReasons: validationResult.reasons
