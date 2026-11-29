@@ -786,7 +786,8 @@ const { sendWhatsAppDirectMessage } = require('../../../services/whatsappStockAl
  */
 router.get('/portfolio/users', async (req, res) => {
   try {
-    const portfolios = await getAllUserPortfolios();
+    const forceSync = req.query.sync === 'true' || req.query.sync === true;
+    const portfolios = await getAllUserPortfolios({ forceRemoteSync: forceSync });
     const list = (portfolios || []).map(p => ({
       userId: p.userId,
       telegramUsername: p.strategySettings?.telegramUsername || p.telegram?.username || '',
@@ -837,10 +838,12 @@ router.post('/portfolio/users', async (req, res) => {
 router.get('/portfolio', async (req, res) => {
   try {
     const userId = req.query.userId || req.headers['x-user-id'] || 'default_user';
-    const portfolio = await getUserPortfolio(userId);
+    const forceSync = req.query.sync === 'true' || req.query.sync === true;
+    const portfolio = await getUserPortfolio(userId, { forceRemoteSync: forceSync });
     res.json({
       success: true,
-      data: portfolio
+      data: portfolio,
+      syncedAt: portfolio.updatedAt
     });
   } catch (error) {
     logger.error('Error fetching user portfolio:', { error: error.message });
@@ -1070,7 +1073,8 @@ router.post('/portfolio/upload-excel', async (req, res) => {
       totalPnl: parseResult.totalPnl,
       totalPnlPercent: parseResult.totalPnlPercent,
       importResult,
-      message: `Successfully extracted and imported ${importResult.importedCount} holdings from ${parseResult.brokerDetected} Excel.`
+      firebaseSynced: importResult.firebaseSynced,
+      message: `Successfully extracted and imported ${importResult.importedCount} holdings from ${parseResult.brokerDetected} Excel (Cloud Database Synced: ${importResult.firebaseSynced ? 'YES' : 'Local Only'}).`
     });
   } catch (error) {
     logger.error('Error uploading broker Excel:', { error: error.message });
@@ -1093,7 +1097,8 @@ router.post('/portfolio/bulk-import', async (req, res) => {
     res.json({
       success: true,
       ...result,
-      message: `Successfully imported ${result.importedCount} holdings.`
+      firebaseSynced: result.firebaseSynced,
+      message: `Successfully imported ${result.importedCount} holdings (Cloud Database Synced: ${result.firebaseSynced ? 'YES' : 'Local Only'}).`
     });
   } catch (error) {
     logger.error('Error bulk importing holdings:', { error: error.message });

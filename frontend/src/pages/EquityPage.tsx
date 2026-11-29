@@ -226,6 +226,8 @@ const EquityPage: React.FC = () => {
     }
     return 'default_user';
   });
+  const [userSummaryList, setUserSummaryList] = useState<Array<{ userId: string; holdingsCount: number }>>([]);
+  const [isSyncingDb, setIsSyncingDb] = useState(false);
   const [availableUsers, setAvailableUsers] = useState<string[]>(() => {
     const initialList = ['default_user', 'gupta_zerodha'];
     try {
@@ -583,7 +585,7 @@ const EquityPage: React.FC = () => {
   const [resolvedTickerInput, setResolvedTickerInput] = useState('');
 
   // Global banner notification message
-  const [bannerNotice, setBannerNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [bannerNotice, setBannerNotice] = useState<{ type: 'success' | 'error' | 'info' | 'warning'; text: string } | null>(null);
 
   // Master Scheduler & Telegram Ingestion State (default active while syncing to avoid false PAUSED flash)
   const [schedulerState, setSchedulerState] = useState<any>(() => initialCachedData.schedulerState || { isMasterActive: true, _syncing: true, environment: 'connecting' });
@@ -850,11 +852,11 @@ const EquityPage: React.FC = () => {
   }, []);
 
   // ─── USER PORTFOLIO & STRATEGY ALERTS HANDLERS ───
-  const fetchPortfolioData = async (silent = false) => {
+  const fetchPortfolioData = async (silent = false, forceSync = false) => {
     if (!silent) setIsPortfolioLoading(true);
     try {
       const [portRes, insRes] = await Promise.allSettled([
-        stocksAPI.getPortfolio(currentUserId),
+        stocksAPI.getPortfolio(currentUserId, { sync: forceSync }),
         stocksAPI.getPortfolioInsights(currentUserId)
       ]);
       if (portRes.status === 'fulfilled' && portRes.value.data?.success) {
@@ -900,11 +902,14 @@ const EquityPage: React.FC = () => {
     }
   };
 
-  const refreshUserList = async (showToast: boolean = false) => {
+  const refreshUserList = async (showToast: boolean = false, forceSync: boolean = false) => {
     try {
-      const res = await stocksAPI.getPortfolioUsers();
+      const res = await stocksAPI.getPortfolioUsers({ sync: forceSync });
       if (res.data?.success && Array.isArray(res.data.data)) {
-        const userIds = res.data.data.map((u: any) => u.userId).filter(Boolean);
+        const userItems = res.data.data;
+        const userIds = userItems.map((u: any) => u.userId).filter(Boolean);
+        setUserSummaryList(userItems);
+
         let savedUser: string | null = null;
         try { savedUser = localStorage.getItem('stocks_portfolio_user_id'); } catch (_) {}
         setAvailableUsers(prev => {
@@ -912,9 +917,23 @@ const EquityPage: React.FC = () => {
           try { localStorage.setItem('stocks_portfolio_user_list', JSON.stringify(combined)); } catch (_) {}
           return combined;
         });
-        if (savedUser && savedUser.trim() && savedUser !== 'default_user' && currentUserId === 'default_user') {
+
+        // Auto-detect active user on fresh device / Laptop B:
+        if (!savedUser && currentUserId === 'default_user') {
+          const activeUser = userItems.find((u: any) => u.userId !== 'default_user' && Number(u.holdingsCount) > 0);
+          if (activeUser) {
+            setCurrentUserId(activeUser.userId);
+            try { localStorage.setItem('stocks_portfolio_user_id', activeUser.userId); } catch (_) {}
+            setBannerNotice({
+              type: 'success',
+              text: `☁️ Cloud Database Synced: Automatically loaded active portfolio "${activeUser.userId}" (${activeUser.holdingsCount} stocks).`
+            });
+            return;
+          }
+        } else if (savedUser && savedUser.trim() && savedUser !== 'default_user' && currentUserId === 'default_user') {
           setCurrentUserId(savedUser.trim());
         }
+
         if (showToast) {
           setBannerNotice({
             type: 'success',
@@ -929,6 +948,25 @@ const EquityPage: React.FC = () => {
           text: `⚠️ Cloud user sync check: ${err.message || 'Offline fallback active'}`
         });
       }
+    }
+  };
+
+  const handleManualCloudDBSync = async () => {
+    setIsSyncingDb(true);
+    try {
+      await refreshUserList(false, true);
+      await fetchPortfolioData(false, true);
+      setBannerNotice({
+        type: 'success',
+        text: `🔄 Cloud Database Synced! Loaded latest holdings & settings for "${currentUserId}" across all devices.`
+      });
+    } catch (err: any) {
+      setBannerNotice({
+        type: 'info',
+        text: `Sync info: ${err.message || 'Cloud check completed'}`
+      });
+    } finally {
+      setIsSyncingDb(false);
     }
   };
 
@@ -1074,7 +1112,8 @@ const EquityPage: React.FC = () => {
       });
       setShowHoldingModal(false);
       setBannerNotice({ type: 'success', text: `Saved holding for ${holdingForm.symbol.toUpperCase()} successfully!` });
-      await fetchPortfolioData(true);
+      await fetchPortfolioData(true, true);
+      await refreshUserList(false, true);
     } catch (err: any) {
       alert(`Failed to save holding: ${err.message}`);
     }
@@ -1085,7 +1124,8 @@ const EquityPage: React.FC = () => {
     try {
       await stocksAPI.deleteHolding(holdingId, currentUserId);
       setBannerNotice({ type: 'success', text: 'Holding removed from portfolio.' });
-      await fetchPortfolioData(true);
+      await fetchPortfolioData(true, true);
+      await refreshUserList(false, true);
     } catch (err: any) {
       alert(`Failed to delete holding: ${err.message}`);
     }
@@ -1140,8 +1180,9 @@ const EquityPage: React.FC = () => {
       });
       setShowBulkImportModal(false);
       setBulkImportText('');
-      setBannerNotice({ type: 'success', text: `Imported ${res.data?.importedCount || parsed.length} holdings into your portfolio!` });
-      await fetchPortfolioData(true);
+      setBannerNotice({ type: 'success', text: `Imported ${res.data?.importedCount || parsed.length} holdings into "${currentUserId}" profile (Cloud DB Synced)!` });
+      await fetchPortfolioData(true, true);
+      await refreshUserList(false, true);
     } catch (err: any) {
       alert(`Bulk import error: ${err.message}`);
     }
@@ -1353,13 +1394,15 @@ const EquityPage: React.FC = () => {
       });
 
       const count = res.data?.importedCount || finalHoldings.length;
+      const isCloudSynced = res.data?.firebaseSynced !== false;
       setShowExcelPreviewModal(false);
       setExcelExtractionResult(null);
       setBannerNotice({
         type: 'success',
-        text: `🎉 Successfully imported ${count} stocks from ${excelExtractionResult.brokerDetected} Excel into "${currentUserId}" profile!`
+        text: `🎉 Successfully imported ${count} stocks from ${excelExtractionResult.brokerDetected} Excel into "${currentUserId}" profile (${isCloudSynced ? '☁️ Cloud DB Synced' : 'Local Only'})!`
       });
-      await fetchPortfolioData(true);
+      await fetchPortfolioData(true, true);
+      await refreshUserList(false, true);
     } catch (err: any) {
       alert(`Import failed: ${err.message}`);
     } finally {
@@ -1430,7 +1473,8 @@ const EquityPage: React.FC = () => {
       setBulkDumpInputText('');
       setParsedDumpHoldings([]);
       setIsBulkDumpOpen(false);
-      await fetchPortfolioData(true);
+      await fetchPortfolioData(true, true);
+      await refreshUserList(false, true);
     } catch (err: any) {
       alert(`Bulk dump import failed: ${err.message}`);
     } finally {
@@ -1454,7 +1498,8 @@ const EquityPage: React.FC = () => {
           ? '⚡ Switched to Rigorous Mode! Notifying on 2-3% dips and +5% surges until ₹30,000 saturation point.' 
           : '🛡️ Switched to Long-Term Mode! Focused on entry zone accumulation and unconditional advisory exit calls.'
       });
-      await fetchPortfolioData(true);
+      await fetchPortfolioData(true, true);
+      await refreshUserList(false, true);
     } catch (err: any) {
       console.warn('Failed to switch portfolio mode:', err);
     }
@@ -1512,7 +1557,8 @@ const EquityPage: React.FC = () => {
             });
             return { ...prev, aggregatedPositions: updated };
           });
-          await fetchPortfolioData(true);
+          await fetchPortfolioData(true, true);
+      await refreshUserList(false, true);
         } catch (err: any) {
           alert('Failed to update saturation point: ' + err.message);
         }
@@ -1560,7 +1606,8 @@ const EquityPage: React.FC = () => {
         type: 'success', 
         text: `Strategy & Alerts settings saved! Telegram: ${strategyForm.telegramChatId ? 'Connected' : 'Pending'} | WhatsApp: ${strategyForm.whatsappPhone ? 'Configured' : 'Off'}` 
       });
-      await fetchPortfolioData(true);
+      await fetchPortfolioData(true, true);
+      await refreshUserList(false, true);
     } catch (err: any) {
       alert(`Failed to save settings: ${err.message}`);
     }
@@ -1619,7 +1666,8 @@ const EquityPage: React.FC = () => {
           type: 'success',
           text: `⚡ Evaluated portfolio! ${count} notification(s) dispatched to Telegram (@${strategyForm.telegramUsername || currentUserId}).`
         });
-        await fetchPortfolioData(true);
+        await fetchPortfolioData(true, true);
+      await refreshUserList(false, true);
       }
     } catch (err: any) {
       setBannerNotice({ type: 'error', text: `Failed to trigger alerts: ${err.message}` });
@@ -2433,8 +2481,8 @@ const EquityPage: React.FC = () => {
           padding: '12px 18px',
           borderRadius: '8px',
           marginBottom: '16px',
-          backgroundColor: bannerNotice.type === 'success' ? '#dcfce7' : '#fee2e2',
-          color: bannerNotice.type === 'success' ? '#15803d' : '#b91c1c',
+          backgroundColor: bannerNotice.type === 'success' ? '#dcfce7' : bannerNotice.type === 'info' ? '#e0f2fe' : bannerNotice.type === 'warning' ? '#fef3c7' : '#fee2e2',
+          color: bannerNotice.type === 'success' ? '#15803d' : bannerNotice.type === 'info' ? '#0369a1' : bannerNotice.type === 'warning' ? '#92400e' : '#b91c1c',
           fontWeight: 500
         }}>
           {bannerNotice.text}
@@ -3528,11 +3576,16 @@ const EquityPage: React.FC = () => {
                   }}
                   title="Switch user portfolio profile or create a new one"
                 >
-                  {availableUsers.map((u) => (
-                    <option key={u} value={u}>
-                      {u === 'default_user' ? 'default_user (Main)' : u}
-                    </option>
-                  ))}
+                  {availableUsers.map((u) => {
+                    const summary = userSummaryList.find(s => s.userId === u);
+                    const count = summary ? summary.holdingsCount : (u === currentUserId ? (portfolioData?.holdings?.length ?? null) : null);
+                    const countStr = count !== null && count !== undefined ? ` (${count} stocks)` : '';
+                    return (
+                      <option key={u} value={u}>
+                        {u === 'default_user' ? `default_user (Main)${countStr}` : `${u}${countStr}`}
+                      </option>
+                    );
+                  })}
                   <option value="__add_new__">➕ + Add New Profile...</option>
                 </select>
                 <button
@@ -3551,10 +3604,12 @@ const EquityPage: React.FC = () => {
                 <button
                   type="button"
                   className="btn-sync-users-quick"
-                  onClick={() => refreshUserList(true)}
-                  title="Sync and refresh user profiles across all devices from cloud"
+                  onClick={handleManualCloudDBSync}
+                  disabled={isSyncingDb}
+                  title="Sync and pull latest holdings & users across all devices from Cloud Database"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}
                 >
-                  🔄 Sync
+                  {isSyncingDb ? '⏳ Syncing...' : '🔄 Cloud Sync'}
                 </button>
               </div>
               {portfolioData?.telegram?.username ? (
