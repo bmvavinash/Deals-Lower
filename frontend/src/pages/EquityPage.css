@@ -3542,13 +3542,108 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 12px;
+  width: 100%;
 }
 
-.portfolio-view-and-caps {
+.portfolio-demat-bar {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   flex-wrap: wrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.portfolio-view-right-wrapper {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+/* Strategy Action Triggers Card Interactive Styling */
+.portfolio-metric-card.strategy-triggers-card {
+  transition: all 0.2s ease;
+  cursor: pointer;
+  border-left: 3px solid #6366f1;
+}
+
+.portfolio-metric-card.strategy-triggers-card:hover {
+  border-color: #818cf8;
+  box-shadow: 0 4px 12px rgba(99, 102, 241, 0.12);
+}
+
+.portfolio-metric-card.strategy-triggers-card.active-filter {
+  background: #f5f3ff;
+  border: 1.5px solid #6366f1;
+  box-shadow: 0 2px 8px rgba(99, 102, 241, 0.2);
+}
+
+.btn-clear-trigger-filter {
+  background: #fee2e2;
+  color: #b91c1c;
+  border: 1px solid #fca5a5;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.btn-clear-trigger-filter:hover {
+  background: #fecaca;
+}
+
+.trigger-filter-buttons {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.trigger-sub-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 6px;
+  transition: all 0.15s ease;
+}
+
+.trigger-sub-btn.buy-dips-btn {
+  color: #15803d;
+}
+
+.trigger-sub-btn.buy-dips-btn:hover,
+.trigger-sub-btn.buy-dips-btn.active {
+  background: #dcfce7;
+  border-color: #86efac;
+}
+
+.trigger-sub-btn.profit-targets-btn {
+  color: #b91c1c;
+}
+
+.trigger-sub-btn.profit-targets-btn:hover,
+.trigger-sub-btn.profit-targets-btn.active {
+  background: #fee2e2;
+  border-color: #fca5a5;
+}
+
+.portfolio-demat-chip.strategy-active-chip {
+  background: #eef2ff;
+  color: #4338ca;
+  border-color: #818cf8;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.portfolio-demat-chip.strategy-active-chip:hover {
+  background: #e0e7ff;
 }
 
 .portfolio-view-toggle {
@@ -3979,14 +4074,24 @@
     font-size: 11px;
   }
 
-  .portfolio-view-and-caps {
-    justify-content: space-between;
+  .portfolio-view-right-wrapper {
     width: 100%;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .portfolio-view-toggle {
+    margin-left: auto;
   }
 
   .portfolio-caps-summary {
     font-size: 10px;
     padding: 3px 8px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   /* Cards Grid on Mobile */

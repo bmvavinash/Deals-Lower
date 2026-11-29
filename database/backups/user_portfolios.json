@@ -17,43 +17,28 @@
       "ICICI Direct"
     ],
     "strategySettings": {
-      "portfolioMode": "RIGOROUS",
-      "defaultStockSaturation": 30000,
-      "stockSaturationOverrides": {},
-      "starCapping": {
-        "star5": 100000,
-        "star4": 80000,
-        "star3": 50000,
-        "star2": 30000,
-        "star1": 10000,
-        "unrated": 25000
-      },
-      "rigorousDipPercent": 2.5,
-      "rigorousProfitPercent": 5,
-      "rigorousStarFilter": [
-        3,
-        4,
-        5
-      ],
-      "longTermDipPercent": 10,
-      "longTermProfitPercent": 25,
       "buyDipThresholdPercent": 10,
-      "sellProfitThresholdPercent": 20,
-      "sellOnAdvisoryExit": true,
+      "cooldownHours": 12,
       "enableTelegram": true,
-      "cooldownHours": 12
+      "sellOnAdvisoryExit": true,
+      "sellProfitThresholdPercent": 20,
+      "starCapping": {
+        "star1": 10000,
+        "star2": 30000,
+        "star3": 50000,
+        "star4": 80000,
+        "star5": 100000,
+        "unrated": 25000
+      }
     },
     "holdings": [
       {
-        "avgBuyPrice": 1772.7528,
+        "avgBuyPrice": 1750,
         "dematAccount": "Zerodha",
         "id": "h_1",
-        "investedAmount": 221594.1,
-        "quantity": 125,
-        "symbol": "LLOYDSME",
-        "notes": "Sector: METALS • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.279Z",
-        "updatedAt": "2026-11-28T14:19:07.279Z"
+        "investedAmount": 87500,
+        "quantity": 50,
+        "symbol": "LLOYDSME"
       },
       {
         "avgBuyPrice": 1650,
@@ -118,970 +103,632 @@
         "investedAmount": 72500,
         "quantity": 50,
         "symbol": "INFY"
-      },
-      {
-        "id": "h_1795875547277_rw5gt",
-        "symbol": "AARTIPHARM",
-        "dematAccount": "Zerodha",
-        "quantity": 1,
-        "avgBuyPrice": 989.7,
-        "investedAmount": 989.7,
-        "notes": "Sector: HEALTHCARE • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.277Z",
-        "updatedAt": "2026-11-28T14:19:07.277Z"
-      },
-      {
-        "id": "h_1795875547278_8gztu",
-        "symbol": "AMBER",
-        "dematAccount": "Zerodha",
-        "quantity": 2,
-        "avgBuyPrice": 6608.75,
-        "investedAmount": 13217.5,
-        "notes": "Sector: ENGINEERING & CAPITAL GOODS • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.278Z",
-        "updatedAt": "2026-11-28T14:19:07.278Z"
-      },
-      {
-        "id": "h_1795875547278_q2odc",
-        "symbol": "CARBORUNIV",
-        "dematAccount": "Zerodha",
-        "quantity": 30,
-        "avgBuyPrice": 1002.36,
-        "investedAmount": 30070.8,
-        "notes": "Sector: ENGINEERING & CAPITAL GOODS • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.278Z",
-        "updatedAt": "2026-11-28T14:19:07.278Z"
-      },
-      {
-        "id": "h_1795875547278_0kxch",
-        "symbol": "DEEDEV",
-        "dematAccount": "Zerodha",
-        "quantity": 571,
-        "avgBuyPrice": 499.8366,
-        "investedAmount": 285406.6986,
-        "notes": "Sector: ENGINEERING & CAPITAL GOODS • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.278Z",
-        "updatedAt": "2026-11-28T14:19:07.278Z"
-      },
-      {
-        "id": "h_1795875547278_dtwzz",
-        "symbol": "E2E",
-        "dematAccount": "Zerodha",
-        "quantity": 20,
-        "avgBuyPrice": 515,
-        "investedAmount": 10300,
-        "notes": "Sector: ENGINEERING & CAPITAL GOODS • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.278Z",
-        "updatedAt": "2026-11-28T14:19:07.278Z"
-      },
-      {
-        "id": "h_1795875547278_vgz7g",
-        "symbol": "ELLEN",
-        "dematAccount": "Zerodha",
-        "quantity": 30,
-        "avgBuyPrice": 292.6,
-        "investedAmount": 8778,
-        "notes": "Sector: ENERGY • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.278Z",
-        "updatedAt": "2026-11-28T14:19:07.278Z"
-      },
-      {
-        "id": "h_1795875547278_poip0",
-        "symbol": "GLAND",
-        "dematAccount": "Zerodha",
-        "quantity": 1,
-        "avgBuyPrice": 2820.3,
-        "investedAmount": 2820.3,
-        "notes": "Sector: HEALTHCARE • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.278Z",
-        "updatedAt": "2026-11-28T14:19:07.278Z"
-      },
-      {
-        "id": "h_1795875547278_tpco8",
-        "symbol": "GMMPFAUDLR",
-        "dematAccount": "Zerodha",
-        "quantity": 22,
-        "avgBuyPrice": 1206.9682,
-        "investedAmount": 26553.3004,
-        "notes": "Sector: ENGINEERING & CAPITAL GOODS • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.278Z",
-        "updatedAt": "2026-11-28T14:19:07.278Z"
-      },
-      {
-        "id": "h_1795875547278_c0srh",
-        "symbol": "GOLDBEESE",
-        "dematAccount": "Zerodha",
-        "quantity": 1,
-        "avgBuyPrice": 100.46,
-        "investedAmount": 100.46,
-        "notes": "Sector: ETF • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.278Z",
-        "updatedAt": "2026-11-28T14:19:07.278Z"
-      },
-      {
-        "id": "h_1795875547278_mg7ez",
-        "symbol": "GVT&D",
-        "dematAccount": "Zerodha",
-        "quantity": 76,
-        "avgBuyPrice": 4167.2763,
-        "investedAmount": 316712.99880000006,
-        "notes": "Sector: ENGINEERING & CAPITAL GOODS • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.278Z",
-        "updatedAt": "2026-11-28T14:19:07.278Z"
-      },
-      {
-        "id": "h_1795875547278_x231s",
-        "symbol": "HAL",
-        "dematAccount": "Zerodha",
-        "quantity": 2,
-        "avgBuyPrice": 4684.8,
-        "investedAmount": 9369.6,
-        "notes": "Sector: DEFENCE • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.278Z",
-        "updatedAt": "2026-11-28T14:19:07.278Z"
-      },
-      {
-        "id": "h_1795875547278_k90jx",
-        "symbol": "HAPPYFORGE",
-        "dematAccount": "Zerodha",
-        "quantity": 46,
-        "avgBuyPrice": 1801.0272,
-        "investedAmount": 82847.2512,
-        "notes": "Sector: ENGINEERING & CAPITAL GOODS • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.278Z",
-        "updatedAt": "2026-11-28T14:19:07.278Z"
-      },
-      {
-        "id": "h_1795875547278_amt3s",
-        "symbol": "HDFCBANK",
-        "dematAccount": "Zerodha",
-        "quantity": 1,
-        "avgBuyPrice": 826.35,
-        "investedAmount": 826.35,
-        "notes": "Sector: FINANCIAL SERVICES • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.278Z",
-        "updatedAt": "2026-11-28T14:19:07.278Z"
-      },
-      {
-        "id": "h_1795875547278_y3o15",
-        "symbol": "ICICIBANK",
-        "dematAccount": "Zerodha",
-        "quantity": 1,
-        "avgBuyPrice": 1606.4,
-        "investedAmount": 1606.4,
-        "notes": "Sector: FINANCIAL SERVICES • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.278Z",
-        "updatedAt": "2026-11-28T14:19:07.278Z"
-      },
-      {
-        "id": "h_1795875547278_x5bdd",
-        "symbol": "IGIL",
-        "dematAccount": "Zerodha",
-        "quantity": 21,
-        "avgBuyPrice": 426.2548,
-        "investedAmount": 8951.3508,
-        "notes": "Sector: SOFTWARE SERVICES • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.278Z",
-        "updatedAt": "2026-11-28T14:19:07.278Z"
-      },
-      {
-        "id": "h_1795875547278_7zjmx",
-        "symbol": "INTERARCH",
-        "dematAccount": "Zerodha",
-        "quantity": 5,
-        "avgBuyPrice": 1604.06,
-        "investedAmount": 8020.299999999999,
-        "notes": "Sector: BUILDING MATERIALS • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.278Z",
-        "updatedAt": "2026-11-28T14:19:07.278Z"
-      },
-      {
-        "id": "h_1795875547278_xmyaq",
-        "symbol": "JAYNECOIND",
-        "dematAccount": "Zerodha",
-        "quantity": 200,
-        "avgBuyPrice": 89.515,
-        "investedAmount": 17903,
-        "notes": "Sector: METALS • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.278Z",
-        "updatedAt": "2026-11-28T14:19:07.278Z"
-      },
-      {
-        "id": "h_1795875547278_8hs1r",
-        "symbol": "JYOTICNC",
-        "dematAccount": "Zerodha",
-        "quantity": 60,
-        "avgBuyPrice": 1020.11,
-        "investedAmount": 61206.6,
-        "notes": "Sector: ENGINEERING & CAPITAL GOODS • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.278Z",
-        "updatedAt": "2026-11-28T14:19:07.278Z"
-      },
-      {
-        "id": "h_1795875547278_n6jjr",
-        "symbol": "KOTAKBANK",
-        "dematAccount": "Zerodha",
-        "quantity": 100,
-        "avgBuyPrice": 504.801,
-        "investedAmount": 50480.1,
-        "notes": "Sector: FINANCIAL SERVICES • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.278Z",
-        "updatedAt": "2026-11-28T14:19:07.278Z"
-      },
-      {
-        "id": "h_1795875547278_wmvi1",
-        "symbol": "LIQUIDBEESF",
-        "dematAccount": "Zerodha",
-        "quantity": 0.021,
-        "avgBuyPrice": 333.3367,
-        "investedAmount": 7.0000707,
-        "notes": "Sector: ETF • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.278Z",
-        "updatedAt": "2026-11-28T14:19:07.278Z"
-      },
-      {
-        "id": "h_1795875547279_tojeu",
-        "symbol": "MANORAMA",
-        "dematAccount": "Zerodha",
-        "quantity": 84,
-        "avgBuyPrice": 1875.8524,
-        "investedAmount": 157571.6016,
-        "notes": "Sector: CHEMICALS • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.279Z",
-        "updatedAt": "2026-11-28T14:19:07.279Z"
-      },
-      {
-        "id": "h_1795875547279_nfg6h",
-        "symbol": "MCX",
-        "dematAccount": "Zerodha",
-        "quantity": 1,
-        "avgBuyPrice": 3166.5,
-        "investedAmount": 3166.5,
-        "notes": "Sector: FINANCIAL SERVICES • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.279Z",
-        "updatedAt": "2026-11-28T14:19:07.279Z"
-      },
-      {
-        "id": "h_1795875547279_cjvcq",
-        "symbol": "MEDIASSIST",
-        "dematAccount": "Zerodha",
-        "quantity": 40,
-        "avgBuyPrice": 275.25,
-        "investedAmount": 11010,
-        "notes": "Sector: FINANCIAL SERVICES • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.279Z",
-        "updatedAt": "2026-11-28T14:19:07.279Z"
-      },
-      {
-        "id": "h_1795875547279_8tdiv",
-        "symbol": "MOTHERSON",
-        "dematAccount": "Zerodha",
-        "quantity": 10,
-        "avgBuyPrice": 162.25,
-        "investedAmount": 1622.5,
-        "notes": "Sector: AUTO ANCILLARY • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.279Z",
-        "updatedAt": "2026-11-28T14:19:07.279Z"
-      },
-      {
-        "id": "h_1795875547279_foo60",
-        "symbol": "MOTILALOFS",
-        "dematAccount": "Zerodha",
-        "quantity": 1,
-        "avgBuyPrice": 1080,
-        "investedAmount": 1080,
-        "notes": "Sector: FINANCIAL SERVICES • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.279Z",
-        "updatedAt": "2026-11-28T14:19:07.279Z"
-      },
-      {
-        "id": "h_1795875547279_bplpg",
-        "symbol": "NEULANDLAB",
-        "dematAccount": "Zerodha",
-        "quantity": 1,
-        "avgBuyPrice": 19553,
-        "investedAmount": 19553,
-        "notes": "Sector: HEALTHCARE • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.279Z",
-        "updatedAt": "2026-11-28T14:19:07.279Z"
-      },
-      {
-        "id": "h_1795875547279_3ilav",
-        "symbol": "NH",
-        "dematAccount": "Zerodha",
-        "quantity": 1,
-        "avgBuyPrice": 1759,
-        "investedAmount": 1759,
-        "notes": "Sector: HEALTHCARE • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.279Z",
-        "updatedAt": "2026-11-28T14:19:07.279Z"
-      },
-      {
-        "id": "h_1795875547279_jydbm",
-        "symbol": "NRBBEARING",
-        "dematAccount": "Zerodha",
-        "quantity": 250,
-        "avgBuyPrice": 440.4342,
-        "investedAmount": 110108.54999999999,
-        "notes": "Sector: ENGINEERING & CAPITAL GOODS • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.279Z",
-        "updatedAt": "2026-11-28T14:19:07.279Z"
-      },
-      {
-        "id": "h_1795875547279_rac8k",
-        "symbol": "PRIVISCL",
-        "dematAccount": "Zerodha",
-        "quantity": 1,
-        "avgBuyPrice": 3257.6,
-        "investedAmount": 3257.6,
-        "notes": "Sector: CHEMICALS • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.279Z",
-        "updatedAt": "2026-11-28T14:19:07.279Z"
-      },
-      {
-        "id": "h_1795875547279_p3owc",
-        "symbol": "PWL",
-        "dematAccount": "Zerodha",
-        "quantity": 600,
-        "avgBuyPrice": 137.155,
-        "investedAmount": 82293,
-        "notes": "Sector: EDUCATION & TRAINING • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.279Z",
-        "updatedAt": "2026-11-28T14:19:07.279Z"
-      },
-      {
-        "id": "h_1795875547279_n935y",
-        "symbol": "RISHABH",
-        "dematAccount": "Zerodha",
-        "quantity": 150,
-        "avgBuyPrice": 621.0417,
-        "investedAmount": 93156.255,
-        "notes": "Sector: ENGINEERING & CAPITAL GOODS • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.279Z",
-        "updatedAt": "2026-11-28T14:19:07.279Z"
-      },
-      {
-        "id": "h_1795875547279_wjz7i",
-        "symbol": "RKFORGE",
-        "dematAccount": "Zerodha",
-        "quantity": 1,
-        "avgBuyPrice": 689.85,
-        "investedAmount": 689.85,
-        "notes": "Sector: ENGINEERING & CAPITAL GOODS • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.279Z",
-        "updatedAt": "2026-11-28T14:19:07.279Z"
-      },
-      {
-        "id": "h_1795875547279_0p8xy",
-        "symbol": "SILVERBEESE",
-        "dematAccount": "Zerodha",
-        "quantity": 1,
-        "avgBuyPrice": 140.61,
-        "investedAmount": 140.61,
-        "notes": "Sector: ETF • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.279Z",
-        "updatedAt": "2026-11-28T14:19:07.279Z"
-      },
-      {
-        "id": "h_1795875547279_5ccgi",
-        "symbol": "STEELCAS",
-        "dematAccount": "Zerodha",
-        "quantity": 1,
-        "avgBuyPrice": 350,
-        "investedAmount": 350,
-        "notes": "Sector: ENGINEERING & CAPITAL GOODS • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.279Z",
-        "updatedAt": "2026-11-28T14:19:07.279Z"
-      },
-      {
-        "id": "h_1795875547279_7z8pa",
-        "symbol": "SUDEEPPHRM",
-        "dematAccount": "Zerodha",
-        "quantity": 24,
-        "avgBuyPrice": 1254.125,
-        "investedAmount": 30099,
-        "notes": "Sector: HEALTHCARE • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.279Z",
-        "updatedAt": "2026-11-28T14:19:07.279Z"
-      },
-      {
-        "id": "h_1795875547279_pi9il",
-        "symbol": "SUNDRMFAST",
-        "dematAccount": "Zerodha",
-        "quantity": 188,
-        "avgBuyPrice": 1106.3101,
-        "investedAmount": 207986.2988,
-        "notes": "Sector: AUTO ANCILLARY • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.279Z",
-        "updatedAt": "2026-11-28T14:19:07.279Z"
-      },
-      {
-        "id": "h_1795875547279_n9ree",
-        "symbol": "TEMPSENS",
-        "dematAccount": "Zerodha",
-        "quantity": 10,
-        "avgBuyPrice": 546.2,
-        "investedAmount": 5462,
-        "notes": "Sector: ENGINEERING & CAPITAL GOODS • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.279Z",
-        "updatedAt": "2026-11-28T14:19:07.279Z"
-      },
-      {
-        "id": "h_1795875547279_w210n",
-        "symbol": "THYROCARE",
-        "dematAccount": "Zerodha",
-        "quantity": 103,
-        "avgBuyPrice": 527.6699,
-        "investedAmount": 54349.9997,
-        "notes": "Sector: HEALTHCARE • Imported from Zerodha Console Excel (28/11/2026)",
-        "createdAt": "2026-11-28T14:19:07.279Z",
-        "updatedAt": "2026-11-28T14:19:07.279Z"
       }
     ],
     "alertsHistory": [
       {
-        "id": "alt_1795861637956",
-        "symbol": "HDFCLIFE",
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 534,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1795945185294",
+        "pnlPercent": 0.8,
+        "sentAt": "2026-11-29T09:39:45.294Z",
+        "symbol": "VISHNU",
+        "weightedAvgBuyPrice": 530
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 617.5,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1795941999555",
+        "pnlPercent": -9.2,
+        "sentAt": "2026-11-29T08:46:39.555Z",
+        "symbol": "TDPOWERSYS",
+        "weightedAvgBuyPrice": 680
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 334.8,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1795941998157",
+        "pnlPercent": 15.4,
+        "sentAt": "2026-11-29T08:46:38.157Z",
+        "symbol": "REDINGTON",
+        "weightedAvgBuyPrice": 290
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 1748,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1795941997165",
+        "pnlPercent": 5.9,
+        "sentAt": "2026-11-29T08:46:37.165Z",
+        "symbol": "VENUSPIPES",
+        "weightedAvgBuyPrice": 1650
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 534,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1795901331061",
+        "pnlPercent": 0.8,
+        "sentAt": "2026-11-28T21:28:51.061Z",
+        "symbol": "VISHNU",
+        "weightedAvgBuyPrice": 530
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 617.5,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1795898436457",
+        "pnlPercent": -9.2,
+        "sentAt": "2026-11-28T20:40:36.457Z",
+        "symbol": "TDPOWERSYS",
+        "weightedAvgBuyPrice": 680
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 334.8,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1795898434860",
+        "pnlPercent": 15.4,
+        "sentAt": "2026-11-28T20:40:34.860Z",
+        "symbol": "REDINGTON",
+        "weightedAvgBuyPrice": 290
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 1748,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1795898433860",
+        "pnlPercent": 5.9,
+        "sentAt": "2026-11-28T20:40:33.860Z",
+        "symbol": "VENUSPIPES",
+        "weightedAvgBuyPrice": 1650
+      },
+      {
         "alertType": "BUY_DIP",
         "cmp": 524.9,
-        "weightedAvgBuyPrice": 650,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1795861637956",
         "pnlPercent": -19.2,
-        "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-28T10:27:17.956Z"
+        "sentAt": "2026-11-28T10:27:17.956Z",
+        "symbol": "HDFCLIFE",
+        "weightedAvgBuyPrice": 650
       },
       {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 531.4,
+        "deliveredVia": "channel_mention",
         "id": "alt_1795858010666",
-        "symbol": "VISHNU",
-        "alertType": "ADVISORY_EXIT",
-        "cmp": 531.4,
-        "weightedAvgBuyPrice": 530,
         "pnlPercent": 0.3,
-        "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-28T09:26:50.666Z"
+        "sentAt": "2026-11-28T09:26:50.666Z",
+        "symbol": "VISHNU",
+        "weightedAvgBuyPrice": 530
       },
       {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 617.65,
+        "deliveredVia": "channel_mention",
         "id": "alt_1795854896063",
-        "symbol": "TDPOWERSYS",
-        "alertType": "ADVISORY_EXIT",
-        "cmp": 617.65,
-        "weightedAvgBuyPrice": 680,
         "pnlPercent": -9.2,
-        "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-28T08:34:56.063Z"
+        "sentAt": "2026-11-28T08:34:56.063Z",
+        "symbol": "TDPOWERSYS",
+        "weightedAvgBuyPrice": 680
       },
       {
-        "id": "alt_1795854894765",
-        "symbol": "REDINGTON",
         "alertType": "ADVISORY_EXIT",
         "cmp": 335.25,
-        "weightedAvgBuyPrice": 290,
-        "pnlPercent": 15.6,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-28T08:34:54.765Z"
+        "id": "alt_1795854894765",
+        "pnlPercent": 15.6,
+        "sentAt": "2026-11-28T08:34:54.765Z",
+        "symbol": "REDINGTON",
+        "weightedAvgBuyPrice": 290
       },
       {
-        "id": "alt_1795854893459",
-        "symbol": "VENUSPIPES",
         "alertType": "ADVISORY_EXIT",
         "cmp": 1743.8,
-        "weightedAvgBuyPrice": 1650,
-        "pnlPercent": 5.7,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-28T08:34:53.459Z"
+        "id": "alt_1795854893459",
+        "pnlPercent": 5.7,
+        "sentAt": "2026-11-28T08:34:53.459Z",
+        "symbol": "VENUSPIPES",
+        "weightedAvgBuyPrice": 1650
       },
       {
-        "id": "alt_1795814200054",
-        "symbol": "VISHNU",
         "alertType": "ADVISORY_EXIT",
         "cmp": 531.4,
-        "weightedAvgBuyPrice": 530,
-        "pnlPercent": 0.3,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-27T21:16:40.054Z"
+        "id": "alt_1795814200054",
+        "pnlPercent": 0.3,
+        "sentAt": "2026-11-27T21:16:40.054Z",
+        "symbol": "VISHNU",
+        "weightedAvgBuyPrice": 530
       },
       {
-        "id": "alt_1795811377055",
-        "symbol": "TDPOWERSYS",
         "alertType": "ADVISORY_EXIT",
         "cmp": 617.65,
-        "weightedAvgBuyPrice": 680,
-        "pnlPercent": -9.2,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-27T20:29:37.055Z"
+        "id": "alt_1795811377055",
+        "pnlPercent": -9.2,
+        "sentAt": "2026-11-27T20:29:37.055Z",
+        "symbol": "TDPOWERSYS",
+        "weightedAvgBuyPrice": 680
       },
       {
-        "id": "alt_1795811375558",
-        "symbol": "REDINGTON",
         "alertType": "ADVISORY_EXIT",
         "cmp": 335.25,
-        "weightedAvgBuyPrice": 290,
-        "pnlPercent": 15.6,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-27T20:29:35.558Z"
+        "id": "alt_1795811375558",
+        "pnlPercent": 15.6,
+        "sentAt": "2026-11-27T20:29:35.558Z",
+        "symbol": "REDINGTON",
+        "weightedAvgBuyPrice": 290
       },
       {
-        "id": "alt_1795811374574",
-        "symbol": "VENUSPIPES",
         "alertType": "ADVISORY_EXIT",
         "cmp": 1743.8,
-        "weightedAvgBuyPrice": 1650,
-        "pnlPercent": 5.7,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-27T20:29:34.574Z"
+        "id": "alt_1795811374574",
+        "pnlPercent": 5.7,
+        "sentAt": "2026-11-27T20:29:34.574Z",
+        "symbol": "VENUSPIPES",
+        "weightedAvgBuyPrice": 1650
       },
       {
-        "id": "alt_1795770805457",
-        "symbol": "VISHNU",
         "alertType": "ADVISORY_EXIT",
         "cmp": 532.75,
-        "weightedAvgBuyPrice": 530,
-        "pnlPercent": 0.5,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-27T09:13:25.457Z"
+        "id": "alt_1795770805457",
+        "pnlPercent": 0.5,
+        "sentAt": "2026-11-27T09:13:25.457Z",
+        "symbol": "VISHNU",
+        "weightedAvgBuyPrice": 530
       },
       {
-        "id": "alt_1795767979959",
-        "symbol": "HDFCLIFE",
         "alertType": "BUY_DIP",
         "cmp": 524.9,
-        "weightedAvgBuyPrice": 650,
-        "pnlPercent": -19.2,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-27T08:26:19.959Z"
+        "id": "alt_1795767979959",
+        "pnlPercent": -19.2,
+        "sentAt": "2026-11-27T08:26:19.959Z",
+        "symbol": "HDFCLIFE",
+        "weightedAvgBuyPrice": 650
       },
       {
-        "id": "alt_1795767968557",
-        "symbol": "TDPOWERSYS",
         "alertType": "ADVISORY_EXIT",
         "cmp": 617.75,
-        "weightedAvgBuyPrice": 680,
-        "pnlPercent": -9.2,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-27T08:26:08.557Z"
+        "id": "alt_1795767968557",
+        "pnlPercent": -9.2,
+        "sentAt": "2026-11-27T08:26:08.557Z",
+        "symbol": "TDPOWERSYS",
+        "weightedAvgBuyPrice": 680
       },
       {
-        "id": "alt_1795767967000",
-        "symbol": "REDINGTON",
         "alertType": "ADVISORY_EXIT",
         "cmp": 335.05,
-        "weightedAvgBuyPrice": 290,
-        "pnlPercent": 15.5,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-27T08:26:07.000Z"
+        "id": "alt_1795767967000",
+        "pnlPercent": 15.5,
+        "sentAt": "2026-11-27T08:26:07.000Z",
+        "symbol": "REDINGTON",
+        "weightedAvgBuyPrice": 290
       },
       {
-        "id": "alt_1795767966076",
-        "symbol": "VENUSPIPES",
         "alertType": "ADVISORY_EXIT",
         "cmp": 1759.6,
-        "weightedAvgBuyPrice": 1650,
-        "pnlPercent": 6.6,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-27T08:26:06.076Z"
+        "id": "alt_1795767966076",
+        "pnlPercent": 6.6,
+        "sentAt": "2026-11-27T08:26:06.076Z",
+        "symbol": "VENUSPIPES",
+        "weightedAvgBuyPrice": 1650
       },
       {
-        "id": "alt_1795727577463",
-        "symbol": "VISHNU",
         "alertType": "ADVISORY_EXIT",
         "cmp": 516.6,
-        "weightedAvgBuyPrice": 530,
-        "pnlPercent": -2.5,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-26T21:12:57.466Z"
+        "id": "alt_1795727577463",
+        "pnlPercent": -2.5,
+        "sentAt": "2026-11-26T21:12:57.466Z",
+        "symbol": "VISHNU",
+        "weightedAvgBuyPrice": 530
       },
       {
-        "id": "alt_1795672510765",
-        "symbol": "VISHNU",
         "alertType": "ADVISORY_EXIT",
         "cmp": 512.25,
-        "weightedAvgBuyPrice": 530,
-        "pnlPercent": -3.3,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-26T05:55:10.765Z"
+        "id": "alt_1795672510765",
+        "pnlPercent": -3.3,
+        "sentAt": "2026-11-26T05:55:10.765Z",
+        "symbol": "VISHNU",
+        "weightedAvgBuyPrice": 530
       },
       {
-        "id": "alt_1795672496967",
-        "symbol": "TDPOWERSYS",
         "alertType": "ADVISORY_EXIT",
         "cmp": 587.05,
-        "weightedAvgBuyPrice": 680,
-        "pnlPercent": -13.7,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-26T05:54:56.967Z"
+        "id": "alt_1795672496967",
+        "pnlPercent": -13.7,
+        "sentAt": "2026-11-26T05:54:56.967Z",
+        "symbol": "TDPOWERSYS",
+        "weightedAvgBuyPrice": 680
       },
       {
-        "id": "alt_1795672412457",
-        "symbol": "TDPOWERSYS",
         "alertType": "BUY_DIP",
         "cmp": 587.05,
-        "weightedAvgBuyPrice": 680,
-        "pnlPercent": -13.7,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-26T05:53:32.460Z"
+        "id": "alt_1795672412457",
+        "pnlPercent": -13.7,
+        "sentAt": "2026-11-26T05:53:32.460Z",
+        "symbol": "TDPOWERSYS",
+        "weightedAvgBuyPrice": 680
       },
       {
-        "id": "alt_1795672230457",
-        "symbol": "REDINGTON",
         "alertType": "ADVISORY_EXIT",
         "cmp": 324.75,
-        "weightedAvgBuyPrice": 290,
-        "pnlPercent": 12,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-26T05:50:30.457Z"
+        "id": "alt_1795672230457",
+        "pnlPercent": 12,
+        "sentAt": "2026-11-26T05:50:30.457Z",
+        "symbol": "REDINGTON",
+        "weightedAvgBuyPrice": 290
       },
       {
-        "id": "alt_1795672227961",
-        "symbol": "VENUSPIPES",
         "alertType": "ADVISORY_EXIT",
         "cmp": 1714,
-        "weightedAvgBuyPrice": 1650,
-        "pnlPercent": 3.9,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-26T05:50:27.961Z"
+        "id": "alt_1795672227961",
+        "pnlPercent": 3.9,
+        "sentAt": "2026-11-26T05:50:27.961Z",
+        "symbol": "VENUSPIPES",
+        "weightedAvgBuyPrice": 1650
       },
       {
-        "id": "alt_1795563720655",
-        "symbol": "VISHNU",
         "alertType": "ADVISORY_EXIT",
         "cmp": 501.45,
-        "weightedAvgBuyPrice": 530,
-        "pnlPercent": -5.4,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-24T23:42:00.655Z"
+        "id": "alt_1795563720655",
+        "pnlPercent": -5.4,
+        "sentAt": "2026-11-24T23:42:00.655Z",
+        "symbol": "VISHNU",
+        "weightedAvgBuyPrice": 530
       },
       {
-        "id": "alt_1795563718962",
-        "symbol": "TDPOWERSYS",
         "alertType": "ADVISORY_EXIT",
         "cmp": 605.3,
-        "weightedAvgBuyPrice": 680,
-        "pnlPercent": -11,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-24T23:41:58.962Z"
+        "id": "alt_1795563718962",
+        "pnlPercent": -11,
+        "sentAt": "2026-11-24T23:41:58.962Z",
+        "symbol": "TDPOWERSYS",
+        "weightedAvgBuyPrice": 680
       },
       {
-        "id": "alt_1795563717558",
-        "symbol": "TDPOWERSYS",
         "alertType": "BUY_DIP",
         "cmp": 605.3,
-        "weightedAvgBuyPrice": 680,
-        "pnlPercent": -11,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-24T23:41:57.558Z"
+        "id": "alt_1795563717558",
+        "pnlPercent": -11,
+        "sentAt": "2026-11-24T23:41:57.558Z",
+        "symbol": "TDPOWERSYS",
+        "weightedAvgBuyPrice": 680
       },
       {
-        "id": "alt_1795563716473",
-        "symbol": "VENUSPIPES",
         "alertType": "ADVISORY_EXIT",
         "cmp": 1703.5,
-        "weightedAvgBuyPrice": 1650,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1795563716473",
         "pnlPercent": 3.2,
-        "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-24T23:41:56.473Z"
+        "sentAt": "2026-11-24T23:41:56.473Z",
+        "symbol": "VENUSPIPES",
+        "weightedAvgBuyPrice": 1650
       },
       {
+        "alertType": "BUY_DIP",
+        "cmp": 524.9,
+        "deliveredVia": "channel_mention",
         "id": "alt_1795562459714",
-        "symbol": "HDFCLIFE",
-        "alertType": "BUY_DIP",
-        "cmp": 524.9,
-        "weightedAvgBuyPrice": 650,
         "pnlPercent": -19.2,
-        "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-24T23:20:59.714Z"
+        "sentAt": "2026-11-24T23:20:59.714Z",
+        "symbol": "HDFCLIFE",
+        "weightedAvgBuyPrice": 650
       },
       {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 331.3,
+        "deliveredVia": "channel_mention",
         "id": "alt_1795562458538",
-        "symbol": "REDINGTON",
-        "alertType": "ADVISORY_EXIT",
-        "cmp": 331.3,
-        "weightedAvgBuyPrice": 290,
         "pnlPercent": 14.2,
-        "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-24T23:20:58.538Z"
+        "sentAt": "2026-11-24T23:20:58.538Z",
+        "symbol": "REDINGTON",
+        "weightedAvgBuyPrice": 290
       },
       {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 331.3,
+        "deliveredVia": "channel_mention",
         "id": "alt_1795241305141",
-        "symbol": "REDINGTON",
-        "alertType": "ADVISORY_EXIT",
-        "cmp": 331.3,
-        "weightedAvgBuyPrice": 290,
         "pnlPercent": 14.2,
-        "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-21T06:08:25.141Z"
+        "sentAt": "2026-11-21T06:08:25.141Z",
+        "symbol": "REDINGTON",
+        "weightedAvgBuyPrice": 290
       },
       {
-        "id": "alt_1795241304187",
-        "symbol": "VENUSPIPES",
         "alertType": "ADVISORY_EXIT",
         "cmp": 1711.7,
-        "weightedAvgBuyPrice": 1650,
-        "pnlPercent": 3.7,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-21T06:08:24.187Z"
+        "id": "alt_1795241304187",
+        "pnlPercent": 3.7,
+        "sentAt": "2026-11-21T06:08:24.187Z",
+        "symbol": "VENUSPIPES",
+        "weightedAvgBuyPrice": 1650
       },
       {
-        "id": "alt_1795193227306",
-        "symbol": "HDFCLIFE",
         "alertType": "BUY_DIP",
         "cmp": 524.9,
-        "weightedAvgBuyPrice": 650,
-        "pnlPercent": -19.2,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-20T16:47:07.306Z"
+        "id": "alt_1795193227306",
+        "pnlPercent": -19.2,
+        "sentAt": "2026-11-20T16:47:07.306Z",
+        "symbol": "HDFCLIFE",
+        "weightedAvgBuyPrice": 650
       },
       {
-        "id": "alt_1795192310554",
-        "symbol": "REDINGTON",
         "alertType": "ADVISORY_EXIT",
         "cmp": 331.3,
-        "weightedAvgBuyPrice": 290,
-        "pnlPercent": 14.2,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-20T16:31:50.554Z"
+        "id": "alt_1795192310554",
+        "pnlPercent": 14.2,
+        "sentAt": "2026-11-20T16:31:50.554Z",
+        "symbol": "REDINGTON",
+        "weightedAvgBuyPrice": 290
       },
       {
-        "id": "alt_1795192309571",
-        "symbol": "VENUSPIPES",
         "alertType": "ADVISORY_EXIT",
         "cmp": 1711.7,
-        "weightedAvgBuyPrice": 1650,
-        "pnlPercent": 3.7,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-20T16:31:49.571Z"
+        "id": "alt_1795192309571",
+        "pnlPercent": 3.7,
+        "sentAt": "2026-11-20T16:31:49.571Z",
+        "symbol": "VENUSPIPES",
+        "weightedAvgBuyPrice": 1650
       },
       {
-        "id": "alt_1795114023876",
-        "symbol": "HDFCLIFE",
         "alertType": "BUY_DIP",
         "cmp": 576.85,
-        "weightedAvgBuyPrice": 650,
-        "pnlPercent": -11.3,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-19T18:47:03.876Z"
+        "id": "alt_1795114023876",
+        "pnlPercent": -11.3,
+        "sentAt": "2026-11-19T18:47:03.876Z",
+        "symbol": "HDFCLIFE",
+        "weightedAvgBuyPrice": 650
       },
       {
-        "id": "alt_1795114022507",
-        "symbol": "REDINGTON",
         "alertType": "ADVISORY_EXIT",
         "cmp": 343.9,
-        "weightedAvgBuyPrice": 290,
-        "pnlPercent": 18.6,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-19T18:47:02.508Z"
+        "id": "alt_1795114022507",
+        "pnlPercent": 18.6,
+        "sentAt": "2026-11-19T18:47:02.508Z",
+        "symbol": "REDINGTON",
+        "weightedAvgBuyPrice": 290
       },
       {
-        "id": "alt_1795073235489",
-        "symbol": "VENUSPIPES",
         "alertType": "ADVISORY_EXIT",
         "cmp": 1772,
-        "weightedAvgBuyPrice": 1650,
-        "pnlPercent": 7.4,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-19T07:27:15.489Z"
+        "id": "alt_1795073235489",
+        "pnlPercent": 7.4,
+        "sentAt": "2026-11-19T07:27:15.489Z",
+        "symbol": "VENUSPIPES",
+        "weightedAvgBuyPrice": 1650
       },
       {
-        "id": "alt_1795070015357",
-        "symbol": "HDFCLIFE",
         "alertType": "BUY_DIP",
         "cmp": 524.9,
-        "weightedAvgBuyPrice": 650,
-        "pnlPercent": -19.2,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-19T06:33:35.357Z"
+        "id": "alt_1795070015357",
+        "pnlPercent": -19.2,
+        "sentAt": "2026-11-19T06:33:35.357Z",
+        "symbol": "HDFCLIFE",
+        "weightedAvgBuyPrice": 650
       },
       {
-        "id": "alt_1795070014142",
-        "symbol": "REDINGTON",
         "alertType": "ADVISORY_EXIT",
         "cmp": 337.95,
-        "weightedAvgBuyPrice": 290,
-        "pnlPercent": 16.5,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-19T06:33:34.142Z"
+        "id": "alt_1795070014142",
+        "pnlPercent": 16.5,
+        "sentAt": "2026-11-19T06:33:34.142Z",
+        "symbol": "REDINGTON",
+        "weightedAvgBuyPrice": 290
       },
       {
-        "id": "alt_1795023385529",
-        "symbol": "VENUSPIPES",
         "alertType": "ADVISORY_EXIT",
         "cmp": 1804.5,
-        "weightedAvgBuyPrice": 1650,
-        "pnlPercent": 9.4,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-18T17:36:25.529Z"
+        "id": "alt_1795023385529",
+        "pnlPercent": 9.4,
+        "sentAt": "2026-11-18T17:36:25.529Z",
+        "symbol": "VENUSPIPES",
+        "weightedAvgBuyPrice": 1650
       },
       {
-        "id": "alt_1795019628961",
-        "symbol": "HDFCLIFE",
         "alertType": "BUY_DIP",
         "cmp": 524.9,
-        "weightedAvgBuyPrice": 650,
-        "pnlPercent": -19.2,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-18T16:33:48.961Z"
+        "id": "alt_1795019628961",
+        "pnlPercent": -19.2,
+        "sentAt": "2026-11-18T16:33:48.961Z",
+        "symbol": "HDFCLIFE",
+        "weightedAvgBuyPrice": 650
       },
       {
-        "id": "alt_1795019627569",
-        "symbol": "REDINGTON",
         "alertType": "ADVISORY_EXIT",
         "cmp": 338.1,
-        "weightedAvgBuyPrice": 290,
-        "pnlPercent": 16.6,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-18T16:33:47.572Z"
+        "id": "alt_1795019627569",
+        "pnlPercent": 16.6,
+        "sentAt": "2026-11-18T16:33:47.572Z",
+        "symbol": "REDINGTON",
+        "weightedAvgBuyPrice": 290
       },
       {
-        "id": "alt_1794976935324",
-        "symbol": "VENUSPIPES",
         "alertType": "ADVISORY_EXIT",
         "cmp": 1787.5,
-        "weightedAvgBuyPrice": 1650,
-        "pnlPercent": 8.3,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-18T04:42:15.324Z"
+        "id": "alt_1794976935324",
+        "pnlPercent": 8.3,
+        "sentAt": "2026-11-18T04:42:15.324Z",
+        "symbol": "VENUSPIPES",
+        "weightedAvgBuyPrice": 1650
       },
       {
-        "id": "alt_1794976056494",
-        "symbol": "HDFCLIFE",
         "alertType": "BUY_DIP",
         "cmp": 524.9,
-        "weightedAvgBuyPrice": 650,
-        "pnlPercent": -19.2,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-18T04:27:36.494Z"
+        "id": "alt_1794976056494",
+        "pnlPercent": -19.2,
+        "sentAt": "2026-11-18T04:27:36.494Z",
+        "symbol": "HDFCLIFE",
+        "weightedAvgBuyPrice": 650
       },
       {
-        "id": "alt_1794976055171",
-        "symbol": "REDINGTON",
         "alertType": "ADVISORY_EXIT",
         "cmp": 344.65,
-        "weightedAvgBuyPrice": 290,
-        "pnlPercent": 18.8,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-18T04:27:35.171Z"
+        "id": "alt_1794976055171",
+        "pnlPercent": 18.8,
+        "sentAt": "2026-11-18T04:27:35.171Z",
+        "symbol": "REDINGTON",
+        "weightedAvgBuyPrice": 290
       },
       {
-        "id": "alt_1794909200194",
-        "symbol": "HDFCLIFE",
         "alertType": "BUY_DIP",
         "cmp": 524.9,
-        "weightedAvgBuyPrice": 650,
-        "pnlPercent": -19.2,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-17T09:53:20.194Z"
+        "id": "alt_1794909200194",
+        "pnlPercent": -19.2,
+        "sentAt": "2026-11-17T09:53:20.194Z",
+        "symbol": "HDFCLIFE",
+        "weightedAvgBuyPrice": 650
       },
       {
-        "id": "alt_1794909199642",
-        "symbol": "REDINGTON",
         "alertType": "ADVISORY_EXIT",
         "cmp": 340.55,
-        "weightedAvgBuyPrice": 290,
-        "pnlPercent": 17.4,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-17T09:53:19.642Z"
+        "id": "alt_1794909199642",
+        "pnlPercent": 17.4,
+        "sentAt": "2026-11-17T09:53:19.642Z",
+        "symbol": "REDINGTON",
+        "weightedAvgBuyPrice": 290
       },
       {
-        "id": "alt_1794909198446",
-        "symbol": "REDINGTON",
         "alertType": "ADVISORY_EXIT",
         "cmp": 343.2,
-        "weightedAvgBuyPrice": 290,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1794909198446",
         "pnlPercent": 18.3,
-        "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-17T09:53:18.446Z"
-      },
-      {
-        "id": "alt_1794909197410",
-        "symbol": "VENUSPIPES",
-        "alertType": "ADVISORY_EXIT",
-        "cmp": 1825.9,
-        "weightedAvgBuyPrice": 1650,
-        "pnlPercent": 10.7,
-        "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-17T09:53:17.410Z"
-      },
-      {
-        "id": "alt_1794844395206",
-        "symbol": "VENUSPIPES",
-        "alertType": "ADVISORY_EXIT",
-        "cmp": 1825.9,
-        "weightedAvgBuyPrice": 1650,
-        "pnlPercent": 10.7,
-        "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-16T15:53:15.206Z"
-      },
-      {
-        "id": "alt_1794842784637",
+        "sentAt": "2026-11-17T09:53:18.446Z",
         "symbol": "REDINGTON",
+        "weightedAvgBuyPrice": 290
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 1825.9,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1794909197410",
+        "pnlPercent": 10.7,
+        "sentAt": "2026-11-17T09:53:17.410Z",
+        "symbol": "VENUSPIPES",
+        "weightedAvgBuyPrice": 1650
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 1825.9,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1794844395206",
+        "pnlPercent": 10.7,
+        "sentAt": "2026-11-16T15:53:15.206Z",
+        "symbol": "VENUSPIPES",
+        "weightedAvgBuyPrice": 1650
+      },
+      {
         "alertType": "ADVISORY_EXIT",
         "cmp": 340.55,
-        "weightedAvgBuyPrice": 290,
-        "pnlPercent": 17.4,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-16T15:26:24.639Z"
+        "id": "alt_1794842784637",
+        "pnlPercent": 17.4,
+        "sentAt": "2026-11-16T15:26:24.639Z",
+        "symbol": "REDINGTON",
+        "weightedAvgBuyPrice": 290
       },
       {
-        "id": "alt_1794799869601",
-        "symbol": "VENUSPIPES",
         "alertType": "ADVISORY_EXIT",
         "cmp": 1864,
-        "weightedAvgBuyPrice": 1650,
-        "pnlPercent": 13,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-16T03:31:09.601Z"
+        "id": "alt_1794799869601",
+        "pnlPercent": 13,
+        "sentAt": "2026-11-16T03:31:09.601Z",
+        "symbol": "VENUSPIPES",
+        "weightedAvgBuyPrice": 1650
       },
       {
-        "id": "alt_1794799132556",
-        "symbol": "HDFCLIFE",
         "alertType": "BUY_DIP",
         "cmp": 524.9,
-        "weightedAvgBuyPrice": 650,
-        "pnlPercent": -19.2,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-16T03:18:52.556Z"
+        "id": "alt_1794799132556",
+        "pnlPercent": -19.2,
+        "sentAt": "2026-11-16T03:18:52.556Z",
+        "symbol": "HDFCLIFE",
+        "weightedAvgBuyPrice": 650
       },
       {
-        "id": "alt_1794799131361",
-        "symbol": "REDINGTON",
         "alertType": "ADVISORY_EXIT",
         "cmp": 350,
-        "weightedAvgBuyPrice": 290,
-        "pnlPercent": 20.7,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-16T03:18:51.361Z"
+        "id": "alt_1794799131361",
+        "pnlPercent": 20.7,
+        "sentAt": "2026-11-16T03:18:51.361Z",
+        "symbol": "REDINGTON",
+        "weightedAvgBuyPrice": 290
       },
       {
-        "id": "alt_1794566936658",
-        "symbol": "VENUSPIPES",
         "alertType": "ADVISORY_EXIT",
         "cmp": 1866.2,
-        "weightedAvgBuyPrice": 1650,
-        "pnlPercent": 13.1,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-13T10:48:56.658Z"
+        "id": "alt_1794566936658",
+        "pnlPercent": 13.1,
+        "sentAt": "2026-11-13T10:48:56.658Z",
+        "symbol": "VENUSPIPES",
+        "weightedAvgBuyPrice": 1650
       },
       {
-        "id": "alt_1794561723905",
-        "symbol": "HDFCLIFE",
         "alertType": "BUY_DIP",
         "cmp": 524.9,
-        "weightedAvgBuyPrice": 650,
-        "pnlPercent": -19.2,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-13T09:22:03.905Z"
+        "id": "alt_1794561723905",
+        "pnlPercent": -19.2,
+        "sentAt": "2026-11-13T09:22:03.905Z",
+        "symbol": "HDFCLIFE",
+        "weightedAvgBuyPrice": 650
       },
       {
-        "id": "alt_1794561722526",
-        "symbol": "REDINGTON",
         "alertType": "ADVISORY_EXIT",
         "cmp": 348.5,
-        "weightedAvgBuyPrice": 290,
-        "pnlPercent": 20.2,
         "deliveredVia": "channel_mention",
-        "sentAt": "2026-11-13T09:22:02.526Z"
+        "id": "alt_1794561722526",
+        "pnlPercent": 20.2,
+        "sentAt": "2026-11-13T09:22:02.526Z",
+        "symbol": "REDINGTON",
+        "weightedAvgBuyPrice": 290
       }
     ],
     "createdAt": "2026-11-12T18:47:29.520Z",
-    "updatedAt": "2026-11-28T14:19:07.289Z",
+    "updatedAt": "2026-11-29T09:39:45.294Z",
     "favorites": []
   },
   "gupta_zerodha": {
@@ -1100,7 +747,9 @@
     "strategySettings": {
       "portfolioMode": "RIGOROUS",
       "defaultStockSaturation": 30000,
-      "stockSaturationOverrides": {},
+      "stockSaturationOverrides": {
+        "MANORAMA": 200000
+      },
       "starCapping": {
         "star5": 100000,
         "star4": 80000,
@@ -1128,7 +777,7 @@
       "chatId": "",
       "username": ""
     },
-    "updatedAt": "2026-11-28T18:17:27.637Z",
+    "updatedAt": "2026-11-28T18:21:40.000Z",
     "userId": "gupta_zerodha",
     "holdings": [
       {
