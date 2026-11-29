@@ -219,23 +219,27 @@ const EquityPage: React.FC = () => {
   // User Portfolio & Strategy Alerts state (initialized with offline cache / static snapshot)
   const [currentUserId, setCurrentUserId] = useState<string>(() => {
     try {
-      return localStorage.getItem('stocks_portfolio_user_id') || 'default_user';
+      const saved = localStorage.getItem('stocks_portfolio_user_id');
+      if (saved && saved.trim()) return saved.trim();
     } catch {
       return 'default_user';
     }
+    return 'default_user';
   });
   const [availableUsers, setAvailableUsers] = useState<string[]>(() => {
+    const initialList = ['default_user', 'gupta_zerodha'];
     try {
+      const savedUser = localStorage.getItem('stocks_portfolio_user_id');
+      if (savedUser && savedUser.trim()) initialList.push(savedUser.trim());
       const stored = localStorage.getItem('stocks_portfolio_user_list');
       if (stored) {
         const parsed = JSON.parse(stored);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          if (!parsed.includes('default_user')) parsed.unshift('default_user');
-          return parsed;
+          initialList.push(...parsed);
         }
       }
     } catch (_) {}
-    return ['default_user'];
+    return Array.from(new Set(initialList.filter(Boolean)));
   });
   const [initialPortfolioCached] = useState(() => equityCache.getInitialPortfolioData(currentUserId));
   const [portfolioData, setPortfolioData] = useState<any>(() => initialPortfolioCached.portfolioData);
@@ -831,11 +835,16 @@ const EquityPage: React.FC = () => {
       const res = await stocksAPI.getPortfolioUsers();
       if (res.data?.success && Array.isArray(res.data.data)) {
         const userIds = res.data.data.map((u: any) => u.userId).filter(Boolean);
+        let savedUser: string | null = null;
+        try { savedUser = localStorage.getItem('stocks_portfolio_user_id'); } catch (_) {}
         setAvailableUsers(prev => {
-          const combined = Array.from(new Set(['default_user', ...prev, ...userIds]));
+          const combined = Array.from(new Set(['default_user', 'gupta_zerodha', ...(savedUser ? [savedUser] : []), ...prev, ...userIds]));
           try { localStorage.setItem('stocks_portfolio_user_list', JSON.stringify(combined)); } catch (_) {}
           return combined;
         });
+        if (savedUser && savedUser.trim() && savedUser !== 'default_user' && currentUserId === 'default_user') {
+          setCurrentUserId(savedUser.trim());
+        }
         if (showToast) {
           setBannerNotice({
             type: 'success',
@@ -851,6 +860,28 @@ const EquityPage: React.FC = () => {
         });
       }
     }
+  };
+
+  const navigateToPortfolio = () => {
+    setActiveTab('portfolio');
+    try {
+      const rememberedUser = localStorage.getItem('stocks_portfolio_user_id');
+      if (rememberedUser && rememberedUser.trim() && rememberedUser !== currentUserId) {
+        setCurrentUserId(rememberedUser.trim());
+      }
+    } catch (_) {}
+    fetchPortfolioData(true);
+    refreshUserList();
+
+    // Smoothly scroll down directly to Search Selection & Profile bar
+    setTimeout(() => {
+      const searchOrPortfolioEl = document.querySelector('.search-bar-wrapper') || 
+                                  document.querySelector('.portfolio-header-bar') ||
+                                  document.querySelector('.portfolio-container');
+      if (searchOrPortfolioEl) {
+        searchOrPortfolioEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }, 100);
   };
 
   useEffect(() => {
@@ -2068,12 +2099,7 @@ const EquityPage: React.FC = () => {
           <button 
             className="btn-primary"
             style={{ backgroundColor: '#4f46e5', display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 700, boxShadow: '0 2px 4px rgba(79, 70, 229, 0.25)' }}
-            onClick={() => {
-              setActiveTab('portfolio');
-              fetchPortfolioData(true);
-              const el = document.querySelector('.portfolio-container') || document.querySelector('.filter-bar');
-              if (el) el.scrollIntoView({ behavior: 'smooth' });
-            }}
+            onClick={navigateToPortfolio}
             title="Open your personal stock portfolio, conviction star-capping rules, and Telegram dip/profit alerts"
           >
             <span>💼 My Portfolio</span>
@@ -2806,10 +2832,10 @@ const EquityPage: React.FC = () => {
             value={activeTab}
             onChange={(e) => {
               const tab = e.target.value as any;
-              setActiveTab(tab);
               if (tab === 'portfolio') {
-                fetchPortfolioData(true);
-                refreshUserList();
+                navigateToPortfolio();
+              } else {
+                setActiveTab(tab);
               }
             }}
             aria-label="Select View"
@@ -2850,11 +2876,7 @@ const EquityPage: React.FC = () => {
             <button 
               type="button"
               className={`tab-btn hub-btn portfolio-hub-btn ${activeTab === 'portfolio' ? 'active' : ''}`}
-              onClick={() => {
-                setActiveTab('portfolio');
-                fetchPortfolioData(true);
-                refreshUserList();
-              }}
+              onClick={navigateToPortfolio}
             >
               <span className="tab-icon">💼</span>
               <span className="tab-text-full">Portfolio &amp; Alerts</span>
@@ -2953,8 +2975,9 @@ const EquityPage: React.FC = () => {
         </div>
       </div>
 
-      {/* 10. Sub-Filters and Sorting Toolbar */}
-      <div className="subfilter-toolbar">
+      {/* 10. Sub-Filters and Sorting Toolbar (Only active for Signal views) */}
+      {['all', 'actionable', 'buy', 'sell', 'clarifications'].includes(activeTab) && (
+        <div className="subfilter-toolbar">
         {/* Star Rating Chips (Horizontally scrollable on mobile) */}
         <div className="subfilter-group">
           <span className="subfilter-label">Rating:</span>
@@ -3102,6 +3125,7 @@ const EquityPage: React.FC = () => {
           </div>
         </div>
       </div>
+      )}
 
       
 
@@ -3895,9 +3919,39 @@ const EquityPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {(portfolioData.holdings || [])
-                    .filter((h: any) => selectedDematAccount === 'ALL' || h.dematAccount === selectedDematAccount)
-                    .map((h: any) => {
+                  {(() => {
+                    const holdingsList = (portfolioData.holdings || []).filter((h: any) => {
+                      if (selectedDematAccount !== 'ALL' && h.dematAccount !== selectedDematAccount) return false;
+                      if (!searchQuery.trim()) return true;
+                      const q = searchQuery.toLowerCase().trim();
+                      const pos = (portfolioInsights?.aggregatedPositions || []).find((p: any) => p.symbol === h.symbol) || null;
+                      return (h.symbol || '').toLowerCase().includes(q) ||
+                             (pos?.companyName || h.companyName || '').toLowerCase().includes(q) ||
+                             (h.sector || '').toLowerCase().includes(q) ||
+                             (h.isin || '').toLowerCase().includes(q) ||
+                             (h.notes || '').toLowerCase().includes(q);
+                    });
+
+                    if (holdingsList.length === 0 && searchQuery.trim()) {
+                      return (
+                        <tr>
+                          <td colSpan={9} style={{ textAlign: 'center', padding: '32px 16px', color: '#64748b' }}>
+                            <div style={{ fontSize: '20px', marginBottom: '6px' }}>🔍</div>
+                            <div style={{ fontWeight: 600 }}>No holdings matched &quot;{searchQuery}&quot;</div>
+                            <button 
+                              type="button" 
+                              className="btn-outline" 
+                              style={{ marginTop: '8px', fontSize: '11px', padding: '3px 10px' }}
+                              onClick={() => setSearchQuery('')}
+                            >
+                              Clear Search Filter
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    }
+
+                    return holdingsList.map((h: any) => {
                       const pos = (portfolioInsights?.aggregatedPositions || []).find((p: any) => p.symbol === h.symbol) || null;
                       const cmp = pos?.cmp || 0;
                       const pnlPercent = h.avgBuyPrice > 0 && cmp > 0 ? (((cmp - h.avgBuyPrice) / h.avgBuyPrice) * 100) : 0;
@@ -4051,7 +4105,8 @@ const EquityPage: React.FC = () => {
                           </td>
                         </tr>
                       );
-                    })}
+                    });
+                  })()}
                 </tbody>
               </table>
             )}
