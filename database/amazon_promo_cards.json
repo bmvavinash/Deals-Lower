@@ -6,7 +6,7 @@
     "isActive": true,
     "isCompleted": false,
     "isExpired": false,
-    "lastUpdated": "2026-11-29T02:44:26.121Z",
+    "lastUpdated": "2026-11-29T11:03:50.795Z",
     "platform": "amazon",
     "priceBadge": "Under ₹299",
     "title": "Under ₹299 Festive jhumkas",
@@ -17,7 +17,7 @@
     "id": "amazon_promo_scraped_3",
     "imageUrl": "/banners/card_scraped_3.png",
     "isActive": true,
-    "lastUpdated": "2026-11-29T02:44:26.121Z",
+    "lastUpdated": "2026-11-29T11:03:50.795Z",
     "platform": "amazon",
     "priceBadge": "Under ₹499",
     "title": "Under ₹499 Deals on skincare",
@@ -28,7 +28,7 @@
     "id": "amazon_promo_scraped_4",
     "imageUrl": "/banners/card_scraped_4.png",
     "isActive": true,
-    "lastUpdated": "2026-11-29T02:44:26.121Z",
+    "lastUpdated": "2026-11-29T11:03:50.795Z",
     "platform": "amazon",
     "priceBadge": "up to ₹300",
     "title": "Win up to ₹300 back *Terms & conditions apply",
@@ -42,7 +42,7 @@
     "clickRedirectUrl": "https://www.amazon.in/b/?_encoding=UTF8&node=219533528031&pd_rd_w=OVobl&content-id=amzn1.sym.7d73f450-ce80-4530-93a7-6c63a5ad859a&pf_rd_p=7d73f450-ce80-4530-93a7-6c63a5ad859a&pf_rd_r=81CR8CVYH04FB3KN7WTZ&pd_rd_wg=mPRH1&pd_rd_r=42a67bc2-2be5-4224-80eb-d7655dca7312&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-11-29T02:44:26.121Z",
+    "lastUpdated": "2026-11-29T11:03:50.796Z",
     "videoUrl": "https://m.media-amazon.com/images/I/A1DtVMWgFUL.mp4"
   },
   {
@@ -54,7 +54,7 @@
     "platform": "amazon",
     "videoUrl": "https://m.media-amazon.com/images/I/C1Z+DqusgML.mp4",
     "isActive": true,
-    "lastUpdated": "2026-11-29T02:44:26.121Z"
+    "lastUpdated": "2026-11-29T11:03:50.796Z"
   },
   {
     "id": "amazon_promo_scraped_6",
@@ -65,7 +65,7 @@
     "platform": "amazon",
     "videoUrl": "https://m.media-amazon.com/images/I/B1kX5oAA4YL.mp4",
     "isActive": true,
-    "lastUpdated": "2026-11-29T02:44:26.122Z"
+    "lastUpdated": "2026-11-29T11:03:50.796Z"
   },
   {
     "id": "amazon_promo_scraped_7",
@@ -75,7 +75,7 @@
     "clickRedirectUrl": "https://www.amazon.in/b/ref=pullupbarGW/?_encoding=UTF8&_encoding=UTF8&node=218627974031&ref_=pd_hp_d_r_atf_unk&pd_rd_w=8oj56&content-id=amzn1.sym.8cc146f0-f56a-4adc-9a22-947f3075e50a&pf_rd_p=8cc146f0-f56a-4adc-9a22-947f3075e50a&pf_rd_r=X7AP9FFWC2DZ2JFZFYB3&pd_rd_wg=hER7W&pd_rd_r=1a02eae8-3979-4b2e-bdc1-aa4923bddeea",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-11-29T02:44:26.122Z",
+    "lastUpdated": "2026-11-29T11:03:50.796Z",
     "videoUrl": "https://m.media-amazon.com/images/I/B1y8nTh+TaL.mp4"
   },
   {
@@ -86,7 +86,7 @@
     "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&k=Ride%20on%20%26%20electric%20ride%20ons&i=toys&s=exact-aware-popularity-rank&crid=1CPGGXPE3EJTW&qid=1794403244&sprefix=ride%20on%20%26%20electric%20ride%20%2Ctoys%2C495&ref=sr_st_exact-aware-popularity-rank&ds=v1%3APElCagF1ZsYUUmoobG0d%2FtXGTGCKuZY2RLRZKXOBIRk&pd_rd_w=YitWV&content-id=amzn1.sym.a17a5146-d6b1-4779-8900-d051a865dfbf&pf_rd_p=a17a5146-d6b1-4779-8900-d051a865dfbf&pf_rd_r=9XFF66VB9704A6G7BKY7&pd_rd_wg=89DHd&pd_rd_r=c71080ec-4add-48b5-ba81-d14275a5ae0a&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-11-29T02:44:26.122Z"
+    "lastUpdated": "2026-11-29T11:03:50.796Z"
   },
   {
     "id": "amazon_promo_scraped_1",
@@ -96,7 +96,7 @@
     "clickRedirectUrl": "https://www.amazon.in/events/blackfriday/?_encoding=UTF8&_encoding=UTF8&ref_=bfswdedleo&pd_rd_w=s0klX&content-id=amzn1.sym.a8313cbf-0529-49ae-96b0-e8f38b3831f8&pf_rd_p=a8313cbf-0529-49ae-96b0-e8f38b3831f8&pf_rd_r=X7AP9FFWC2DZ2JFZFYB3&pd_rd_wg=hER7W&pd_rd_r=1a02eae8-3979-4b2e-bdc1-aa4923bddeea",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-11-29T02:44:26.122Z",
+    "lastUpdated": "2026-11-29T11:03:50.796Z",
     "videoUrl": "https://m.media-amazon.com/images/I/A1-GFoV8WeL.mp4"
   },
   {
@@ -107,6 +107,6 @@
     "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&i=apparel&rh=n%3A1968076031%2Cp_36%3A-50000%2Cp_28%3ADenims%257CJeans%257Cdenim%257Cdenims%257Cjeans&s=exact-aware-popularity-rank&hidden-keywords=-B0CR1V62RM-women-kids-accessories-innerwear-girl&qid=1785388179&xpid=SOA60-YDEhyD-&ref=sr_pg_1&pd_rd_w=JZfyR&content-id=amzn1.sym.b1a9a738-7b7c-4938-9feb-7b59bfe8e06e&pf_rd_p=b1a9a738-7b7c-4938-9feb-7b59bfe8e06e&pf_rd_r=X7AP9FFWC2DZ2JFZFYB3&pd_rd_wg=hER7W&pd_rd_r=1a02eae8-3979-4b2e-bdc1-aa4923bddeea&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-11-29T02:44:26.122Z"
+    "lastUpdated": "2026-11-29T11:03:50.797Z"
   }
 ]
