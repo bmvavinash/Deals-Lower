@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { stocksAPI } from '../services/api';
 import { equityCache, formatCacheTimestamp } from '../services/equityCache';
 import './EquityPage.css';
@@ -319,6 +319,51 @@ const EquityPage: React.FC = () => {
     sellOnAdvisoryExit: initSettings.sellOnAdvisoryExit ?? true,
     enableTelegram: initSettings.enableTelegram ?? true
   });
+
+  // Portfolio Strategy Filter: 'ALL' | 'ACTIONABLE' | 'BUY_DIP' | 'PROFIT_MET'
+  const [portfolioStrategyFilter, setPortfolioStrategyFilter] = useState<'ALL' | 'ACTIONABLE' | 'BUY_DIP' | 'PROFIT_MET'>('ALL');
+
+  const isHoldingActionable = (h: any) => {
+    const pos = (portfolioInsights?.aggregatedPositions || []).find((p: any) => p.symbol === h.symbol) || null;
+    const cmp = pos?.cmp || 0;
+    const pnlPercent = h.avgBuyPrice > 0 && cmp > 0 ? (((cmp - h.avgBuyPrice) / h.avgBuyPrice) * 100) : 0;
+    const customSat = portfolioData?.strategySettings?.stockSaturationOverrides?.[h.symbol];
+    const effectiveCap = (customSat && customSat > 0)
+      ? customSat
+      : (pos?.effectiveSaturation || pos?.maxCap || Number(strategyForm.defaultStockSaturation) || 25000);
+    const totalInvestedInStock = pos?.totalInvested || h.investedAmount;
+    const isCapReached = effectiveCap > 0 ? (totalInvestedInStock >= effectiveCap) : false;
+    const isRigorous = strategyForm.portfolioMode === 'RIGOROUS';
+    const buyDipThreshold = isRigorous ? Number(strategyForm.rigorousDipPercent || 2.5) : Number(strategyForm.buyDipThresholdPercent || 10);
+    const sellProfitThreshold = isRigorous ? Number(strategyForm.rigorousProfitPercent || 5.0) : Number(strategyForm.sellProfitThresholdPercent || 20);
+    
+    const isDip = (pos?.strategyStatus === 'BUY_DIP' || pnlPercent <= -buyDipThreshold) && !isCapReached && cmp > 0;
+    const isProfitMet = (pos?.strategyStatus === 'PROFIT_TARGET_MET' || pnlPercent >= sellProfitThreshold) && cmp > 0;
+    const isAdvisoryExit = pos?.advisoryStatus === 'TRIGGERED' || (pos?.advisoryAction || '').includes('SELL');
+
+    return { isDip, isProfitMet, isAdvisoryExit, isActionable: isDip || isProfitMet || isAdvisoryExit };
+  };
+
+  const { buyDipsCount, profitTargetsCount, actionableTriggersCount } = useMemo(() => {
+    let dips = 0;
+    let profits = 0;
+    (portfolioData?.holdings || []).forEach((h: any) => {
+      const match = isHoldingActionable(h);
+      if (match.isDip) dips++;
+      if (match.isProfitMet || match.isAdvisoryExit) profits++;
+    });
+    return { buyDipsCount: dips, profitTargetsCount: profits, actionableTriggersCount: dips + profits };
+  }, [portfolioData?.holdings, portfolioInsights, strategyForm]);
+
+  const activeDematAccounts = useMemo(() => {
+    const accounts = new Set<string>();
+    (portfolioData?.holdings || []).forEach((h: any) => {
+      if (h.dematAccount && h.dematAccount.trim()) {
+        accounts.add(h.dematAccount.trim());
+      }
+    });
+    return Array.from(accounts);
+  }, [portfolioData?.holdings]);
 
   // WhatsApp descending chronological feed & Google Sheet captured visual snapshots
   const [whatsappFeed, setWhatsappFeed] = useState<WhatsAppFeedItem[]>(() => initialCachedData.waFeed || []);
@@ -1415,6 +1460,24 @@ const EquityPage: React.FC = () => {
         try {
           await stocksAPI.setStockSaturation({ userId: currentUserId, symbol, saturationAmount: num });
           setBannerNotice({ type: 'success', text: `Updated ${symbol} saturation point to ₹${num.toLocaleString('en-IN')}` });
+          
+          // Optimistically update portfolioData overrides in local state
+          setPortfolioData((prev: any) => {
+            if (!prev) return prev;
+            const prevSettings = prev.strategySettings || {};
+            const prevOverrides = prevSettings.stockSaturationOverrides || {};
+            return {
+              ...prev,
+              strategySettings: {
+                ...prevSettings,
+                stockSaturationOverrides: {
+                  ...prevOverrides,
+                  [symbol]: num
+                }
+              }
+            };
+          });
+
           // Optimistically update portfolioInsights in local state for instantaneous UI response
           setPortfolioInsights((prev: any) => {
             if (!prev || !Array.isArray(prev.aggregatedPositions)) return prev;
@@ -1424,6 +1487,10 @@ const EquityPage: React.FC = () => {
               const isSaturated = p.totalInvested >= effectiveSaturation;
               const saturationRemaining = Math.max(0, effectiveSaturation - p.totalInvested);
               const saturationPercent = effectiveSaturation > 0 ? Math.min(100, Math.round((p.totalInvested / effectiveSaturation) * 100)) : 100;
+              const isRigorous = strategyForm.portfolioMode === 'RIGOROUS';
+              const buyDipThreshold = isRigorous ? Number(strategyForm.rigorousDipPercent || 2.5) : Number(strategyForm.buyDipThresholdPercent || 10);
+              const isDip = !isSaturated && p.pnlPercent <= -buyDipThreshold && (p.cmp || 0) > 0;
+              const strategyStatus = isSaturated ? 'SATURATED' : (isDip ? 'BUY_DIP' : (p.strategyStatus === 'SATURATED' ? 'HOLD' : p.strategyStatus));
               return {
                 ...p,
                 maxCap: effectiveSaturation,
@@ -1432,7 +1499,7 @@ const EquityPage: React.FC = () => {
                 isCapReached: isSaturated,
                 saturationRemaining,
                 saturationPercent,
-                strategyStatus: isSaturated ? 'SATURATED' : (p.strategyStatus === 'SATURATED' ? 'HOLD' : p.strategyStatus)
+                strategyStatus
               };
             });
             return { ...prev, aggregatedPositions: updated };
@@ -3838,18 +3905,68 @@ const EquityPage: React.FC = () => {
               </span>
             </div>
 
-            <div className="portfolio-metric-card">
-              <span className="portfolio-metric-label">Strategy Action Triggers</span>
-              <span className="portfolio-metric-value" style={{ color: '#4f46e5' }}>
-                {(portfolioInsights?.aggregatedPositions || []).filter((p: any) => p.strategyStatus === 'BUY_DIP' || p.strategyStatus === 'SELL_PROFIT').length}
-              </span>
-              <span className="portfolio-metric-sub">
-                {(portfolioInsights?.aggregatedPositions || []).filter((p: any) => p.strategyStatus === 'BUY_DIP').length} Buy Dips • {(portfolioInsights?.aggregatedPositions || []).filter((p: any) => p.strategyStatus === 'SELL_PROFIT').length} Profit Targets
-              </span>
+            <div 
+              className={`portfolio-metric-card strategy-triggers-card ${portfolioStrategyFilter !== 'ALL' ? 'active-filter' : ''}`}
+              title="Click to filter holdings by Strategy Action Triggers"
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span className="portfolio-metric-label">Strategy Action Triggers</span>
+                {portfolioStrategyFilter !== 'ALL' && (
+                  <button
+                    type="button"
+                    className="btn-clear-trigger-filter"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setPortfolioStrategyFilter('ALL');
+                    }}
+                    title="Clear strategy filter and show all holdings"
+                  >
+                    ✕ Clear Filter
+                  </button>
+                )}
+              </div>
+              <div 
+                className="portfolio-metric-value" 
+                style={{ color: '#4f46e5', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}
+                onClick={() => setPortfolioStrategyFilter(prev => prev === 'ACTIONABLE' ? 'ALL' : 'ACTIONABLE')}
+                title="Click to filter by all actionable stock triggers"
+              >
+                <span>{actionableTriggersCount}</span>
+                {portfolioStrategyFilter === 'ACTIONABLE' && (
+                  <span style={{ fontSize: '11px', fontWeight: 700, background: '#4f46e5', color: '#fff', padding: '2px 8px', borderRadius: '12px' }}>
+                    Active Filter (All Triggers)
+                  </span>
+                )}
+              </div>
+              <div className="portfolio-metric-sub trigger-filter-buttons">
+                <button
+                  type="button"
+                  className={`trigger-sub-btn buy-dips-btn ${portfolioStrategyFilter === 'BUY_DIP' ? 'active' : ''}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setPortfolioStrategyFilter(prev => prev === 'BUY_DIP' ? 'ALL' : 'BUY_DIP');
+                  }}
+                  title="Click to filter by Dip Buy Eligible opportunities"
+                >
+                  🟢 {buyDipsCount} Buy Dips
+                </button>
+                <span>•</span>
+                <button
+                  type="button"
+                  className={`trigger-sub-btn profit-targets-btn ${portfolioStrategyFilter === 'PROFIT_MET' ? 'active' : ''}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setPortfolioStrategyFilter(prev => prev === 'PROFIT_MET' ? 'ALL' : 'PROFIT_MET');
+                  }}
+                  title="Click to filter by Profit Targets Met & Advisory Exits"
+                >
+                  🎯 {profitTargetsCount} Profit Targets
+                </button>
+              </div>
             </div>
           </div>
 
-          {/* Demat Account Filter Chips & Responsive View Mode Toggle */}
+          {/* Demat Account Filter Chips (Zero-related accounts excluded) & Right-Aligned View Mode Switcher */}
           <div className="portfolio-controls-bar">
             <div className="portfolio-demat-bar">
               <button
@@ -3859,7 +3976,7 @@ const EquityPage: React.FC = () => {
               >
                 All Demat Accounts ({portfolioData?.holdings?.length || 0})
               </button>
-              {(portfolioData?.dematAccounts || []).map((acc: string) => {
+              {activeDematAccounts.map((acc: string) => {
                 const count = (portfolioData?.holdings || []).filter((h: any) => h.dematAccount === acc).length;
                 return (
                   <button
@@ -3872,17 +3989,23 @@ const EquityPage: React.FC = () => {
                   </button>
                 );
               })}
-              <button
-                type="button"
-                className="portfolio-demat-chip"
-                style={{ borderStyle: 'dashed', borderColor: '#4f46e5', color: '#4f46e5' }}
-                onClick={handleAddNewDematAccount}
-              >
-                + Add Demat Account
-              </button>
+              {portfolioStrategyFilter !== 'ALL' && (
+                <button
+                  type="button"
+                  className="portfolio-demat-chip strategy-active-chip"
+                  onClick={() => setPortfolioStrategyFilter('ALL')}
+                  title="Click to clear strategy filter"
+                >
+                  ⚡ Filter: {portfolioStrategyFilter === 'BUY_DIP' ? '🟢 Buy Dips' : portfolioStrategyFilter === 'PROFIT_MET' ? '🎯 Profit Targets' : '⚡ All Triggers'} ✕
+                </button>
+              )}
             </div>
 
-            <div className="portfolio-view-and-caps">
+            {/* Extreme Right: View Mode Toggle (Cards vs Table) & Caps Summary */}
+            <div className="portfolio-view-right-wrapper">
+              <div className="portfolio-caps-summary">
+                5★ ₹{(strategyForm.star5 / 1000).toFixed(0)}k | 4★ ₹{(strategyForm.star4 / 1000).toFixed(0)}k | Dip: {strategyForm.buyDipThresholdPercent}%
+              </div>
               <div className="portfolio-view-toggle">
                 <button
                   type="button"
@@ -3900,9 +4023,6 @@ const EquityPage: React.FC = () => {
                 >
                   📋 Table
                 </button>
-              </div>
-              <div className="portfolio-caps-summary">
-                5★ ₹{(strategyForm.star5 / 1000).toFixed(0)}k | 4★ ₹{(strategyForm.star4 / 1000).toFixed(0)}k | Dip: {strategyForm.buyDipThresholdPercent}%
               </div>
             </div>
           </div>
@@ -3946,6 +4066,11 @@ const EquityPage: React.FC = () => {
                 {(() => {
                   const holdingsList = (portfolioData.holdings || []).filter((h: any) => {
                     if (selectedDematAccount !== 'ALL' && h.dematAccount !== selectedDematAccount) return false;
+                    const match = isHoldingActionable(h);
+                    if (portfolioStrategyFilter === 'ACTIONABLE' && !match.isActionable) return false;
+                    if (portfolioStrategyFilter === 'BUY_DIP' && !match.isDip) return false;
+                    if (portfolioStrategyFilter === 'PROFIT_MET' && !match.isProfitMet && !match.isAdvisoryExit) return false;
+
                     if (!searchQuery.trim()) return true;
                     const q = searchQuery.toLowerCase().trim();
                     const pos = (portfolioInsights?.aggregatedPositions || []).find((p: any) => p.symbol === h.symbol) || null;
@@ -3956,19 +4081,35 @@ const EquityPage: React.FC = () => {
                            (h.notes || '').toLowerCase().includes(q);
                   });
 
-                  if (holdingsList.length === 0 && searchQuery.trim()) {
+                  if (holdingsList.length === 0 && (searchQuery.trim() || portfolioStrategyFilter !== 'ALL')) {
                     return (
                       <div style={{ textAlign: 'center', padding: '32px 16px', color: '#64748b', gridColumn: '1 / -1' }}>
                         <div style={{ fontSize: '24px', marginBottom: '6px' }}>🔍</div>
-                        <div style={{ fontWeight: 600 }}>No holdings matched &quot;{searchQuery}&quot;</div>
-                        <button 
-                          type="button" 
-                          className="btn-outline" 
-                          style={{ marginTop: '8px', fontSize: '11px', padding: '4px 12px' }}
-                          onClick={() => setSearchQuery('')}
-                        >
-                          Clear Search Filter
-                        </button>
+                        <div style={{ fontWeight: 600 }}>
+                          No holdings matched {portfolioStrategyFilter !== 'ALL' ? `strategy filter "${portfolioStrategyFilter}"` : ''} {searchQuery ? `& search "${searchQuery}"` : ''}
+                        </div>
+                        <div style={{ display: 'flex', gap: '8px', justifyContent: 'center', marginTop: '8px' }}>
+                          {portfolioStrategyFilter !== 'ALL' && (
+                            <button 
+                              type="button" 
+                              className="btn-outline" 
+                              style={{ fontSize: '11px', padding: '4px 12px' }} 
+                              onClick={() => setPortfolioStrategyFilter('ALL')}
+                            >
+                              Clear Strategy Filter
+                            </button>
+                          )}
+                          {searchQuery.trim() && (
+                            <button 
+                              type="button" 
+                              className="btn-outline" 
+                              style={{ fontSize: '11px', padding: '4px 12px' }} 
+                              onClick={() => setSearchQuery('')}
+                            >
+                              Clear Search
+                            </button>
+                          )}
+                        </div>
                       </div>
                     );
                   }
@@ -3979,12 +4120,13 @@ const EquityPage: React.FC = () => {
                     const pnlPercent = h.avgBuyPrice > 0 && cmp > 0 ? (((cmp - h.avgBuyPrice) / h.avgBuyPrice) * 100) : 0;
                     const pnlAmount = cmp > 0 ? ((cmp - h.avgBuyPrice) * h.quantity) : 0;
                     const starRating = pos?.starRating || 0;
-                    const effectiveCap = pos?.effectiveSaturation || pos?.maxCap || Number(strategyForm.defaultStockSaturation) || 25000;
+                    const customSat = portfolioData?.strategySettings?.stockSaturationOverrides?.[h.symbol];
+                    const effectiveCap = (customSat && customSat > 0)
+                      ? customSat
+                      : (pos?.effectiveSaturation || pos?.maxCap || Number(strategyForm.defaultStockSaturation) || 25000);
                     const totalInvestedInStock = pos?.totalInvested || h.investedAmount;
                     const capFillPercent = effectiveCap > 0 ? Math.min(100, Math.round((totalInvestedInStock / effectiveCap) * 100)) : 100;
-                    const isCapReached = pos?.isSaturated !== undefined 
-                      ? pos.isSaturated 
-                      : (totalInvestedInStock >= effectiveCap);
+                    const isCapReached = effectiveCap > 0 ? (totalInvestedInStock >= effectiveCap) : false;
 
                     // Strategy Status
                     const isRigorous = strategyForm.portfolioMode === 'RIGOROUS';
@@ -4147,6 +4289,11 @@ const EquityPage: React.FC = () => {
                   {(() => {
                     const holdingsList = (portfolioData.holdings || []).filter((h: any) => {
                       if (selectedDematAccount !== 'ALL' && h.dematAccount !== selectedDematAccount) return false;
+                      const match = isHoldingActionable(h);
+                      if (portfolioStrategyFilter === 'ACTIONABLE' && !match.isActionable) return false;
+                      if (portfolioStrategyFilter === 'BUY_DIP' && !match.isDip) return false;
+                      if (portfolioStrategyFilter === 'PROFIT_MET' && !match.isProfitMet && !match.isAdvisoryExit) return false;
+
                       if (!searchQuery.trim()) return true;
                       const q = searchQuery.toLowerCase().trim();
                       const pos = (portfolioInsights?.aggregatedPositions || []).find((p: any) => p.symbol === h.symbol) || null;
@@ -4157,20 +4304,36 @@ const EquityPage: React.FC = () => {
                              (h.notes || '').toLowerCase().includes(q);
                     });
 
-                    if (holdingsList.length === 0 && searchQuery.trim()) {
+                    if (holdingsList.length === 0 && (searchQuery.trim() || portfolioStrategyFilter !== 'ALL')) {
                       return (
                         <tr>
                           <td colSpan={9} style={{ textAlign: 'center', padding: '32px 16px', color: '#64748b' }}>
                             <div style={{ fontSize: '20px', marginBottom: '6px' }}>🔍</div>
-                            <div style={{ fontWeight: 600 }}>No holdings matched &quot;{searchQuery}&quot;</div>
-                            <button 
-                              type="button" 
-                              className="btn-outline" 
-                              style={{ marginTop: '8px', fontSize: '11px', padding: '3px 10px' }}
-                              onClick={() => setSearchQuery('')}
-                            >
-                              Clear Search Filter
-                            </button>
+                            <div style={{ fontWeight: 600 }}>
+                              No holdings matched {portfolioStrategyFilter !== 'ALL' ? `strategy filter "${portfolioStrategyFilter}"` : ''} {searchQuery ? `& search "${searchQuery}"` : ''}
+                            </div>
+                            <div style={{ display: 'flex', gap: '8px', justifyContent: 'center', marginTop: '8px' }}>
+                              {portfolioStrategyFilter !== 'ALL' && (
+                                <button 
+                                  type="button" 
+                                  className="btn-outline" 
+                                  style={{ fontSize: '11px', padding: '3px 10px' }} 
+                                  onClick={() => setPortfolioStrategyFilter('ALL')}
+                                >
+                                  Clear Strategy Filter
+                                </button>
+                              )}
+                              {searchQuery.trim() && (
+                                <button 
+                                  type="button" 
+                                  className="btn-outline" 
+                                  style={{ fontSize: '11px', padding: '3px 10px' }} 
+                                  onClick={() => setSearchQuery('')}
+                                >
+                                  Clear Search
+                                </button>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       );
@@ -4182,12 +4345,13 @@ const EquityPage: React.FC = () => {
                       const pnlPercent = h.avgBuyPrice > 0 && cmp > 0 ? (((cmp - h.avgBuyPrice) / h.avgBuyPrice) * 100) : 0;
                       const pnlAmount = cmp > 0 ? ((cmp - h.avgBuyPrice) * h.quantity) : 0;
                       const starRating = pos?.starRating || 0;
-                      const effectiveCap = pos?.effectiveSaturation || pos?.maxCap || Number(strategyForm.defaultStockSaturation) || 25000;
+                      const customSat = portfolioData?.strategySettings?.stockSaturationOverrides?.[h.symbol];
+                      const effectiveCap = (customSat && customSat > 0)
+                        ? customSat
+                        : (pos?.effectiveSaturation || pos?.maxCap || Number(strategyForm.defaultStockSaturation) || 25000);
                       const totalInvestedInStock = pos?.totalInvested || h.investedAmount;
                       const capFillPercent = effectiveCap > 0 ? Math.min(100, Math.round((totalInvestedInStock / effectiveCap) * 100)) : 100;
-                      const isCapReached = pos?.isSaturated !== undefined 
-                        ? pos.isSaturated 
-                        : (totalInvestedInStock >= effectiveCap);
+                      const isCapReached = effectiveCap > 0 ? (totalInvestedInStock >= effectiveCap) : false;
 
                       // Strategy Status
                       const isRigorous = strategyForm.portfolioMode === 'RIGOROUS';
