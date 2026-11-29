@@ -245,6 +245,23 @@ const EquityPage: React.FC = () => {
   const [portfolioData, setPortfolioData] = useState<any>(() => initialPortfolioCached.portfolioData);
   const [portfolioInsights, setPortfolioInsights] = useState<any>(() => initialPortfolioCached.portfolioInsights);
   const [selectedDematAccount, setSelectedDematAccount] = useState<string>('ALL');
+  // Portfolio view mode: 'cards' on mobile by default (<= 768px), 'table' on desktop
+  const [portfolioViewMode, setPortfolioViewMode] = useState<'cards' | 'table'>(() => {
+    try {
+      const saved = localStorage.getItem('stocks_portfolio_view_mode');
+      if (saved === 'cards' || saved === 'table') return saved;
+      return typeof window !== 'undefined' && window.innerWidth <= 768 ? 'cards' : 'table';
+    } catch {
+      return 'cards';
+    }
+  });
+
+  const handleSetPortfolioViewMode = (mode: 'cards' | 'table') => {
+    setPortfolioViewMode(mode);
+    try {
+      localStorage.setItem('stocks_portfolio_view_mode', mode);
+    } catch {}
+  };
   const [isPortfolioLoading, setIsPortfolioLoading] = useState<boolean>(false);
   const [isEvaluatingAlerts, setIsEvaluatingAlerts] = useState<boolean>(false);
 
@@ -3462,9 +3479,9 @@ const EquityPage: React.FC = () => {
                 }}
                 onClick={() => setIsBulkDumpOpen(!isBulkDumpOpen)}
               >
-                <span>🚀 Fast Bulk Dump (50-100+ Stocks)</span>
-                <span style={{ fontSize: '11px', background: 'rgba(255,255,255,0.25)', padding: '1px 6px', borderRadius: '10px' }}>
-                  {isBulkDumpOpen ? 'Hide' : 'Zerodha / Groww / Angel'}
+                <span>🚀 Fast Bulk Dump</span>
+                <span className="mobile-hide" style={{ fontSize: '11px', background: 'rgba(255,255,255,0.25)', padding: '1px 6px', borderRadius: '10px' }}>
+                  {isBulkDumpOpen ? 'Hide' : 'Multi-Broker'}
                 </span>
               </button>
               <label
@@ -3481,7 +3498,7 @@ const EquityPage: React.FC = () => {
                 }}
                 title="Attach Zerodha/Broker Excel file (.xlsx, .xls, .csv) to automatically extract and preview all fields"
               >
-                <span>{isExtractingExcel ? '⏳ Extracting Fields...' : '📊 Attach Zerodha Excel'}</span>
+                <span>{isExtractingExcel ? '⏳ Extracting...' : '📊 Attach Excel'}</span>
                 <input
                   type="file"
                   accept=".xlsx, .xls, .csv"
@@ -3496,7 +3513,7 @@ const EquityPage: React.FC = () => {
                 style={{ borderColor: '#4f46e5', color: '#4f46e5', fontWeight: 600 }}
                 onClick={() => setShowStrategyModal(true)}
               >
-                ⚙️ Strategy &amp; Capping Rules
+                ⚙️ Strategy &amp; Caps
               </button>
               <button
                 type="button"
@@ -3504,7 +3521,7 @@ const EquityPage: React.FC = () => {
                 style={{ borderColor: '#059669', color: '#059669', fontWeight: 600 }}
                 onClick={() => setShowBulkImportModal(true)}
               >
-                📤 Import Excel / CSV
+                📤 Import CSV
               </button>
               <button
                 type="button"
@@ -3512,7 +3529,7 @@ const EquityPage: React.FC = () => {
                 style={{ background: '#4f46e5', color: '#fff', fontWeight: 600 }}
                 onClick={handleOpenAddHolding}
               >
-                ➕ Add Stock Holding
+                ➕ Add Holding
               </button>
               <button
                 type="button"
@@ -3521,7 +3538,7 @@ const EquityPage: React.FC = () => {
                 onClick={handleTriggerPersonalAlerts}
                 disabled={isEvaluatingAlerts}
               >
-                {isEvaluatingAlerts ? '⏳ Evaluating...' : '⚡ Check & Dispatch Alerts Now'}
+                {isEvaluatingAlerts ? '⏳ Evaluating...' : '⚡ Check Alerts'}
               </button>
             </div>
           </div>
@@ -3832,8 +3849,8 @@ const EquityPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Demat Account Filter Chips */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+          {/* Demat Account Filter Chips & Responsive View Mode Toggle */}
+          <div className="portfolio-controls-bar">
             <div className="portfolio-demat-bar">
               <button
                 type="button"
@@ -3865,12 +3882,32 @@ const EquityPage: React.FC = () => {
               </button>
             </div>
 
-            <div style={{ fontSize: '12px', color: '#64748b' }}>
-              Conviction Caps: 5★ ₹{(strategyForm.star5 / 1000).toFixed(0)}k | 4★ ₹{(strategyForm.star4 / 1000).toFixed(0)}k | Dip: {strategyForm.buyDipThresholdPercent}% | Profit: +{strategyForm.sellProfitThresholdPercent}%
+            <div className="portfolio-view-and-caps">
+              <div className="portfolio-view-toggle">
+                <button
+                  type="button"
+                  className={`portfolio-view-btn ${portfolioViewMode === 'cards' ? 'active' : ''}`}
+                  onClick={() => handleSetPortfolioViewMode('cards')}
+                  title="Cards / Tiles View (Recommended for Mobile & Tablets)"
+                >
+                  📱 Cards
+                </button>
+                <button
+                  type="button"
+                  className={`portfolio-view-btn ${portfolioViewMode === 'table' ? 'active' : ''}`}
+                  onClick={() => handleSetPortfolioViewMode('table')}
+                  title="Table View (Desktop / Spreadsheet)"
+                >
+                  📋 Table
+                </button>
+              </div>
+              <div className="portfolio-caps-summary">
+                5★ ₹{(strategyForm.star5 / 1000).toFixed(0)}k | 4★ ₹{(strategyForm.star4 / 1000).toFixed(0)}k | Dip: {strategyForm.buyDipThresholdPercent}%
+              </div>
             </div>
           </div>
 
-          {/* Holdings & Strategy Alert Table */}
+          {/* Holdings & Strategy Alert View (Cards vs Table) */}
           <div className="portfolio-table-wrapper">
             {isPortfolioLoading && !portfolioData ? (
               <div style={{ padding: '40px', textAlign: 'center', color: '#64748b' }}>
@@ -3903,7 +3940,195 @@ const EquityPage: React.FC = () => {
                   </button>
                 </div>
               </div>
+            ) : portfolioViewMode === 'cards' ? (
+              /* ── CARDS / TILES VIEW (Mobile-First Touch Cards) ── */
+              <div className="portfolio-cards-grid">
+                {(() => {
+                  const holdingsList = (portfolioData.holdings || []).filter((h: any) => {
+                    if (selectedDematAccount !== 'ALL' && h.dematAccount !== selectedDematAccount) return false;
+                    if (!searchQuery.trim()) return true;
+                    const q = searchQuery.toLowerCase().trim();
+                    const pos = (portfolioInsights?.aggregatedPositions || []).find((p: any) => p.symbol === h.symbol) || null;
+                    return (h.symbol || '').toLowerCase().includes(q) ||
+                           (pos?.companyName || h.companyName || '').toLowerCase().includes(q) ||
+                           (h.sector || '').toLowerCase().includes(q) ||
+                           (h.isin || '').toLowerCase().includes(q) ||
+                           (h.notes || '').toLowerCase().includes(q);
+                  });
+
+                  if (holdingsList.length === 0 && searchQuery.trim()) {
+                    return (
+                      <div style={{ textAlign: 'center', padding: '32px 16px', color: '#64748b', gridColumn: '1 / -1' }}>
+                        <div style={{ fontSize: '24px', marginBottom: '6px' }}>🔍</div>
+                        <div style={{ fontWeight: 600 }}>No holdings matched &quot;{searchQuery}&quot;</div>
+                        <button 
+                          type="button" 
+                          className="btn-outline" 
+                          style={{ marginTop: '8px', fontSize: '11px', padding: '4px 12px' }}
+                          onClick={() => setSearchQuery('')}
+                        >
+                          Clear Search Filter
+                        </button>
+                      </div>
+                    );
+                  }
+
+                  return holdingsList.map((h: any) => {
+                    const pos = (portfolioInsights?.aggregatedPositions || []).find((p: any) => p.symbol === h.symbol) || null;
+                    const cmp = pos?.cmp || 0;
+                    const pnlPercent = h.avgBuyPrice > 0 && cmp > 0 ? (((cmp - h.avgBuyPrice) / h.avgBuyPrice) * 100) : 0;
+                    const pnlAmount = cmp > 0 ? ((cmp - h.avgBuyPrice) * h.quantity) : 0;
+                    const starRating = pos?.starRating || 0;
+                    const effectiveCap = pos?.effectiveSaturation || pos?.maxCap || Number(strategyForm.defaultStockSaturation) || 25000;
+                    const totalInvestedInStock = pos?.totalInvested || h.investedAmount;
+                    const capFillPercent = effectiveCap > 0 ? Math.min(100, Math.round((totalInvestedInStock / effectiveCap) * 100)) : 100;
+                    const isCapReached = pos?.isSaturated !== undefined 
+                      ? pos.isSaturated 
+                      : (totalInvestedInStock >= effectiveCap);
+
+                    // Strategy Status
+                    const isRigorous = strategyForm.portfolioMode === 'RIGOROUS';
+                    const buyDipThreshold = isRigorous ? Number(strategyForm.rigorousDipPercent || 2.5) : Number(strategyForm.buyDipThresholdPercent || 10);
+                    const sellProfitThreshold = isRigorous ? Number(strategyForm.rigorousProfitPercent || 5.0) : Number(strategyForm.sellProfitThresholdPercent || 20);
+                    const isDip = (pos?.strategyStatus === 'BUY_DIP' || pnlPercent <= -buyDipThreshold) && !isCapReached && cmp > 0;
+                    const isProfitMet = (pos?.strategyStatus === 'PROFIT_TARGET_MET' || pnlPercent >= sellProfitThreshold) && cmp > 0;
+                    const isAdvisoryExit = pos?.advisoryStatus === 'TRIGGERED' || (pos?.advisoryAction || '').includes('SELL');
+
+                    return (
+                      <div className="portfolio-stock-card" key={h.id}>
+                        {/* Card Header: Symbol, Demat, Stars, CMP, Day Change */}
+                        <div className="portfolio-card-header">
+                          <div className="portfolio-card-title-group">
+                            <div className="portfolio-card-symbol-row">
+                              <span className="portfolio-card-symbol">{h.symbol}</span>
+                              <span className="portfolio-card-demat">{h.dematAccount}</span>
+                              {starRating > 0 ? (
+                                <span className="portfolio-card-stars">⭐ {starRating}★</span>
+                              ) : (
+                                <span className="portfolio-card-unrated">Unrated</span>
+                              )}
+                            </div>
+                            <div className="portfolio-card-company-name" title={pos?.companyName || h.companyName || ''}>
+                              {pos?.companyName || h.companyName || h.symbol}
+                            </div>
+                          </div>
+                          <div className="portfolio-card-price-group">
+                            <div className="portfolio-card-cmp">
+                              {cmp > 0 ? (
+                                <>
+                                  <span className="pulse-dot" style={{ width: '6px', height: '6px', backgroundColor: '#22c55e', display: 'inline-block' }}></span>
+                                  <span>₹{cmp.toLocaleString('en-IN')}</span>
+                                </>
+                              ) : (
+                                <span style={{ color: '#94a3b8', fontSize: '12px' }}>Fetching...</span>
+                              )}
+                            </div>
+                            {pos?.dayChangePercent !== undefined && pos?.dayChangePercent !== null && cmp > 0 && (
+                              <div className={`portfolio-card-daychange ${pos.dayChangePercent >= 0 ? 'positive' : 'negative'}`}>
+                                ({pos.dayChangePercent >= 0 ? '+' : ''}{pos.dayChangePercent}%)
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Card 3-Stat Grid */}
+                        <div className="portfolio-card-stats-grid">
+                          <div className="portfolio-card-stat">
+                            <span className="stat-label">Qty &amp; Avg</span>
+                            <span className="stat-value">{h.quantity} sh</span>
+                            <span className="stat-sub">@ ₹{h.avgBuyPrice.toLocaleString('en-IN')}</span>
+                          </div>
+                          <div className="portfolio-card-stat">
+                            <span className="stat-label">Invested / Cur</span>
+                            <span className="stat-value">₹{h.investedAmount.toLocaleString('en-IN')}</span>
+                            <span className="stat-sub">Cur: ₹{Math.round(cmp * h.quantity).toLocaleString('en-IN')}</span>
+                          </div>
+                          <div className="portfolio-card-stat">
+                            <span className="stat-label">Unrealized P&amp;L</span>
+                            <span className={`stat-value ${pnlPercent >= 0 ? 'text-profit' : 'text-loss'}`}>
+                              {pnlPercent >= 0 ? '+' : ''}{pnlPercent.toFixed(1)}%
+                            </span>
+                            <span className={`stat-sub ${pnlAmount >= 0 ? 'text-profit' : 'text-loss'}`}>
+                              {pnlAmount >= 0 ? '+' : ''}₹{Math.round(pnlAmount).toLocaleString('en-IN')}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Conviction Cap Saturation Progress Bar */}
+                        <div className="portfolio-card-cap-box">
+                          <div className="portfolio-cap-bar">
+                            <div
+                              className="portfolio-cap-fill"
+                              style={{
+                                width: `${pos?.saturationPercent !== undefined ? pos.saturationPercent : capFillPercent}%`,
+                                background: isCapReached ? '#f59e0b' : '#4f46e5'
+                              }}
+                            />
+                          </div>
+                          <div className="portfolio-card-cap-meta">
+                            <span className="cap-meta-text">
+                              ₹{(totalInvestedInStock / 1000).toFixed(0)}k / ₹{(effectiveCap / 1000).toFixed(0)}k
+                              <strong style={{ marginLeft: '4px', color: isCapReached ? '#d97706' : '#4f46e5' }}>
+                                ({isCapReached ? 'SATURATED' : `${pos?.saturationPercent || capFillPercent}%`})
+                              </strong>
+                            </span>
+                            <div className="cap-meta-actions">
+                              <span className="cap-meta-room">
+                                {isCapReached ? 'Max Full' : `Room: ₹${(pos?.saturationRemaining !== undefined ? pos.saturationRemaining : Math.max(0, effectiveCap - totalInvestedInStock)).toLocaleString('en-IN')}`}
+                              </span>
+                              <button
+                                type="button"
+                                className="btn-edit-cap-compact"
+                                onClick={() => handleEditStockSaturation(h.symbol, effectiveCap)}
+                                title="Edit custom saturation point for this stock"
+                              >
+                                ✏️ Edit Cap
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Card Footer: Strategy Alert Badge & Action Buttons */}
+                        <div className="portfolio-card-footer">
+                          <div className="portfolio-card-strategy-status">
+                            {isAdvisoryExit ? (
+                              <span className="portfolio-strategy-badge sell_profit">🚨 Advisory Exit</span>
+                            ) : isProfitMet ? (
+                              <span className="portfolio-strategy-badge sell_profit">🎯 Profit Target Met</span>
+                            ) : isDip ? (
+                              <span className="portfolio-strategy-badge buy_dip">🟢 Dip Buy Eligible</span>
+                            ) : isCapReached ? (
+                              <span className="portfolio-strategy-badge cap_reached">⚪ Cap Reached</span>
+                            ) : (
+                              <span className="portfolio-strategy-badge hold">🟡 Holding</span>
+                            )}
+                          </div>
+                          <div className="portfolio-card-action-btns">
+                            <button
+                              type="button"
+                              className="portfolio-card-action-btn edit"
+                              onClick={() => handleOpenEditHolding(h)}
+                              title="Edit holding"
+                            >
+                              ✏️ Edit
+                            </button>
+                            <button
+                              type="button"
+                              className="portfolio-card-action-btn delete"
+                              onClick={() => handleDeleteHolding(h.id)}
+                              title="Delete holding"
+                            >
+                              🗑️
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  });
+                })()}
+              </div>
             ) : (
+              /* ── TABLE VIEW (Spreadsheet / Full Data Grid) ── */
               <table className="portfolio-table">
                 <thead>
                   <tr>
