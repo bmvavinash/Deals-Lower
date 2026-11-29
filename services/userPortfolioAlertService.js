@@ -61,7 +61,21 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
 
     const signalMap = new Map();
     (allSignals || []).forEach(sig => {
-      if (sig.symbol) signalMap.set(sig.symbol.toUpperCase().trim(), sig);
+      if (!sig.symbol) return;
+      const k = sig.symbol.toUpperCase().trim();
+      if (!signalMap.has(k)) {
+        signalMap.set(k, sig);
+      } else {
+        const existing = signalMap.get(k);
+        const existingRating = Number(existing.rating || existing.consensusRating || 0);
+        const newRating = Number(sig.rating || sig.consensusRating || 0);
+        const bestRating = Math.max(existingRating, newRating);
+        if (newRating > existingRating || (newRating === existingRating && (sig.isSourceOfTruth || (sig.sourcePriority && sig.sourcePriority < existing.sourcePriority)))) {
+          signalMap.set(k, { ...existing, ...sig, rating: bestRating });
+        } else {
+          signalMap.set(k, { ...existing, rating: bestRating });
+        }
+      }
     });
 
     // 2. Aggregate holdings per symbol across multiple Demat accounts (Zerodha, Groww, Fortify Demat, etc.)
@@ -107,13 +121,38 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
     const defaultStockSaturation = Number(settings.defaultStockSaturation || 30000);
     const saturationOverrides = settings.stockSaturationOverrides || {};
 
+    // Pre-fetch live quotes concurrently in chunks of 8 for all aggregated symbols + favorites
+    const quoteMap = new Map();
+    const symbolsToQuote = Array.from(new Set([
+      ...Array.from(symbolMap.keys()),
+      ...favorites.map(f => String(f || '').toUpperCase().trim()).filter(Boolean)
+    ]));
+    const CHUNK_SIZE = 8;
+    for (let i = 0; i < symbolsToQuote.length; i += CHUNK_SIZE) {
+      const chunk = symbolsToQuote.slice(i, i + CHUNK_SIZE);
+      await Promise.all(chunk.map(async (s) => {
+        try {
+          const q = await getLiveQuote(s);
+          if (q && typeof q.ltp === 'number' && q.ltp > 0) {
+            quoteMap.set(s, q);
+          }
+        } catch (_) {}
+      }));
+    }
+
     // 3. Evaluate each aggregated position
     for (const [sym, pos] of symbolMap.entries()) {
       const weightedAvgBuy = pos.totalQuantity > 0 ? (pos.totalInvested / pos.totalQuantity) : 0;
-      const scraped = insightMap.get(sym) || signalMap.get(sym) || null;
+      const scraped = signalMap.get(sym) || insightMap.get(sym) || null;
 
       // Scraped Star Rating comes directly from WhatsApp / Google Sheets insights (irrespective of capital)
-      const starRating = Number(scraped?.rating || scraped?.consensusRating || 0);
+      let starRating = Number(scraped?.rating || scraped?.consensusRating || 0);
+      if (Array.isArray(scraped?.sourcesBreakdown) && scraped.sourcesBreakdown.length > 0) {
+        for (const sb of scraped.sourcesBreakdown) {
+          const r = Number(sb.rating || 0);
+          if (r > starRating) starRating = r;
+        }
+      }
       const starKey = starRating >= 5 ? 'star5' : (starRating === 4 ? 'star4' : (starRating === 3 ? 'star3' : (starRating === 2 ? 'star2' : (starRating === 1 ? 'star1' : 'unrated'))));
       const starBasedCap = Number(starCapping[starKey] || 25000);
 
@@ -126,18 +165,26 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
       const saturationRemaining = Math.max(0, effectiveSaturation - pos.totalInvested);
       const saturationPercent = effectiveSaturation > 0 ? Math.min(100, Math.round((pos.totalInvested / effectiveSaturation) * 100)) : 100;
 
-      // Determine Live CMP
-      let cmp = Number(scraped?.currentCMP || 0);
-      let dayChangePercent = Number(scraped?.dayChangePercent || 0);
-      let cmpUpdatedAt = scraped?.cmpUpdatedAt || null;
-
-      if (!cmp) {
+      // Determine Live CMP: prioritize real-time exchange quote via Yahoo Finance (with memory cache)
+      let liveQuote = quoteMap.get(sym);
+      if (!liveQuote) {
         try {
-          const quote = await getLiveQuote(sym);
-          cmp = Number(quote?.ltp || quote?.price || 0);
-          dayChangePercent = Number(quote?.dayChangePercent || 0);
-          cmpUpdatedAt = quote?.updatedAt || new Date().toISOString();
+          liveQuote = await getLiveQuote(sym);
+          if (liveQuote && typeof liveQuote.ltp === 'number' && liveQuote.ltp > 0) {
+            quoteMap.set(sym, liveQuote);
+          }
         } catch (_) {}
+      }
+
+      let cmp = Number(liveQuote?.ltp || liveQuote?.price || 0);
+      let dayChangePercent = Number(liveQuote?.dayChangePercent || 0);
+      let cmpUpdatedAt = liveQuote?.updatedAt || null;
+
+      // Fallback to scraped advisory signal CMP only if live quote was completely unavailable
+      if (!cmp) {
+        cmp = Number(scraped?.currentCMP || 0);
+        dayChangePercent = Number(scraped?.dayChangePercent || 0);
+        cmpUpdatedAt = scraped?.cmpUpdatedAt || null;
       }
 
       // Calculations
@@ -427,21 +474,34 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
       const favSym = String(rawFav || '').toUpperCase().trim();
       if (!favSym) continue;
 
-      const scraped = insightMap.get(favSym) || signalMap.get(favSym) || null;
-      let cmp = Number(scraped?.currentCMP || 0);
-      let dayChangePercent = Number(scraped?.dayChangePercent || 0);
-      let cmpUpdatedAt = scraped?.cmpUpdatedAt || null;
-
-      if (!cmp) {
+      const scraped = signalMap.get(favSym) || insightMap.get(favSym) || null;
+      let liveQuote = quoteMap.get(favSym);
+      if (!liveQuote) {
         try {
-          const quote = await getLiveQuote(favSym);
-          cmp = Number(quote?.ltp || quote?.price || 0);
-          dayChangePercent = Number(quote?.dayChangePercent || 0);
-          cmpUpdatedAt = quote?.updatedAt || new Date().toISOString();
+          liveQuote = await getLiveQuote(favSym);
+          if (liveQuote && typeof liveQuote.ltp === 'number' && liveQuote.ltp > 0) {
+            quoteMap.set(favSym, liveQuote);
+          }
         } catch (_) {}
       }
 
-      const starRating = Number(scraped?.rating || scraped?.consensusRating || 0);
+      let cmp = Number(liveQuote?.ltp || liveQuote?.price || 0);
+      let dayChangePercent = Number(liveQuote?.dayChangePercent || 0);
+      let cmpUpdatedAt = liveQuote?.updatedAt || null;
+
+      if (!cmp) {
+        cmp = Number(scraped?.currentCMP || 0);
+        dayChangePercent = Number(scraped?.dayChangePercent || 0);
+        cmpUpdatedAt = scraped?.cmpUpdatedAt || null;
+      }
+
+      let starRating = Number(scraped?.rating || scraped?.consensusRating || 0);
+      if (Array.isArray(scraped?.sourcesBreakdown) && scraped.sourcesBreakdown.length > 0) {
+        for (const sb of scraped.sourcesBreakdown) {
+          const r = Number(sb.rating || 0);
+          if (r > starRating) starRating = r;
+        }
+      }
       const isOwned = symbolMap.has(favSym);
       const entryPrice = Number(scraped?.entryPrice || scraped?.entryMin || 0);
       const target1 = Number(scraped?.target1 || 0);

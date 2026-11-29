@@ -1189,8 +1189,12 @@ async function saveBestInsights(insights) {
   const fb = getFirebaseDB();
   if (fb) {
     try {
-      await fb.ref('stocks/insights').set(insights);
-    } catch (e) {}
+      // Deep sanitize to prevent Firebase "value argument contains undefined" rejection
+      const sanitized = JSON.parse(JSON.stringify(insights || []));
+      await fb.ref('stocks/insights').set(sanitized);
+    } catch (e) {
+      logger.warn('Failed to sync best insights to Firebase RTDB', { error: e.message });
+    }
   }
   return insights;
 }
