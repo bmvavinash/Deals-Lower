@@ -124,13 +124,131 @@ function persistToDisk() {
   }
 }
 
+let isRealtimeSyncInitialized = false;
+
+/**
+ * Ensure Firebase Admin is reliably initialized in all runtimes (local, cloud, scripts, workers)
+ */
+function ensureFirebaseInitialized() {
+  try {
+    const admin = require('firebase-admin');
+    if (admin.apps && admin.apps.length > 0) {
+      if (!isRealtimeSyncInitialized) initRealtimeSync(admin);
+      return admin;
+    }
+    const constants = require('../config/constants');
+    const config = require('../config/config');
+    const dbname = constants.postingTypesConfig?.[constants.type]?.DB || 'lowerdealhub';
+    const DB_Name = config.DATABASE_CONFIG?.[`${dbname}_NAME`] || 'lowerdealhub';
+    let serviceAccount = null;
+
+    if (process.env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+      try {
+        serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON);
+      } catch (e) {
+        logger.warn('Failed to parse FIREBASE_SERVICE_ACCOUNT_JSON:', { error: e.message });
+      }
+    }
+    if (!serviceAccount) {
+      try {
+        const filePath = config.DATABASE_CONFIG?.[`${dbname}_TOKEN_FILE`];
+        if (filePath && constants.pathToFile) {
+          serviceAccount = require(`${constants.pathToFile}/${filePath}.json`);
+        }
+      } catch (e) {
+        const altPaths = [
+          path.join(process.cwd(), 'config', 'serviceAccount.json'),
+          path.join(__dirname, '..', 'config', 'serviceAccount.json'),
+          path.join('C:', 'Users', 'anila', 'keys', 'lowerdealhub-firebase-adminsdk-fbsvc-fa13fd2614.json')
+        ];
+        for (const alt of altPaths) {
+          if (fs.existsSync(alt)) {
+            try {
+              serviceAccount = require(alt);
+              break;
+            } catch (_) {}
+          }
+        }
+      }
+    }
+
+    if (serviceAccount) {
+      const dbURL = DB_Name === 'lowerdealhub'
+        ? `https://${DB_Name}-default-rtdb.asia-southeast1.firebasedatabase.app`
+        : `https://${DB_Name}-default-rtdb.firebaseio.com`;
+      admin.initializeApp({
+        credential: admin.credential.cert(serviceAccount),
+        databaseURL: dbURL
+      });
+      logger.info(`🔥 Firebase Admin auto-connected to ${dbURL}`);
+      if (!isRealtimeSyncInitialized) initRealtimeSync(admin);
+      return admin;
+    }
+  } catch (err) {
+    logger.warn('Could not auto-initialize Firebase Admin in userPortfolioDB:', { error: err.message });
+  }
+  return null;
+}
+
+/**
+ * Initialize bidirectional real-time listeners for instant multi-device sync
+ */
+function initRealtimeSync(admin) {
+  if (isRealtimeSyncInitialized || !admin || !admin.apps?.length) return;
+  try {
+    const ref = admin.database().ref('stocks/user_portfolios');
+    ref.on('child_changed', (snapshot) => {
+      try {
+        const updated = snapshot.val();
+        const key = cleanKey(snapshot.key);
+        if (updated && typeof updated === 'object') {
+          const current = memoryPortfolios.get(key);
+          const currentTs = new Date(current?.updatedAt || 0).getTime();
+          const remoteTs = new Date(updated.updatedAt || 0).getTime();
+          if (!current || remoteTs >= currentTs) {
+            memoryPortfolios.set(key, updated);
+            persistToDisk();
+            logger.info(`🔄 Cloud Realtime Sync: Updated portfolio "${key}" from cloud DB (${updated.holdings?.length || 0} holdings)`);
+          }
+        }
+      } catch (e) {
+        logger.debug('Error in realtime child_changed handler:', { error: e.message });
+      }
+    });
+
+    ref.on('child_added', (snapshot) => {
+      try {
+        const added = snapshot.val();
+        const key = cleanKey(snapshot.key);
+        if (added && typeof added === 'object') {
+          const current = memoryPortfolios.get(key);
+          const currentTs = new Date(current?.updatedAt || 0).getTime();
+          const remoteTs = new Date(added.updatedAt || 0).getTime();
+          if (!current || remoteTs >= currentTs) {
+            memoryPortfolios.set(key, added);
+            persistToDisk();
+            logger.info(`🔄 Cloud Realtime Sync: New portfolio profile "${key}" loaded from cloud DB (${added.holdings?.length || 0} holdings)`);
+          }
+        }
+      } catch (e) {
+        logger.debug('Error in realtime child_added handler:', { error: e.message });
+      }
+    });
+
+    isRealtimeSyncInitialized = true;
+    logger.info('📡 Firebase Realtime Portfolio Sync active across all devices.');
+  } catch (err) {
+    logger.debug('Failed to initialize Firebase Realtime Sync listeners:', { error: err.message });
+  }
+}
+
 /**
  * Lazy get Firebase DB reference
  */
 function getFirebaseRef(pathStr) {
   try {
-    const admin = require('firebase-admin');
-    if (admin.apps && admin.apps.length > 0) {
+    const admin = ensureFirebaseInitialized();
+    if (admin && admin.apps && admin.apps.length > 0) {
       return admin.database().ref(pathStr);
     }
   } catch (_) {}
@@ -145,30 +263,36 @@ function cleanKey(raw) {
 }
 
 /**
- * Get or initialize user portfolio
+ * Get or initialize user portfolio (with cloud fallback and forceRemoteSync option)
  */
-async function getUserPortfolio(userId = 'default_user') {
+async function getUserPortfolio(userId = 'default_user', options = {}) {
   const key = cleanKey(userId);
+  const { forceRemoteSync = false } = options;
   let portfolio = memoryPortfolios.get(key);
 
-  if (!portfolio) {
-    // Try fetching from Firebase RTDB with short timeout
-    const ref = getFirebaseRef(`stocks/user_portfolios/${key}`);
-    if (ref) {
-      try {
-        const snap = await Promise.race([
-          ref.once('value'),
-          new Promise((_, reject) => setTimeout(() => reject(new Error('Firebase timeout')), 2500))
-        ]);
-        if (snap && snap.exists()) {
-          portfolio = snap.val();
-          if (portfolio && typeof portfolio === 'object') {
+  // If forceRemoteSync is requested or not in memory, query Firebase RTDB with fast timeout
+  const ref = getFirebaseRef(`stocks/user_portfolios/${key}`);
+  if (ref && (forceRemoteSync || !portfolio)) {
+    try {
+      const snap = await Promise.race([
+        ref.once('value'),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Firebase timeout')), 2500))
+      ]);
+      if (snap && snap.exists()) {
+        const remote = snap.val();
+        if (remote && typeof remote === 'object') {
+          const remoteTs = new Date(remote.updatedAt || 0).getTime();
+          const localTs = new Date(portfolio?.updatedAt || 0).getTime();
+          if (!portfolio || remoteTs >= localTs) {
+            portfolio = remote;
             memoryPortfolios.set(key, portfolio);
+            persistToDisk();
+            logger.info(`☁️ Cloud DB sync: Loaded portfolio "${key}" (${portfolio.holdings?.length || 0} holdings, updatedAt: ${portfolio.updatedAt})`);
           }
         }
-      } catch (err) {
-        logger.debug('Firebase read timed out for portfolio, using default template');
       }
+    } catch (err) {
+      logger.debug(`Firebase read for "${key}" timed out or offline, using local/in-memory data: ${err.message}`);
     }
   }
 
@@ -240,31 +364,42 @@ async function getUserPortfolio(userId = 'default_user') {
 }
 
 /**
- * Save user portfolio
+ * Save user portfolio (with guaranteed Firebase RTDB push)
  */
 async function saveUserPortfolio(userId = 'default_user', updates = {}) {
   const key = cleanKey(userId);
-  const existing = await getUserPortfolio(key);
+  const existing = await getUserPortfolio(key, { forceRemoteSync: false });
 
   const updated = {
     ...existing,
     ...updates,
+    userId: key,
     updatedAt: new Date().toISOString()
   };
 
   memoryPortfolios.set(key, updated);
   persistToDisk();
 
-  // Async sync to Firebase RTDB (clean undefined properties for Firebase)
+  // Await push to Firebase RTDB with safe timeout so cross-device sync is guaranteed
+  let firebaseSynced = false;
   const ref = getFirebaseRef(`stocks/user_portfolios/${key}`);
   if (ref) {
-    const cleanPayload = JSON.parse(JSON.stringify(updated));
-    ref.set(cleanPayload).catch(err => {
-      logger.warn('Failed to sync user portfolio to Firebase:', { error: err.message });
-    });
+    try {
+      const cleanPayload = JSON.parse(JSON.stringify(updated));
+      await Promise.race([
+        ref.set(cleanPayload),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Firebase push timed out (4s)')), 4000))
+      ]);
+      firebaseSynced = true;
+      logger.info(`✅ Portfolio for "${key}" successfully saved & synced to Firebase Cloud DB (${updated.holdings?.length || 0} holdings)`);
+    } catch (err) {
+      logger.warn(`Failed to sync user portfolio "${key}" to Firebase:`, { error: err.message });
+    }
+  } else {
+    logger.warn(`Firebase reference unavailable; portfolio "${key}" saved only to local disk.`);
   }
 
-  return updated;
+  return { ...updated, firebaseSynced };
 }
 
 /**
@@ -435,12 +570,13 @@ async function bulkImportHoldings(userId = 'default_user', newHoldings = [], rep
 
   portfolio.holdings = existingHoldings;
   portfolio.dematAccounts = dematAccounts;
-  await saveUserPortfolio(userId, portfolio);
+  const saveResult = await saveUserPortfolio(userId, portfolio);
   return {
     importedCount: importedList.length,
     totalHoldings: existingHoldings.length,
     dematAccounts,
-    holdings: existingHoldings
+    holdings: existingHoldings,
+    firebaseSynced: Boolean(saveResult?.firebaseSynced)
   };
 }
 
@@ -545,13 +681,14 @@ async function createUserPortfolio(userId, initialData = {}) {
 /**
  * Get all users with portfolios (syncs with Firebase RTDB across all devices)
  */
-async function getAllUserPortfolios() {
+async function getAllUserPortfolios(options = {}) {
+  const { forceRemoteSync = true } = options;
   const ref = getFirebaseRef('stocks/user_portfolios');
-  if (ref) {
+  if (ref && forceRemoteSync) {
     try {
       const snap = await Promise.race([
         ref.once('value'),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('Firebase timeout')), 2500))
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Firebase timeout')), 3000))
       ]);
       if (snap && snap.exists()) {
         const val = snap.val() || {};
@@ -560,12 +697,10 @@ async function getAllUserPortfolios() {
             if (p && typeof p === 'object' && (p.userId || k)) {
               const clean = cleanKey(p.userId || k);
               const existing = memoryPortfolios.get(clean);
-              if (!existing) {
-                memoryPortfolios.set(clean, p);
-              } else {
-                if (new Date(p.updatedAt || 0) > new Date(existing.updatedAt || 0)) {
-                  memoryPortfolios.set(clean, { ...existing, ...p });
-                }
+              const remoteTs = new Date(p.updatedAt || 0).getTime();
+              const existingTs = new Date(existing?.updatedAt || 0).getTime();
+              if (!existing || remoteTs >= existingTs) {
+                memoryPortfolios.set(clean, { ...(existing || {}), ...p });
               }
             }
           }
@@ -579,7 +714,7 @@ async function getAllUserPortfolios() {
 
   // Ensure default_user is always present
   if (!memoryPortfolios.has('default_user')) {
-    await getUserPortfolio('default_user');
+    await getUserPortfolio('default_user', { forceRemoteSync: false });
   }
 
   const list = [];
@@ -690,6 +825,8 @@ module.exports = {
   toggleUserFavorite,
   setUserFavorites,
   setStockSaturation,
+  ensureFirebaseInitialized,
+  initRealtimeSync,
   DEFAULT_STRATEGY_SETTINGS,
   DEFAULT_DEMAT_ACCOUNTS
 };
