@@ -747,7 +747,7 @@ async function dispatchUserTelegramAlerts(portfolio, alerts = []) {
  * Evaluate all registered users' portfolios
  */
 async function evaluateAllUsersPortfolios(options = { dispatchTelegram: true }) {
-  const portfolios = getAllUserPortfolios();
+  const portfolios = await getAllUserPortfolios();
   logger.info(`Starting portfolio evaluation across ${portfolios.length} registered user profiles...`);
 
   const results = [];
