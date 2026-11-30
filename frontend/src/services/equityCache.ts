@@ -1,8 +1,19 @@
 import { EQUITY_STATIC_BACKUP, EquityStaticBackupData } from '../data/equityStaticBackup';
 
-const STORAGE_KEY_DASHBOARD = 'equity_cached_dashboard_v1';
-const STORAGE_KEY_PORTFOLIO_PREFIX = 'equity_cached_portfolio_v1_';
-const STORAGE_KEY_LAST_LIVE_SYNC = 'equity_last_live_sync_time';
+const STORAGE_KEY_DASHBOARD = 'equity_cached_dashboard_v2';
+const STORAGE_KEY_PORTFOLIO_PREFIX = 'equity_cached_portfolio_v2_';
+const STORAGE_KEY_LAST_LIVE_SYNC = 'equity_last_live_sync_time_v2';
+
+// Clean legacy v1 cache keys on initial import to purge stale historical CMPs
+if (typeof window !== 'undefined' && window.localStorage) {
+  try {
+    Object.keys(localStorage).forEach(k => {
+      if (k.startsWith('equity_cached_dashboard_v1') || k.startsWith('equity_cached_portfolio_v1_')) {
+        localStorage.removeItem(k);
+      }
+    });
+  } catch (_) {}
+}
 
 export interface CachedDashboardResult {
   signals: any[];
