@@ -462,6 +462,34 @@ async function checkAndNotifySlotDeals(options = {}) {
 
   const slotInfo = getSlotDisplayMeta(normSlot, options.label || '');
 
+  // 0. Hour & Date Guard: Prevent clock slots (12pm, 3pm, 5pm, 6pm, 8pm, 9pm) from firing prematurely before their start hour
+  const todayIST = getISTDateString();
+  const currentHourIST = getISTHour();
+  if (!force && slotInfo.hour !== null) {
+    if (targetDate > todayIST) {
+      logger.info(`⏳ Notification for slot "${normSlot}" on future date "${targetDate}" skipped (today is ${todayIST}).`);
+      return {
+        success: true,
+        skipped: true,
+        reason: 'future_date_not_reached',
+        slot: normSlot,
+        date: targetDate
+      };
+    }
+    if (targetDate === todayIST && currentHourIST < slotInfo.hour) {
+      logger.info(`⏳ Notification for slot "${normSlot}" skipped: current IST hour (${currentHourIST}:00) is before slot start hour (${slotInfo.hour}:00).`);
+      return {
+        success: true,
+        skipped: true,
+        reason: 'slot_hour_not_reached',
+        slot: normSlot,
+        slotHour: slotInfo.hour,
+        currentHour: currentHourIST,
+        date: targetDate
+      };
+    }
+  }
+
   logger.info(`⚡ Processing deal notification for slot="${normSlot}" ("${slotInfo.label}"), date="${targetDate}", force=${force}...`);
 
   const primaryDb = getPrimaryDb();
@@ -666,9 +694,22 @@ async function checkAndNotifySlotDeals(options = {}) {
  * - Checks active promo cards (e.g. Amazon 3PM Picks, Flipkart 5PM Deals, 8PM Deals, etc.).
  */
 async function checkAndNotifyAllTodayDeals(options = {}) {
-  const targetDate = options.date || getISTDateString();
+  const todayIST = getISTDateString();
+  const targetDate = options.date || todayIST;
   const force = options.force === true || options.force === 'true';
   const currentHourIST = getISTHour();
+
+  // Guard: If targetDate is in the future, don't sweep or prematurely fire
+  if (!force && targetDate > todayIST) {
+    logger.info(`⏳ All-deals sweep for future date "${targetDate}" skipped (today is ${todayIST}).`);
+    return {
+      success: true,
+      skipped: true,
+      reason: 'future_date_not_reached',
+      date: targetDate,
+      results: []
+    };
+  }
 
   const checkedDeals = new Map(); // slug -> { slot, label, allowAutoCurate }
 
@@ -681,6 +722,16 @@ async function checkAndNotifyAllTodayDeals(options = {}) {
         if (!matchesTargetDateIST(product, targetDate)) continue;
         const key = extractDealKeyFromProduct(product);
         if (!key) continue;
+
+        // Hour Guard: If this deal belongs to a clock slot, do NOT prematurely queue it before the slot's scheduled hour
+        const keyMeta = getSlotDisplayMeta(key);
+        if (!force && keyMeta.hour !== null) {
+          if (targetDate > todayIST || (targetDate === todayIST && currentHourIST < keyMeta.hour)) {
+            logger.debug(`Skipping upcoming clock slot "${key}" in deal scan (starts at ${keyMeta.hour}:00 IST, current is ${currentHourIST}:00 IST)`);
+            continue;
+          }
+        }
+
         if (!checkedDeals.has(key)) {
           checkedDeals.set(key, {
             slot: key,
@@ -696,14 +747,16 @@ async function checkAndNotifyAllTodayDeals(options = {}) {
 
   // 2. Include all due time-slot windows for today up to the current IST hour
   // Ensures past due slots (e.g. 12pm) are not missed if runners were delayed, while upcoming slots wait for their hour
-  for (const [slotKey, cfg] of Object.entries(SLOT_CONFIG)) {
-    if (currentHourIST >= cfg.hour) {
-      if (!checkedDeals.has(slotKey)) {
-        checkedDeals.set(slotKey, {
-          slot: slotKey,
-          label: cfg.label || '',
-          allowAutoCurate: true
-        });
+  if (targetDate === todayIST) {
+    for (const [slotKey, cfg] of Object.entries(SLOT_CONFIG)) {
+      if (currentHourIST >= cfg.hour) {
+        if (!checkedDeals.has(slotKey)) {
+          checkedDeals.set(slotKey, {
+            slot: slotKey,
+            label: cfg.label || '',
+            allowAutoCurate: true
+          });
+        }
       }
     }
   }

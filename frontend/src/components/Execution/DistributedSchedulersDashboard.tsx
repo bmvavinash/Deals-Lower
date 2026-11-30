@@ -16,10 +16,12 @@ export interface ScheduledTask {
   countdownSec: number;
   isOverdue: boolean;
   overdueSec: number;
-  currentEligibleWorker: 'local' | 'github-actions' | 'oracle';
+  currentEligibleWorker: 'local' | 'oracle' | 'render' | 'github-actions';
   eligibleWorkerLabel: string;
   primaryRunner: string;
-  failoverRunner: string;
+  secondaryRunner?: string;
+  fallbackRunner?: string;
+  failoverRunner?: string;
   lastRunAt: number;
   lastRunBy: string;
   lastRunType: string;
@@ -138,6 +140,7 @@ const getWorkerBadgeClass = (daemonType?: string | null) => {
   const type = (daemonType || '').toLowerCase();
   if (type.includes('oracle')) return 'worker-badge-oracle';
   if (type.includes('local')) return 'worker-badge-local';
+  if (type.includes('render')) return 'worker-badge-render';
   if (type.includes('github') || type.includes('gha')) return 'worker-badge-gha';
   return 'worker-badge-default';
 };
@@ -150,6 +153,9 @@ const getWorkerLabel = (daemonType?: string | null, executedBy?: string | null) 
   }
   if (type.includes('local') || by.includes('local')) {
     return '💻 LOCAL PC';
+  }
+  if (type.includes('render') || by.includes('render')) {
+    return '🌐 RENDER CLOUD';
   }
   if (type.includes('github') || type.includes('gha') || by.includes('gha')) {
     return '🐙 GITHUB ACTIONS';
@@ -278,12 +284,12 @@ export const DistributedSchedulersDashboard: React.FC<Props> = ({ autoRefresh = 
           <div className="worker-node-top">
             <span className="node-icon">☁️</span>
             <div className="node-info">
-              <span className="node-title">Oracle Cloud VM (24/7 Failover)</span>
+              <span className="node-title">Oracle Cloud VM (24/7 Worker)</span>
               <span className="node-host">{workers?.oracle?.hostname || 'deals-backend-instance'}</span>
             </div>
             <span className={`node-status-pill ${workers?.oracle?.isAlive ? 'alive' : 'dead'}`}>
               <span className="node-dot"></span>
-              {workers?.oracle?.isAlive ? 'TIER 3 (6m failover)' : 'OFFLINE'}
+              {workers?.oracle?.isAlive ? 'TIER 2 (1.5m delay)' : 'OFFLINE'}
             </span>
           </div>
           <div className="worker-node-bottom">
@@ -293,21 +299,21 @@ export const DistributedSchedulersDashboard: React.FC<Props> = ({ autoRefresh = 
           </div>
         </div>
 
-        {/* GitHub Actions */}
+        {/* Render Cloud API Gateway */}
         <div className="worker-node-card online gha-node-card">
           <div className="worker-node-top">
-            <span className="node-icon">🐙</span>
+            <span className="node-icon">🌐</span>
             <div className="node-info">
-              <span className="node-title">GitHub Actions Runner</span>
-              <span className="node-host">Cloud Scheduled Workflows</span>
+              <span className="node-title">Render Cloud / API Gateway</span>
+              <span className="node-host">Production API & Cron Router</span>
             </div>
             <span className="node-status-pill alive">
               <span className="node-dot"></span>
-              TIER 2 (3m delay)
+              TIER 3 (5m fallback)
             </span>
           </div>
           <div className="worker-node-bottom">
-            <span>Failover: <strong>Automated Alerts to @notifyavi</strong></span>
+            <span>Role: <strong>API Gateway / Health Keeper</strong></span>
           </div>
         </div>
       </div>

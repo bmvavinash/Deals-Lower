@@ -5,11 +5,11 @@
  *
  * Implements a prioritized, multi-tier failover scheduler stored in Firebase Realtime Database (/scheduledTasks).
  *
- * Priority Chain per task:
- * 1. LOCAL (Delay: 0m) -> Laptop / Admin PC is primary worker when active.
- * 2. GITHUB ACTIONS (Delay: 3m-5m) -> Cloud workflows act as secondary runner.
- * 3. ORACLE CLOUD VM (Delay: 6m-10m) -> 24/7 Linux Cloud VM acts as failover runner if Local/GHA are delayed or offline.
- * 4. RENDER -> Excluded from heavy runs (512MB RAM, 30s hard timeout; API Gateway only).
+ * Strict Priority Hierarchy:
+ * 1. LOCAL DAEMON (Delay: 0m) -> Laptop / Admin PC is primary worker when active.
+ * 2. ORACLE CLOUD VM (Delay: 1.5m / 90s) -> 24/7 Linux Cloud VM (140.245.249.227) is secondary worker with full Chrome/Selenium automation.
+ * 3. RENDER CLOUD (Delay: 5m) -> Cloud API Gateway fallback.
+ * 4. GITHUB ACTIONS (Delay: 6m) -> Cloud workflows fallback.
  */
 
 const os = require('os');
@@ -20,7 +20,7 @@ const { getModuleLogger } = require('../logger/logger');
 
 const logger = getModuleLogger('distributed-scheduler');
 
-// Default task definitions and intervals
+// Default task definitions and intervals with strict priority tiering (Local -> Oracle -> Render)
 const DEFAULT_SCHEDULED_TASKS = {
   slot_deals_notifier: {
     id: 'slot_deals_notifier',
@@ -31,8 +31,9 @@ const DEFAULT_SCHEDULED_TASKS = {
     timeoutMs: 12 * 60 * 1000,
     priorityChain: {
       local: { delayMs: 0 },
-      'github-actions': { delayMs: 3 * 60 * 1000 },
-      oracle: { delayMs: 6 * 60 * 1000 }
+      oracle: { delayMs: 90 * 1000 },
+      render: { delayMs: 5 * 60 * 1000 },
+      'github-actions': { delayMs: 6 * 60 * 1000 }
     }
   },
   amazon_promo_cards: {
@@ -44,8 +45,9 @@ const DEFAULT_SCHEDULED_TASKS = {
     timeoutMs: 15 * 60 * 1000,
     priorityChain: {
       local: { delayMs: 0 },
-      'github-actions': { delayMs: 3 * 60 * 1000 },
-      oracle: { delayMs: 6 * 60 * 1000 }
+      oracle: { delayMs: 90 * 1000 },
+      render: { delayMs: 5 * 60 * 1000 },
+      'github-actions': { delayMs: 6 * 60 * 1000 }
     }
   },
   favorites_service: {
@@ -57,8 +59,9 @@ const DEFAULT_SCHEDULED_TASKS = {
     timeoutMs: 15 * 60 * 1000,
     priorityChain: {
       local: { delayMs: 0 },
-      'github-actions': { delayMs: 3 * 60 * 1000 },
-      oracle: { delayMs: 6 * 60 * 1000 }
+      oracle: { delayMs: 90 * 1000 },
+      render: { delayMs: 5 * 60 * 1000 },
+      'github-actions': { delayMs: 6 * 60 * 1000 }
     }
   },
   stale_db_updates: {
@@ -70,8 +73,9 @@ const DEFAULT_SCHEDULED_TASKS = {
     timeoutMs: 20 * 60 * 1000,
     priorityChain: {
       local: { delayMs: 0 },
-      'github-actions': { delayMs: 3 * 60 * 1000 },
-      oracle: { delayMs: 6 * 60 * 1000 }
+      oracle: { delayMs: 90 * 1000 },
+      render: { delayMs: 5 * 60 * 1000 },
+      'github-actions': { delayMs: 6 * 60 * 1000 }
     }
   },
   bulk_updates: {
@@ -83,8 +87,9 @@ const DEFAULT_SCHEDULED_TASKS = {
     timeoutMs: 30 * 60 * 1000,
     priorityChain: {
       local: { delayMs: 0 },
-      'github-actions': { delayMs: 5 * 60 * 1000 },
-      oracle: { delayMs: 10 * 60 * 1000 }
+      oracle: { delayMs: 120 * 1000 },
+      render: { delayMs: 10 * 60 * 1000 },
+      'github-actions': { delayMs: 10 * 60 * 1000 }
     }
   },
   banners_extraction: {
@@ -96,8 +101,9 @@ const DEFAULT_SCHEDULED_TASKS = {
     timeoutMs: 25 * 60 * 1000,
     priorityChain: {
       local: { delayMs: 0 },
-      'github-actions': { delayMs: 5 * 60 * 1000 },
-      oracle: { delayMs: 10 * 60 * 1000 }
+      oracle: { delayMs: 90 * 1000 },
+      render: { delayMs: 8 * 60 * 1000 },
+      'github-actions': { delayMs: 8 * 60 * 1000 }
     }
   },
   telegram_bot: {
@@ -109,8 +115,9 @@ const DEFAULT_SCHEDULED_TASKS = {
     timeoutMs: 15 * 60 * 1000,
     priorityChain: {
       local: { delayMs: 0 },
-      'github-actions': { delayMs: 5 * 60 * 1000 },
-      oracle: { delayMs: 10 * 60 * 1000 }
+      oracle: { delayMs: 90 * 1000 },
+      render: { delayMs: 5 * 60 * 1000 },
+      'github-actions': { delayMs: 6 * 60 * 1000 }
     }
   }
 };
@@ -235,7 +242,7 @@ async function checkAndClaimScheduledTask({ db, daemonType, instanceId, capabili
       const workerConfig = priorityChain[daemonType] || {};
       const delayMs = typeof workerConfig.delayMs === 'number'
         ? workerConfig.delayMs
-        : (daemonType === 'local' ? 0 : (daemonType === 'oracle' ? 6 * 60 * 1000 : 3 * 60 * 1000));
+        : (daemonType === 'local' ? 0 : (daemonType === 'oracle' ? 90 * 1000 : (daemonType === 'render' ? 5 * 60 * 1000 : 6 * 60 * 1000)));
 
       const nextRunAt = task.nextRunAt || 0;
       const eligibleAt = nextRunAt + delayMs;
@@ -270,10 +277,16 @@ async function checkAndClaimScheduledTask({ db, daemonType, instanceId, capabili
         const claimLatencySec = Math.round((now - nextRunAt) / 1000);
         logger.info(`🎯 [TASK CLAIMED] "${task.name}" claimed by [${daemonType.toUpperCase()}] (${instanceId}) — Latency: ${claimLatencySec}s`);
 
-        // If Oracle VM claimed as failover, dispatch alert
-        if (daemonType === 'oracle') {
-          const failoverMsg = `⚡ *[DealsOptimised Failover]* Oracle Cloud VM picked up overdue task: *${task.name}*\n• Scheduled: \`${taskId}\`\n• Delay: *${claimLatencySec}s* (Local daemon was offline or delayed)\n• Runner: \`${instanceId}\``;
-          sendFailoverAlert(failoverMsg);
+        // Only alert if task pickup was severely delayed (> 10 minutes) before Oracle picked it up.
+        // Routine pickup by Oracle (after 90s when local is offline) is normal 24/7 worker operation and should NOT spam notifications.
+        if (daemonType === 'oracle' && claimLatencySec > 600) {
+          const lastAlertKey = `lastAlert_${taskId}`;
+          if (!global._oracleAlertCooldown) global._oracleAlertCooldown = {};
+          if (!global._oracleAlertCooldown[lastAlertKey] || (now - global._oracleAlertCooldown[lastAlertKey] > 2 * 60 * 60 * 1000)) {
+            global._oracleAlertCooldown[lastAlertKey] = now;
+            const failoverMsg = `⚡ *[DealsOptimised Alert]* Task severely delayed (>10m) before Oracle pickup: *${task.name}*\n• Scheduled: \`${taskId}\`\n• Delay: *${claimLatencySec}s*\n• Runner: \`${instanceId}\``;
+            sendFailoverAlert(failoverMsg);
+          }
         }
 
         return {
@@ -480,21 +493,28 @@ async function getScheduledTasksOverview(db) {
       },
       oracle: {
         type: 'oracle',
-        name: 'Oracle Cloud VM (24/7 Linux Failover)',
+        name: 'Oracle Cloud VM (24/7 Linux Worker)',
         hostname: oracleHb.host || daemonsData.oracle?.hostname || 'deals-backend-instance',
         isAlive: oraclePingAge !== null && oraclePingAge < 60,
         lastPingAgoSec: oraclePingAge,
         lastPingTime: oracleHb.timestamp || daemonsData.oracle?.timestamp,
         pid: daemonsData.oracle?.pid,
         role: oracleHb.role || daemonsData.oracle?.role || 'commands',
-        tier: 'Tier 3 (Cloud Failover - 6m delay)'
+        tier: 'Tier 2 (Secondary - 1.5m delay)'
+      },
+      render: {
+        type: 'render',
+        name: 'Render Cloud API Gateway',
+        hostname: 'lowerdeal-api (Render)',
+        isAlive: true,
+        tier: 'Tier 3 (Cloud Fallback - 5m delay)'
       },
       githubActions: {
         type: 'github-actions',
         name: 'GitHub Actions Workflows',
         hostname: 'GitHub Hosted Runner',
         isAlive: true,
-        tier: 'Tier 2 (Cloud Backup - 3m delay)'
+        tier: 'Tier 4 (Cloud Backup - 6m delay)'
       }
     };
 
@@ -515,15 +535,19 @@ async function getScheduledTasksOverview(db) {
       let currentEligibleWorker = 'local';
       let eligibleWorkerLabel = 'Local Daemon (Lenovo-PC)';
       const priorityChain = t.priorityChain || {};
-      const ghaDelay = priorityChain['github-actions']?.delayMs || 3 * 60 * 1000;
-      const oracleDelay = priorityChain.oracle?.delayMs || 6 * 60 * 1000;
+      const oracleDelay = priorityChain.oracle?.delayMs || 90 * 1000;
+      const renderDelay = priorityChain.render?.delayMs || 5 * 60 * 1000;
+      const ghaDelay = priorityChain['github-actions']?.delayMs || 6 * 60 * 1000;
 
-      if (now >= nextRunAt + oracleDelay) {
-        currentEligibleWorker = 'oracle';
-        eligibleWorkerLabel = 'Oracle Cloud Failover (Overdue > 6m)';
-      } else if (now >= nextRunAt + ghaDelay) {
+      if (now >= nextRunAt + ghaDelay) {
         currentEligibleWorker = 'github-actions';
-        eligibleWorkerLabel = 'GitHub Actions / Secondary Cloud';
+        eligibleWorkerLabel = 'GitHub Actions / Cloud Fallback';
+      } else if (now >= nextRunAt + renderDelay) {
+        currentEligibleWorker = 'render';
+        eligibleWorkerLabel = 'Render Cloud Fallback (> 5m)';
+      } else if (now >= nextRunAt + oracleDelay) {
+        currentEligibleWorker = 'oracle';
+        eligibleWorkerLabel = 'Oracle Cloud VM (Secondary)';
       } else {
         currentEligibleWorker = 'local';
         eligibleWorkerLabel = 'Local Daemon (Primary)';
@@ -545,7 +569,8 @@ async function getScheduledTasksOverview(db) {
         currentEligibleWorker,
         eligibleWorkerLabel,
         primaryRunner: 'Local Daemon (0m delay)',
-        failoverRunner: 'Oracle Cloud VM (6m delay)',
+        secondaryRunner: 'Oracle Cloud VM (1.5m delay)',
+        fallbackRunner: 'Render Cloud (5m delay)',
         lastRunAt: t.lastRunAt || 0,
         lastRunBy: t.lastRunBy || 'N/A',
         lastRunType: t.lastRunType || 'unknown',
