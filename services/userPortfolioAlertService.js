@@ -34,14 +34,22 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
     const favorites = Array.isArray(portfolio.favorites) ? portfolio.favorites : [];
     const settings = portfolio.strategySettings || {};
     const starCapping = settings.starCapping || {};
+    const notificationScope = ['ALL', 'FAVORITES_AND_HOLDINGS', 'FAVORITES_ONLY'].includes(settings.notificationScope)
+      ? settings.notificationScope
+      : 'ALL';
+    const favoriteSet = new Set(
+      favorites.map(f => String(f || '').toUpperCase().trim()).filter(Boolean)
+    );
 
     if (holdings.length === 0 && favorites.length === 0) {
       return {
         userId,
+        notificationScope,
         totalHoldings: 0,
         totalFavorites: 0,
         aggregatedPositions: [],
         favoritePositions: [],
+        triggeredAlerts: [],
         alerts: [],
         message: 'No holdings or favorites in portfolio.'
       };
@@ -232,6 +240,7 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
         advisoryStatus,
         advisoryAction,
         source: scraped?.source || 'Advisory',
+        isFavorite: favoriteSet.has(sym),
         strategyStatus: isSaturated ? 'SATURATED' : 'HOLD'
       };
 
@@ -642,14 +651,33 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
       }
     }
 
+    // 3d. Apply User-Specific Notification Scope Filtering ('ALL' | 'FAVORITES_AND_HOLDINGS' | 'FAVORITES_ONLY')
+    const ownedSet = new Set(Array.from(symbolMap.keys()));
+    const annotatedAlerts = triggeredAlerts.map(a => ({
+      ...a,
+      isFavorite: Boolean(a.isFavorite || favoriteSet.has((a.symbol || '').toUpperCase().trim()))
+    }));
+
+    let scopedAlerts = annotatedAlerts;
+    if (notificationScope === 'FAVORITES_ONLY') {
+      scopedAlerts = annotatedAlerts.filter(a => a.isFavorite);
+    } else if (notificationScope === 'FAVORITES_AND_HOLDINGS') {
+      scopedAlerts = annotatedAlerts.filter(a => a.isFavorite || ownedSet.has((a.symbol || '').toUpperCase().trim()));
+    }
+
+    const suppressedByScopeCount = annotatedAlerts.length - scopedAlerts.length;
+    if (suppressedByScopeCount > 0) {
+      logger.info(`[Scope Filter] User ${userId} (${notificationScope}): Kept ${scopedAlerts.length}/${annotatedAlerts.length} alerts (${suppressedByScopeCount} filtered out).`);
+    }
+
     // 4. Dispatch Telegram Notifications (if enabled and requested)
-    if (options.dispatchTelegram && settings.enableTelegram && triggeredAlerts.length > 0) {
-      await dispatchUserTelegramAlerts(portfolio, triggeredAlerts);
+    if (options.dispatchTelegram && settings.enableTelegram && scopedAlerts.length > 0) {
+      await dispatchUserTelegramAlerts(portfolio, scopedAlerts);
     }
 
     // 5. Dispatch WhatsApp Notifications with Anti-Spam (if enabled and requested)
-    if (options.dispatchWhatsapp !== false && settings.enableWhatsapp && triggeredAlerts.length > 0) {
-      await dispatchUserWhatsappAlerts(portfolio, triggeredAlerts, options);
+    if (options.dispatchWhatsapp !== false && settings.enableWhatsapp && scopedAlerts.length > 0) {
+      await dispatchUserWhatsappAlerts(portfolio, scopedAlerts, options);
     }
 
     // Portfolio Totals
@@ -660,6 +688,9 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
 
     return {
       userId,
+      notificationScope,
+      allTriggeredAlertsCount: annotatedAlerts.length,
+      suppressedByScopeCount,
       portfolioSummary: {
         totalInvested: Math.round(totalInvestedAll),
         totalCurrentValue: Math.round(totalCurrentValueAll),
@@ -671,7 +702,7 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
       },
       aggregatedPositions,
       favoritePositions,
-      triggeredAlerts,
+      triggeredAlerts: scopedAlerts,
       timestamp: new Date().toISOString()
     };
   } catch (err) {

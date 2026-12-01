@@ -792,7 +792,9 @@ router.get('/portfolio/users', async (req, res) => {
       userId: p.userId,
       telegramUsername: p.strategySettings?.telegramUsername || p.telegram?.username || '',
       holdingsCount: (p.holdings || []).length,
+      favoritesCount: (p.favorites || []).length,
       mode: p.strategySettings?.portfolioMode || 'RIGOROUS',
+      notificationScope: p.strategySettings?.notificationScope || 'ALL',
       saturationAmount: p.strategySettings?.defaultStockSaturation || 30000,
       updatedAt: p.updatedAt
     }));
