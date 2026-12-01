@@ -125,17 +125,12 @@ const DEFAULT_SCHEDULED_TASKS = {
 /**
  * Dispatches Telegram alert to @notifyavi for failover events
  */
-async function sendFailoverAlert(text) {
+async function sendFailoverAlert(text, cooldownKey = 'scheduler_failover') {
   try {
-    const token = process.env.TELEGRAM_ALERT_BOT_TOKEN || process.env.BOT_TOKEN || constants.TelegramBotKey;
-    const chatId = process.env.TELEGRAM_ALERT_CHAT_ID || '@notifyavi';
-    if (!token) return;
-    const endpoint = `https://api.telegram.org/bot${token}/sendMessage`;
-    const fetch = globalThis.fetch || require('node-fetch');
-    await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: chatId, text, parse_mode: 'Markdown' })
+    const { sendRateLimitedAdminAlert } = require('./executionPriorityService');
+    await sendRateLimitedAdminAlert({
+      cooldownKey,
+      message: text
     });
   } catch (err) {
     logger.warn('Failed to dispatch failover Telegram alert:', err.message);
@@ -237,12 +232,18 @@ async function checkAndClaimScheduledTask({ db, daemonType, instanceId, capabili
 
       if (task.status === 'running') continue;
 
-      // 2. Evaluate Worker Priority Delay
+      // 2. Evaluate Worker Priority Delay respecting Daytime vs Nighttime IST
+      const { getISTScheduleContext } = require('./executionPriorityService');
+      const schedule = getISTScheduleContext();
       const priorityChain = task.priorityChain || {};
       const workerConfig = priorityChain[daemonType] || {};
-      const delayMs = typeof workerConfig.delayMs === 'number'
+      let delayMs = typeof workerConfig.delayMs === 'number'
         ? workerConfig.delayMs
         : (daemonType === 'local' ? 0 : (daemonType === 'oracle' ? 90 * 1000 : (daemonType === 'render' ? 5 * 60 * 1000 : 6 * 60 * 1000)));
+      // At nighttime IST (22:00 - 08:00), Oracle is Priority 1 (0ms delay instead of waiting 90s for offline local)
+      if (!schedule.isDaytimeIST && daemonType === 'oracle') {
+        delayMs = 0;
+      }
 
       const nextRunAt = task.nextRunAt || 0;
       const eligibleAt = nextRunAt + delayMs;
@@ -277,16 +278,14 @@ async function checkAndClaimScheduledTask({ db, daemonType, instanceId, capabili
         const claimLatencySec = Math.round((now - nextRunAt) / 1000);
         logger.info(`🎯 [TASK CLAIMED] "${task.name}" claimed by [${daemonType.toUpperCase()}] (${instanceId}) — Latency: ${claimLatencySec}s`);
 
-        // Only alert if task pickup was severely delayed (> 10 minutes) before Oracle picked it up.
-        // Routine pickup by Oracle (after 90s when local is offline) is normal 24/7 worker operation and should NOT spam notifications.
-        if (daemonType === 'oracle' && claimLatencySec > 600) {
-          const lastAlertKey = `lastAlert_${taskId}`;
-          if (!global._oracleAlertCooldown) global._oracleAlertCooldown = {};
-          if (!global._oracleAlertCooldown[lastAlertKey] || (now - global._oracleAlertCooldown[lastAlertKey] > 2 * 60 * 60 * 1000)) {
-            global._oracleAlertCooldown[lastAlertKey] = now;
-            const failoverMsg = `⚡ *[DealsOptimised Alert]* Task severely delayed (>10m) before Oracle pickup: *${task.name}*\n• Scheduled: \`${taskId}\`\n• Delay: *${claimLatencySec}s*\n• Runner: \`${instanceId}\``;
-            sendFailoverAlert(failoverMsg);
-          }
+        // During Daytime IST, if Oracle picks up a task overdue because Local missed it -> notify max 1x/hour via RTDB lock.
+        // At Nighttime IST, Oracle is the primary server -> zero @notifyavi alert for local being off.
+        if (daemonType === 'oracle' && schedule.isDaytimeIST && claimLatencySec >= 85) {
+          const failoverMsg = `⚠️ *[DealsOptimised Daytime Failover]* Task "${task.name}" taken over by *Oracle VM* (Local missed/overdue by ${claimLatencySec}s)\n• *IST Time:* ${schedule.timeStringIST}\n• *Task:* \`${taskId}\`\n_(Max 1 alert/hour)_`;
+          sendFailoverAlert(failoverMsg, 'daytime_local_daemon_issue');
+        } else if (daemonType === 'oracle' && claimLatencySec > 600) {
+          const failoverMsg = `⚡ *[DealsOptimised Alert]* Task delayed (>10m) before Oracle pickup: *${task.name}* (${claimLatencySec}s)`;
+          sendFailoverAlert(failoverMsg, `scheduler_delay_${taskId}`);
         }
 
         return {

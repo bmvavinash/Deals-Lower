@@ -86,13 +86,17 @@ async function main() {
       if (admin.apps.length > 0) {
         const db = admin.database();
         const queueRef = db.ref('commandsQueue');
+        const { selectPriorityTarget } = require('../services/executionPriorityService');
+        const sel = await selectPriorityTarget({ timeoutMs: 1500, notifyIfDaytimeLocalDown: true });
+        const chosenTarget = sel.target === 'local' ? 'local' : (sel.target === 'oracle' ? 'oracle' : 'all');
+
         const newCmdRef = queueRef.push();
-        const oraclePayload = {
+        const queuePayload = {
           id: newCmdRef.key,
           name: `Protected Store Scrape: ${CATEGORY} (${seedData.excludedStores.join(', ')})`,
           command: `node scripts/runBatchProducts.js "website" "${CATEGORY}"`,
-          target: 'oracle',
-          targetDaemon: 'oracle',
+          target: chosenTarget,
+          targetDaemon: chosenTarget,
           status: 'pending',
           role: 'bulk',
           source: 'github-actions-delegation',
@@ -100,10 +104,10 @@ async function main() {
           selectedQueries,
           excludedStores: seedData.excludedStores,
           createdAt: new Date().toISOString(),
-          notes: `GitHub Actions delegated Flipkart/Ajio to Oracle Cloud VM to prevent 403 blocks and timeout delays.`
+          notes: `GitHub Actions delegated Flipkart/Ajio -> priority target: ${chosenTarget} (${sel.reason}).`
         };
-        await newCmdRef.set(oraclePayload);
-        console.log(`[${new Date().toISOString()}] Delegated protected stores (${seedData.excludedStores.join(', ')}) to Oracle Cloud VM (commandsQueue ID: ${newCmdRef.key})`);
+        await newCmdRef.set(queuePayload);
+        console.log(`[${new Date().toISOString()}] Delegated protected stores (${seedData.excludedStores.join(', ')}) to [${chosenTarget.toUpperCase()}] (commandsQueue ID: ${newCmdRef.key})`);
       }
     } catch (delErr) {
       console.warn('Failed to enqueue protected store delegation to commandsQueue:', delErr.message);
