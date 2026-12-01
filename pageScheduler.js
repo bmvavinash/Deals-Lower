@@ -267,37 +267,57 @@ async function scrapeGeneral(driver, pageConfig, storeKey) {
     } catch {}
     
     try {
-        // Wait for base selector to appear (handles lazy/dom injection)
-        logger.info('Waiting for base selector to appear', { baseSelector: pageConfig.baseSelector, timeout: 15000 });
-        await driver.wait(async () => {
-            const els = await driver.findElements(By.css(pageConfig.baseSelector));
-            const hasElements = els && els.length > 0;
-            if (!hasElements) {
-                // Try alternative common selectors if base selector fails
-                const altSelectors = [
-                    'div[data-component-type="s-search-result"]',
-                    'div.s-result-item',
-                    'div[data-asin]',
-                    'div.s-card-container',
-                    'div.puis-card-container'
-                ];
-                for (const altSelector of altSelectors) {
-                    const altEls = await driver.findElements(By.css(altSelector));
-                    if (altEls && altEls.length > 0) {
-                        logger.info('Found products with alternative selector', { altSelector, count: altEls.length });
-                        return true;
-                    }
+        // Store-specific alternative selectors
+        const storeLower = (storeKey || '').toLowerCase();
+
+        // Fast-path for Myntra: Extract structured product array directly from window.__myx JSON payload if present
+        if (storeLower === 'myntra') {
+            try {
+                const myxProducts = await driver.executeScript(`
+                    try {
+                        const prods = window.__myx?.searchData?.results?.products;
+                        if (Array.isArray(prods) && prods.length > 0) {
+                            return prods.map(p => ({
+                                brand: p.brand || '',
+                                title: p.productName || p.additionalInfo || '',
+                                shortText: p.productName || '',
+                                urltext: p.productName || '',
+                                price: p.price ? String(p.price) : '',
+                                mrp: p.mrp ? String(p.mrp) : (p.price ? String(p.price) : ''),
+                                discount: p.discountDisplayLabel || (p.discount ? p.discount + '% OFF' : ''),
+                                rating: p.rating ? String(p.rating) : '',
+                                ratingsCount: p.ratingCount ? String(p.ratingCount) : '',
+                                reviewsCount: p.ratingCount ? String(p.ratingCount) : '',
+                                photo: p.searchImage || (p.images && p.images[0] ? p.images[0].src : ''),
+                                productUrl: p.landingPageUrl ? ('https://www.myntra.com/' + p.landingPageUrl.replace(/^\\/+/, '')) : '',
+                                productCode: p.productId ? String(p.productId) : ''
+                            }));
+                        }
+                    } catch (e) {}
+                    return null;
+                `);
+                if (Array.isArray(myxProducts) && myxProducts.length > 0) {
+                    logger.info('⚡ [FAST-PATH] Successfully extracted Myntra products from window.__myx JSON payload', { count: myxProducts.length });
+                    return myxProducts;
                 }
+            } catch (myxErr) {
+                logger.debug('Myntra window.__myx fast-path skipped, proceeding with DOM selectors', { error: myxErr.message });
             }
-            return hasElements;
-        }, 15000);
-        let initialEls = await driver.findElements(By.css(pageConfig.baseSelector));
-        logger.info('Initial product tiles located', { storeKey, baseSelector: pageConfig.baseSelector, count: initialEls.length });
-        
-        // If base selector found nothing, try alternative selectors for Amazon
-        if (initialEls.length === 0 && storeKey.toLowerCase() === 'amazon') {
-            logger.warn('Base selector found no elements, trying alternatives', { baseSelector: pageConfig.baseSelector, storeKey });
-            const altSelectors = [
+        }
+
+        let fallbackSelectors = [];
+        if (storeLower === 'myntra') {
+            fallbackSelectors = [
+                'li.product-base',
+                'div.product-base',
+                'ul.results-base > li',
+                '.results-base > li',
+                'div.search-searchProductsContainer li',
+                '[data-testid="product-card"]',
+                '.product-base'
+            ];
+        } else if (storeLower === 'amazon') {
+            fallbackSelectors = [
                 'div[data-component-type="s-search-result"]',
                 'div.s-result-item[data-asin]',
                 'div[data-asin]:not([data-asin=""])',
@@ -307,7 +327,38 @@ async function scrapeGeneral(driver, pageConfig, storeKey) {
                 'div[data-asin]',
                 'div.s-result-item'
             ];
-            for (const altSelector of altSelectors) {
+        } else if (storeLower === 'flipkart') {
+            fallbackSelectors = [
+                'div[data-id]',
+                'div._1AtVbE[data-id]',
+                'div.cPHDOP'
+            ];
+        }
+
+        // Wait for base selector to appear (handles lazy/dom injection)
+        logger.info('Waiting for base selector to appear', { baseSelector: pageConfig.baseSelector, timeout: 15000 });
+        await driver.wait(async () => {
+            const els = await driver.findElements(By.css(pageConfig.baseSelector));
+            const hasElements = els && els.length > 0;
+            if (!hasElements && fallbackSelectors.length > 0) {
+                for (const altSelector of fallbackSelectors) {
+                    const altEls = await driver.findElements(By.css(altSelector));
+                    if (altEls && altEls.length > 0) {
+                        logger.info('Found products with alternative selector', { altSelector, count: altEls.length });
+                        pageConfig.baseSelector = altSelector;
+                        return true;
+                    }
+                }
+            }
+            return hasElements;
+        }, 15000);
+        let initialEls = await driver.findElements(By.css(pageConfig.baseSelector));
+        logger.info('Initial product tiles located', { storeKey, baseSelector: pageConfig.baseSelector, count: initialEls.length });
+        
+        // If base selector found nothing, try alternative selectors
+        if (initialEls.length === 0 && fallbackSelectors.length > 0) {
+            logger.warn('Base selector found no elements, trying alternatives', { baseSelector: pageConfig.baseSelector, storeKey });
+            for (const altSelector of fallbackSelectors) {
                 try {
                     const altEls = await driver.findElements(By.css(altSelector));
                     if (altEls && altEls.length > 0) {
@@ -326,11 +377,52 @@ async function scrapeGeneral(driver, pageConfig, storeKey) {
             }
             
             if (initialEls.length === 0) {
+                if (storeLower === 'myntra') {
+                    try {
+                        const myxProducts = await driver.executeScript(`
+                            try {
+                                const prods = window.__myx?.searchData?.results?.products;
+                                if (Array.isArray(prods) && prods.length > 0) {
+                                    return prods.map(p => ({
+                                        brand: p.brand || '',
+                                        title: p.productName || p.additionalInfo || '',
+                                        shortText: p.productName || '',
+                                        urltext: p.productName || '',
+                                        price: p.price ? String(p.price) : '',
+                                        mrp: p.mrp ? String(p.mrp) : (p.price ? String(p.price) : ''),
+                                        discount: p.discountDisplayLabel || (p.discount ? p.discount + '% OFF' : ''),
+                                        rating: p.rating ? String(p.rating) : '',
+                                        ratingsCount: p.ratingCount ? String(p.ratingCount) : '',
+                                        reviewsCount: p.ratingCount ? String(p.ratingCount) : '',
+                                        photo: p.searchImage || (p.images && p.images[0] ? p.images[0].src : ''),
+                                        productUrl: p.landingPageUrl ? ('https://www.myntra.com/' + p.landingPageUrl.replace(/^\\/+/, '')) : '',
+                                        productCode: p.productId ? String(p.productId) : ''
+                                    }));
+                                }
+                            } catch (e) {}
+                            return null;
+                        `);
+                        if (Array.isArray(myxProducts) && myxProducts.length > 0) {
+                            logger.info('⚡ [FALLBACK] Successfully extracted Myntra products from window.__myx JSON payload', { count: myxProducts.length });
+                            return myxProducts;
+                        }
+                    } catch (myxErr) {
+                        logger.debug('Myntra fallback window.__myx check failed:', { error: myxErr.message });
+                    }
+                }
                 const currentUrl = await driver.getCurrentUrl();
+                let pageTitle = '';
+                try { pageTitle = await driver.getTitle(); } catch (_) {}
+                const isCaptcha = /robot check|validatecaptcha|captcha|pardon our interruption|access denied/i.test(pageTitle);
+                if (isCaptcha) {
+                    logger.warn('🤖 Anti-bot challenge/Captcha detected by merchant', { storeKey, pageTitle, url: currentUrl });
+                }
                 logger.error('❌ All alternative selectors failed, no products found', { 
                     url: currentUrl,
                     storeKey,
-                    attemptedSelectors: altSelectors
+                    isCaptcha,
+                    pageTitle,
+                    attemptedSelectors: fallbackSelectors
                 });
             } else {
                 logger.info('✅ Using alternative selector successfully', { 

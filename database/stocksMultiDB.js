@@ -15,6 +15,24 @@ let memoryDB = {
   insights: [],
   notifications: [],
   sheetSnapshots: {},
+  whatsappScrapeStatus: {
+    'SOIC 3yr Research': {
+      groupName: 'SOIC 3yr Research',
+      lastScrapedAt: null,
+      status: 'idle',
+      totalMessagesScanned: 0,
+      signalsFound: 0,
+      lastError: null
+    },
+    'Watchlist model': {
+      groupName: 'Watchlist model',
+      lastScrapedAt: null,
+      status: 'idle',
+      totalMessagesScanned: 0,
+      signalsFound: 0,
+      lastError: null
+    }
+  },
   meta: {
     lastUpdated: new Date().toISOString(),
     primaryDB: 'firebase'
@@ -63,6 +81,15 @@ function safeFirebaseRead(promise, timeoutMs = 2500) {
     promise,
     new Promise((_, reject) =>
       setTimeout(() => reject(new Error(`Firebase read timed out after ${timeoutMs}ms`)), timeoutMs)
+    )
+  ]);
+}
+
+function safeFirebaseWrite(promise, timeoutMs = 4000) {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) =>
+      setTimeout(() => reject(new Error(`Firebase write timed out after ${timeoutMs}ms`)), timeoutMs)
     )
   ]);
 }
@@ -146,7 +173,7 @@ async function saveRawMessage(msgData) {
   const fb = getFirebaseDB();
   if (fb) {
     try {
-      await fb.ref(`stocks/raw_messages/${id}`).set(record);
+      await safeFirebaseWrite(fb.ref(`stocks/raw_messages/${id}`).set(record));
     } catch (fbErr) {
       logger.warn('Firebase raw_messages write failed, saved to local fallback', { error: fbErr.message });
     }
@@ -177,10 +204,15 @@ async function getRawMessages(limit = 60, sourceFilter = null) {
   }
 
   let list = Object.values(memoryDB.rawMessages || {});
-  const hasDeterministicWA = list.some(m => String(m.id || '').startsWith('WA_MSG_'));
-  if (hasDeterministicWA) {
-    list = list.filter(m => !String(m.id || '').startsWith('MSG_'));
-  }
+  // Deduplicate messages with identical text and timestamp
+  const seenMsgKeys = new Set();
+  list = list.filter(m => {
+    if (!m || !m.text) return false;
+    const key = `${m.timestamp || ''}_${m.text.trim().slice(0, 50)}`;
+    if (seenMsgKeys.has(key)) return false;
+    seenMsgKeys.add(key);
+    return true;
+  });
 
   if (sourceFilter) {
     const q = sourceFilter.toLowerCase();
@@ -209,7 +241,7 @@ async function saveSheetSnapshots(snapshotsMap = {}) {
   const fb = getFirebaseDB();
   if (fb) {
     try {
-      await fb.ref('stocks/sheet_snapshots').set(payload);
+      await safeFirebaseWrite(fb.ref('stocks/sheet_snapshots').set(payload), 6000);
     } catch (fbErr) {
       logger.warn('Firebase sheet_snapshots write failed, saved to local fallback', { error: fbErr.message });
     }
@@ -234,6 +266,107 @@ async function getSheetSnapshots() {
     }
   }
   return memoryDB.sheetSnapshots || {};
+}
+
+const DEFAULT_WHATSAPP_GROUPS_STATUS = {
+  'SOIC 3yr Research': {
+    groupName: 'SOIC 3yr Research',
+    lastScrapedAt: null,
+    status: 'idle',
+    totalMessagesScanned: 0,
+    signalsFound: 0,
+    lastError: null
+  },
+  'Watchlist model': {
+    groupName: 'Watchlist model',
+    lastScrapedAt: null,
+    status: 'idle',
+    totalMessagesScanned: 0,
+    signalsFound: 0,
+    lastError: null
+  }
+};
+
+/**
+ * Save per-group WhatsApp scrape status (e.g. 'SOIC 3yr Research', 'Watchlist model')
+ */
+async function saveWhatsAppScrapeStatus(statusMap = {}) {
+  if (!memoryDB.whatsappScrapeStatus) {
+    memoryDB.whatsappScrapeStatus = { ...DEFAULT_WHATSAPP_GROUPS_STATUS };
+  }
+  const updatedAt = new Date().toISOString();
+  const payload = {
+    ...DEFAULT_WHATSAPP_GROUPS_STATUS,
+    ...memoryDB.whatsappScrapeStatus,
+    ...statusMap,
+    updatedAt
+  };
+  memoryDB.whatsappScrapeStatus = payload;
+  persistLocalDB();
+
+  const fb = getFirebaseDB();
+  if (fb) {
+    try {
+      await safeFirebaseWrite(fb.ref('stocks/whatsapp_groups_status').set(payload));
+    } catch (fbErr) {
+      logger.warn('Firebase whatsapp_groups_status write failed, saved to local fallback', { error: fbErr.message });
+    }
+  }
+  return payload;
+}
+
+/**
+ * Retrieve per-group WhatsApp scrape status
+ */
+async function getWhatsAppScrapeStatus() {
+  if (!memoryDB.whatsappScrapeStatus) {
+    memoryDB.whatsappScrapeStatus = { ...DEFAULT_WHATSAPP_GROUPS_STATUS };
+  }
+  const fb = getFirebaseDB();
+  if (fb) {
+    try {
+      const snap = await safeFirebaseRead(fb.ref('stocks/whatsapp_groups_status').once('value'), 2500);
+      const val = snap ? snap.val() : null;
+      if (val && typeof val === 'object') {
+        memoryDB.whatsappScrapeStatus = { ...DEFAULT_WHATSAPP_GROUPS_STATUS, ...memoryDB.whatsappScrapeStatus, ...val };
+      }
+    } catch (e) {
+      logger.warn('Could not read whatsapp_groups_status from Firebase, returning memory cache', { error: e.message });
+    }
+  }
+
+  // Retrieve current database metrics so UI displays stored data even when live port scraper is idle
+  const allSignals = Object.values(memoryDB.signals || {});
+  const soicSignals = allSignals.filter(s => s.whatsappGroup === 'SOIC' || (s.source && s.source.toLowerCase().includes('soic')));
+  const watchlistSignals = allSignals.filter(s => s.whatsappGroup === 'Watchlist' || (s.source && s.source.toLowerCase().includes('watchlist')));
+
+  const rawMsgs = Object.values(memoryDB.rawMessages || {});
+  const soicMsgs = rawMsgs.filter(m => m.source?.toLowerCase().includes('soic') || m.chatTitle?.toLowerCase().includes('soic'));
+  const watchlistMsgs = rawMsgs.filter(m => m.source?.toLowerCase().includes('watchlist') || m.chatTitle?.toLowerCase().includes('watchlist'));
+
+  const statusMap = {
+    ...memoryDB.whatsappScrapeStatus,
+    'SOIC 3yr Research': {
+      groupName: 'SOIC 3yr Research',
+      lastScrapedAt: memoryDB.whatsappScrapeStatus['SOIC 3yr Research']?.lastScrapedAt || new Date().toISOString(),
+      status: soicSignals.length > 0 ? 'success' : (memoryDB.whatsappScrapeStatus['SOIC 3yr Research']?.status || 'idle'),
+      totalMessagesScanned: Math.max(soicMsgs.length, soicSignals.length),
+      signalsFound: soicSignals.length,
+      lastError: soicSignals.length > 0 ? null : memoryDB.whatsappScrapeStatus['SOIC 3yr Research']?.lastError,
+      latestMessage: soicSignals[0]?.rawText || memoryDB.whatsappScrapeStatus['SOIC 3yr Research']?.latestMessage || null
+    },
+    'Watchlist model': {
+      groupName: 'Watchlist model',
+      lastScrapedAt: memoryDB.whatsappScrapeStatus['Watchlist model']?.lastScrapedAt || new Date().toISOString(),
+      status: watchlistSignals.length > 0 ? 'success' : (memoryDB.whatsappScrapeStatus['Watchlist model']?.status || 'idle'),
+      totalMessagesScanned: Math.max(watchlistMsgs.length, watchlistSignals.length),
+      signalsFound: watchlistSignals.length,
+      lastError: watchlistSignals.length > 0 ? null : memoryDB.whatsappScrapeStatus['Watchlist model']?.lastError,
+      latestMessage: watchlistSignals[0]?.rawText || memoryDB.whatsappScrapeStatus['Watchlist model']?.latestMessage || null
+    }
+  };
+
+  return statusMap;
 }
 
 /**
@@ -334,7 +467,14 @@ function getWhatsAppStockStates(signals) {
 function getDeterministicSignalId(sig) {
   const sym = (sig.symbol || '').toUpperCase().trim().replace(/[^A-Z0-9_-]/g, '');
   const src = (sig.source || '').toLowerCase();
-  if (src.includes('whatsapp')) return `WA_SOIC_${sym}`;
+  const grp = (sig.whatsappGroup || sig.sourceGroup || '').toLowerCase();
+
+  if (src.includes('whatsapp') || grp) {
+    if (grp === 'watchlist' || src.includes('watchlist model') || src.includes('wa_watchlist')) {
+      return `WA_WATCHLIST_${sym}`;
+    }
+    return `WA_SOIC_${sym}`;
+  }
   if (src.includes('watchlist')) return `GS_WATCHLIST_${sym}`;
   if (src.includes('stock list')) return `GS_STOCKLIST_${sym}`;
   if (src.includes('telegram')) return `TG_${sym}`;
@@ -355,7 +495,9 @@ async function saveSignals(signals) {
     if (!sig.symbol) continue;
     const sym = (sig.symbol || '').toUpperCase().trim();
     if (isBogusTicker(sym)) continue;
-    if ((sig.source || '').includes('Deals Global') || /loot|flipkart|amazon|combo\s+pack|\bmrp\s*:/i.test(sig.rawText || '')) continue;
+    const src = (sig.source || '').toLowerCase();
+    const grp = (sig.whatsappGroup || sig.sourceGroup || '').toLowerCase();
+    if (src.includes('deals global') || /loot|flipkart|amazon|combo\s+pack|\bmrp\s*:/i.test(sig.rawText || '')) continue;
 
     const id = getDeterministicSignalId(sig);
     const priority = sig.sourcePriority || getSourcePriority(sig.source);
@@ -417,6 +559,24 @@ async function saveSignals(signals) {
     const prevStatus = existing ? existing.status : null;
     const isStateChanged = Boolean(existing && prevStatus && newStatus && prevStatus !== newStatus);
 
+    const resolvedGroup = sig.whatsappGroup || sig.sourceGroup || 
+      (grp === 'watchlist' || src.includes('watchlist') ? 'Watchlist' : 
+      (grp === 'soic' || src.includes('soic') ? 'SOIC' : 
+      (src.includes('stock list') ? 'Stock list' : (existing ? (existing.whatsappGroup || existing.sourceGroup) : null))));
+
+    const resolvedSourceLabel = sig.sourceLabel || 
+      (resolvedGroup === 'Watchlist' ? 'WhatsApp (Watchlist)' : 
+      (resolvedGroup === 'SOIC' ? 'WhatsApp (SOIC)' : 
+      (isSourceOfTruth ? 'WhatsApp (Source of Truth)' : (priority === 2 ? 'Google Sheet (Secondary)' : 'Telegram'))));
+
+    const isSafeZoneNow = (!isExpired && (
+      (finalAction === 'BUY' && (newStatus === 'IN_BUY_RANGE' || (finalEntryMax && sig.currentCMP && sig.currentCMP <= finalEntryMax))) ||
+      ((finalAction === 'SELL' || finalAction === 'EXIT' || finalAction === 'COMPLETE_EXIT' || finalAction === 'PARTIAL_EXIT') && (newStatus === 'TRIGGERED' || (finalEntryPrice && sig.currentCMP && sig.currentCMP >= finalEntryPrice)))
+    ));
+
+    const lastCrossedAt = sig.lastCrossedAt || (existing ? existing.lastCrossedAt : null) || (isSafeZoneNow ? (existing ? (existing.lastStatusChangedAt || existing.updatedAt) : new Date().toISOString()) : null);
+    const crossType = sig.crossType || (existing ? existing.crossType : null) || (isSafeZoneNow ? (finalAction === 'BUY' ? 'BUY_SAFE_ZONE' : 'EXIT_SAFE_ZONE') : null);
+
     const record = {
       ...(existing || {}),
       ...sig,
@@ -424,7 +584,13 @@ async function saveSignals(signals) {
       symbol: sym,
       sourcePriority: priority,
       isSourceOfTruth,
-      sourceLabel: isSourceOfTruth ? 'WhatsApp (Source of Truth)' : (priority === 2 ? 'Google Sheet (Secondary)' : 'Telegram'),
+      whatsappGroup: resolvedGroup,
+      sourceGroup: resolvedGroup,
+      sourceLabel: resolvedSourceLabel,
+      callType: sig.callType || (existing ? existing.callType : (resolvedGroup === 'Watchlist' ? 'LONG_TERM' : 'SWING')),
+      conviction: sig.conviction !== undefined ? sig.conviction : (existing ? existing.conviction : null),
+      marketScope: sig.marketScope || (existing ? existing.marketScope : 'INDIA'),
+      timeHorizon: sig.timeHorizon || (existing ? existing.timeHorizon : null),
       entryPrice: finalEntryPrice !== undefined && finalEntryPrice !== null ? finalEntryPrice : (existing ? existing.entryPrice : null),
       entryMax: finalEntryMax !== undefined && finalEntryMax !== null ? finalEntryMax : (existing ? existing.entryMax : null),
       action: finalAction || (existing ? existing.action : 'BUY'),
@@ -439,6 +605,9 @@ async function saveSignals(signals) {
       lastNotifiedStatus: sig.lastNotifiedStatus || (existing ? existing.lastNotifiedStatus : null),
       lastNotifiedAt: sig.lastNotifiedAt || (existing ? existing.lastNotifiedAt : null),
       lastNotifiedMsgHash: sig.lastNotifiedMsgHash || (existing ? existing.lastNotifiedMsgHash : null),
+      lastCrossedAt,
+      crossType,
+      isSafeZone: isSafeZoneNow,
       isExpired,
       isReinitiated,
       currentCMP: sig.currentCMP || (existing ? existing.currentCMP : null),
@@ -550,7 +719,7 @@ async function getAllSignals(filters = {}) {
       if (val) {
         // Detect legacy duplicate keys or timestamped keys in Firebase
         const rawList = Object.values(val);
-        const hasLegacyDuplicates = rawList.length > 85 || Object.keys(val).some(k => k.match(/_\d{10,}/));
+        const hasLegacyDuplicates = Object.keys(val).some(k => /_\d{10,}/.test(k) || /^STOCK_\d+/.test(k));
         if (hasLegacyDuplicates) {
           logger.info(`Deduplicating ${rawList.length} Firebase signals to deterministic canonical IDs...`);
           const canonicalMap = {};
@@ -685,18 +854,45 @@ async function getAllSignals(filters = {}) {
       firebaseUpdates[`stocks/signals/${s.id}/isReinitiated`] = isReinitiated;
     }
 
+    const resolvedGroup = s.whatsappGroup || s.sourceGroup ||
+      (s.id?.startsWith('WA_WATCHLIST_') ? 'Watchlist' :
+      (s.id?.startsWith('WA_SOIC_') ? 'SOIC' :
+      (s.source?.toLowerCase().includes('watchlist') ? 'Watchlist' :
+      (s.source?.toLowerCase().includes('soic') ? 'SOIC' : null))));
+
+    const resolvedSourceLabel = s.sourceLabel && !s.sourceLabel.includes('Source of Truth') ? s.sourceLabel :
+      (resolvedGroup ? `WhatsApp (${resolvedGroup})` : (isTruth ? 'WhatsApp (Source of Truth)' : (s.source?.includes('Watchlist') ? 'Google Sheet: Watchlist' : s.source?.includes('Stock list') ? 'Google Sheet: Stock list' : s.source)));
+
+    const isSafeZoneNow = (!isExpired && (
+      (s.action === 'BUY' && (status === 'IN_BUY_RANGE' || (entryMax && s.currentCMP && s.currentCMP <= entryMax))) ||
+      ((s.action === 'SELL' || s.action === 'EXIT' || s.action === 'COMPLETE_EXIT' || s.action === 'PARTIAL_EXIT') && (status === 'TRIGGERED' || (entryPrice && s.currentCMP && s.currentCMP >= entryPrice)))
+    ));
+
+    const lastCrossedAt = s.lastCrossedAt || (isSafeZoneNow ? (s.lastStatusChangedAt || s.cmpUpdatedAt || s.updatedAt || s.timestamp) : null);
+    const crossType = s.crossType || (isSafeZoneNow ? (s.action === 'BUY' ? 'BUY_SAFE_ZONE' : 'EXIT_SAFE_ZONE') : null);
+
     return {
       ...s,
       symbol: sym,
       sourcePriority: prio,
       isSourceOfTruth: isTruth,
+      whatsappGroup: resolvedGroup,
+      sourceGroup: resolvedGroup,
+      sourceLabel: resolvedSourceLabel,
+      callType: s.callType || (resolvedGroup === 'Watchlist' ? 'LONG_TERM' : 'SWING'),
+      conviction: s.conviction || null,
+      marketScope: s.marketScope || 'INDIA',
+      timeHorizon: s.timeHorizon || null,
       entryPrice: entryPrice ?? null,
       entryMax: entryMax ?? null,
       status: status || 'ACTIVE',
       statusReason: statusReason || null,
       pnlPercent,
       isExpired,
-      isReinitiated
+      isReinitiated,
+      isSafeZone: isSafeZoneNow,
+      lastCrossedAt,
+      crossType
     };
   });
 
@@ -714,13 +910,25 @@ async function getAllSignals(filters = {}) {
 
     const sourcesBreakdown = group.map(sib => {
       const isWA = sib.isSourceOfTruth || (sib.source && sib.source.toLowerCase().includes('whatsapp'));
+      const grp = sib.whatsappGroup || sib.sourceGroup || 
+        (sib.id?.startsWith('WA_WATCHLIST_') ? 'Watchlist' : 
+        (sib.id?.startsWith('WA_SOIC_') ? 'SOIC' : 
+        (sib.source?.toLowerCase().includes('watchlist') ? 'Watchlist' : 
+        (sib.source?.toLowerCase().includes('soic') ? 'SOIC' : null))));
+      const sLabel = sib.sourceLabel || (grp ? `WhatsApp (${grp})` : (isWA ? 'WhatsApp (Source of Truth)' : (sib.source?.includes('Watchlist') ? 'Google Sheet: Watchlist' : sib.source?.includes('Stock list') ? 'Google Sheet: Stock list' : sib.source)));
       return {
         id: sib.id,
         symbol: sym,
         companyName: sib.companyName || sym,
         source: sib.source,
-        sourceLabel: isWA ? 'WhatsApp (Source of Truth)' : (sib.source?.includes('Watchlist') ? 'Google Sheet: Watchlist' : sib.source?.includes('Stock list') ? 'Google Sheet: Stock list' : sib.sourceLabel || sib.source),
+        sourceLabel: sLabel,
         sourceType: isWA ? 'whatsapp' : (sib.source?.toLowerCase().includes('sheet') ? 'google_sheet' : 'telegram'),
+        whatsappGroup: grp,
+        sourceGroup: grp,
+        callType: sib.callType || (grp === 'Watchlist' ? 'LONG_TERM' : 'SWING'),
+        conviction: sib.conviction || null,
+        marketScope: sib.marketScope || 'INDIA',
+        timeHorizon: sib.timeHorizon || null,
         action: sib.action,
         price: sib.entryPrice || sib.entryMax || sib.target1,
         rating: sib.rating,
@@ -760,8 +968,21 @@ async function getAllSignals(filters = {}) {
       || group.find(s => s.source?.toLowerCase().includes('watchlist'))
       || group[0];
 
+    const resolvedPrimaryGroup = primarySignal.whatsappGroup || primarySignal.sourceGroup ||
+      (primarySignal.id?.startsWith('WA_WATCHLIST_') ? 'Watchlist' : 
+      (primarySignal.id?.startsWith('WA_SOIC_') ? 'SOIC' : 
+      (primarySignal.source?.toLowerCase().includes('watchlist') ? 'Watchlist' : 
+      (primarySignal.source?.toLowerCase().includes('soic') ? 'SOIC' : null))));
+
     consolidatedList.push({
       ...primarySignal,
+      whatsappGroup: resolvedPrimaryGroup,
+      sourceGroup: resolvedPrimaryGroup,
+      sourceLabel: primarySignal.sourceLabel || (resolvedPrimaryGroup ? `WhatsApp (${resolvedPrimaryGroup})` : primarySignal.source),
+      callType: primarySignal.callType || (resolvedPrimaryGroup === 'Watchlist' ? 'LONG_TERM' : 'SWING'),
+      conviction: primarySignal.conviction || null,
+      marketScope: primarySignal.marketScope || 'INDIA',
+      timeHorizon: primarySignal.timeHorizon || null,
       hasMultipleSources,
       sourcesBreakdown,
       sourceOfTruth: waCall ? 'WhatsApp' : null,
@@ -977,8 +1198,12 @@ async function saveBestInsights(insights) {
   const fb = getFirebaseDB();
   if (fb) {
     try {
-      await fb.ref('stocks/insights').set(insights);
-    } catch (e) {}
+      // Deep sanitize to prevent Firebase "value argument contains undefined" rejection
+      const sanitized = JSON.parse(JSON.stringify(insights || []));
+      await safeFirebaseWrite(fb.ref('stocks/insights').set(sanitized));
+    } catch (e) {
+      logger.warn('Failed to sync best insights to Firebase RTDB', { error: e.message });
+    }
   }
   return insights;
 }
@@ -1082,6 +1307,8 @@ module.exports = {
   getRawMessages,
   saveSheetSnapshots,
   getSheetSnapshots,
+  saveWhatsAppScrapeStatus,
+  getWhatsAppScrapeStatus,
   saveSignals,
   getAllSignals,
   updateSignal,

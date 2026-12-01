@@ -10,6 +10,7 @@ const {
   saveSignals,
   getRawMessages,
   getSheetSnapshots,
+  getWhatsAppScrapeStatus,
   memoryDB
 } = require('../../../database/stocksMultiDB');
 const { getLiveQuote, resolveSignalTickerAndQuote } = require('../../../services/marketQuoteService');
@@ -23,6 +24,7 @@ const {
 } = require('../../../services/stockAlertNotificationService');
 const { 
   refreshQuotesNow, 
+  refreshPrioritizedQuotesNow,
   startAutoRefresher, 
   stopAutoRefresher, 
   getRefresherStatus 
@@ -103,16 +105,35 @@ router.get('/equity/insights', async (req, res, next) => {
 
 /**
  * POST /api/stocks/equity/extract-whatsapp
- * Trigger live extraction from WhatsApp Web active chat on Chrome port 9223 (or custom)
+ * Trigger live extraction from WhatsApp Web for target groups (SOIC 3yr Research & Watchlist model)
  */
 router.post('/equity/extract-whatsapp', async (req, res, next) => {
   try {
-    const { extractActiveWhatsAppChat } = require('../../../services/whatsappLiveExtractor');
+    const { extractMultipleWhatsAppChats } = require('../../../services/whatsappLiveExtractor');
     const port = req.body.port ? parseInt(req.body.port, 10) : 9223;
-    const result = await extractActiveWhatsAppChat({ port });
+    const groups = req.body.groups && Array.isArray(req.body.groups) ? req.body.groups : undefined;
+    const result = await extractMultipleWhatsAppChats({ port, groups });
     res.json(result);
   } catch (error) {
-    logger.error('Error in WhatsApp live extraction endpoint', { error: error.message });
+    logger.error('Error in WhatsApp multi-group extraction endpoint', { error: error.message });
+    next(error);
+  }
+});
+
+/**
+ * GET /api/stocks/equity/whatsapp-groups-status
+ * Get the latest scrape timestamp and metadata for WhatsApp groups (SOIC 3yr Research & Watchlist model)
+ */
+router.get('/equity/whatsapp-groups-status', async (req, res, next) => {
+  try {
+    const status = await getWhatsAppScrapeStatus();
+    res.json({
+      success: true,
+      data: status,
+      timestamp: new Date().toISOString()
+    });
+  } catch (error) {
+    logger.error('Error fetching WhatsApp groups status', { error: error.message });
     next(error);
   }
 });
@@ -461,7 +482,10 @@ router.get('/', async (req, res, next) => {
 router.post('/equity/refresh-quotes', async (req, res, next) => {
   try {
     const force = req.body?.force !== false;
-    const result = await refreshQuotesNow(force);
+    const prioritized = req.body?.prioritized === true || req.query?.prioritized === 'true';
+    const result = prioritized 
+      ? await refreshPrioritizedQuotesNow(force)
+      : await refreshQuotesNow(force);
     res.json({
       success: result.status === 'success',
       data: result
@@ -650,7 +674,52 @@ router.post('/scheduler/start', (req, res) => {
  */
 router.post('/scheduler/stop', (req, res) => {
   const result = stopMasterScheduler();
-  res.json(result);
+  res.json({
+    ...result,
+    isMasterActive: true,
+    message: 'Stocks Master Scheduler is permanently locked in Always-Active mode.'
+  });
+});
+
+/**
+ * POST /api/stocks/sync-trigger (and alias /equity/sync-trigger)
+ * Webhook/trigger endpoint called whenever local scripts (e.g. WhatsApp/Sheets 9223 extractors)
+ * push fresh advisory or holdings data to Firebase RTDB.
+ * Forces server to instantly:
+ * 1. Reload signals from Firebase RTDB
+ * 2. Run high-frequency CMP quote updates for active holdings
+ * 3. Evaluate user portfolio alerts and dispatch Telegram alerts if thresholds met
+ */
+router.post(['/sync-trigger', '/equity/sync-trigger'], async (req, res) => {
+  try {
+    logger.info('⚡ Stocks Sync Trigger received from local extractor/webhook. Initiating immediate synchronization...');
+    
+    // 1. Trigger CMP refresher for all stocks
+    const { runCMPRefresherJob } = require('../../../services/stocksMasterScheduler');
+    const refreshResult = await runCMPRefresherJob();
+    
+    // 2. Evaluate User Portfolio Alerts across all registered users
+    let evaluatedUsers = 0;
+    try {
+      const { evaluateAllUserPortfolios } = require('../../../services/userPortfolioAlertService');
+      const evalRes = await evaluateAllUserPortfolios({ forceCheck: true });
+      evaluatedUsers = evalRes?.evaluatedCount || 0;
+    } catch (e) {
+      logger.warn('Portfolio alert evaluation during sync-trigger warning:', e.message);
+    }
+
+    res.json({
+      success: true,
+      timestamp: new Date().toISOString(),
+      message: 'Immediate market synchronization complete',
+      cmpRefreshed: refreshResult?.refreshedCount || 0,
+      portfoliosEvaluated: evaluatedUsers,
+      schedulerState: getSchedulerState()
+    });
+  } catch (err) {
+    logger.error('Error handling stocks sync-trigger', { error: err.message });
+    res.status(500).json({ success: false, error: err.message });
+  }
 });
 
 /**
@@ -686,6 +755,456 @@ router.post('/scheduler/trigger-sheets', async (req, res) => {
     res.json({ success: true, state: getSchedulerState() });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// USER PORTFOLIO & PERSONALIZED STRATEGY ALERTS ENDPOINTS
+// ─────────────────────────────────────────────────────────────────────────────
+
+const {
+  getUserPortfolio,
+  createUserPortfolio,
+  saveUserPortfolio,
+  updateStrategySettings,
+  addOrUpdateHolding,
+  deleteHolding,
+  bulkImportHoldings,
+  getAllUserPortfolios,
+  getUserFavorites,
+  toggleUserFavorite,
+  setUserFavorites,
+  setStockSaturation
+} = require('../../../database/userPortfolioDB');
+const { evaluateUserPortfolio } = require('../../../services/userPortfolioAlertService');
+const { parseBrokerExcel } = require('../../../services/brokerExcelParser');
+const { sendWhatsAppDirectMessage } = require('../../../services/whatsappStockAlertService');
+
+/**
+ * GET /api/stocks/portfolio/users
+ * List all known user portfolios across all devices (Firebase RTDB synced)
+ */
+router.get('/portfolio/users', async (req, res) => {
+  try {
+    const forceSync = req.query.sync === 'true' || req.query.sync === true;
+    const portfolios = await getAllUserPortfolios({ forceRemoteSync: forceSync });
+    const list = (portfolios || []).map(p => ({
+      userId: p.userId,
+      telegramUsername: p.strategySettings?.telegramUsername || p.telegram?.username || '',
+      holdingsCount: (p.holdings || []).length,
+      favoritesCount: (p.favorites || []).length,
+      mode: p.strategySettings?.portfolioMode || 'RIGOROUS',
+      notificationScope: p.strategySettings?.notificationScope || 'ALL',
+      saturationAmount: p.strategySettings?.defaultStockSaturation || 30000,
+      updatedAt: p.updatedAt
+    }));
+    res.json({ success: true, count: list.length, data: list });
+  } catch (error) {
+    logger.error('Error listing user portfolios:', { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/stocks/portfolio/users
+ * Register or sync a user profile across devices via Firebase RTDB
+ */
+router.post('/portfolio/users', async (req, res) => {
+  try {
+    const { userId, dematAccounts, strategySettings, telegram } = req.body;
+    if (!userId || !String(userId).trim()) {
+      return res.status(400).json({ success: false, error: 'User ID is required' });
+    }
+    const cleanId = String(userId).trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+    const created = await createUserPortfolio(cleanId, { dematAccounts, strategySettings, telegram });
+    res.json({
+      success: true,
+      data: {
+        userId: created.userId,
+        holdingsCount: (created.holdings || []).length,
+        strategySettings: created.strategySettings,
+        updatedAt: created.updatedAt
+      },
+      message: `User profile "${cleanId}" successfully created and synced to cloud.`
+    });
+  } catch (error) {
+    logger.error('Error creating user profile:', { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * GET /api/stocks/portfolio
+ * Get user's stock portfolio, holdings, Demat accounts, and strategy settings
+ */
+router.get('/portfolio', async (req, res) => {
+  try {
+    const userId = req.query.userId || req.query.user || req.headers['x-user-id'] || 'default_user';
+    const forceSync = req.query.sync === 'true' || req.query.sync === true;
+    const portfolio = await getUserPortfolio(userId, { forceRemoteSync: forceSync });
+    res.json({
+      success: true,
+      data: portfolio,
+      syncedAt: portfolio.updatedAt
+    });
+  } catch (error) {
+    logger.error('Error fetching user portfolio:', { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/stocks/portfolio/settings
+ * Update strategy settings, WhatsApp & Telegram configuration for user
+ */
+router.post('/portfolio/settings', async (req, res) => {
+  try {
+    const { userId = 'default_user', telegram, whatsapp, strategySettings, dematAccounts } = req.body;
+    const updates = {};
+    if (telegram) updates.telegram = telegram;
+    if (whatsapp) updates.whatsapp = whatsapp;
+    if (dematAccounts && Array.isArray(dematAccounts)) updates.dematAccounts = dematAccounts;
+
+    let saved = await saveUserPortfolio(userId, updates);
+    if (strategySettings) {
+      saved = await updateStrategySettings(userId, strategySettings);
+    }
+
+    res.json({
+      success: true,
+      data: saved,
+      message: 'Portfolio settings updated successfully.'
+    });
+  } catch (error) {
+    logger.error('Error updating portfolio settings:', { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/stocks/portfolio/test-telegram
+ * Dispatch a live test notification to user's Telegram
+ */
+router.post('/portfolio/test-telegram', async (req, res) => {
+  try {
+    const { userId = 'default_user', chatId, username } = req.body;
+    const portfolio = await getUserPortfolio(userId);
+    const targetChatId = chatId || portfolio.telegram?.chatId || portfolio.strategySettings?.telegramChatId;
+
+    if (!targetChatId) {
+      return res.status(400).json({
+        success: false,
+        error: 'No Telegram Chat ID found. Please click "Connect Telegram Bot" or tap Start in @all1appbot first!'
+      });
+    }
+
+    const testText = `🔔 *[TEST ALERT] DealsOptimised Stock Alerts Hub*\n` +
+      `━━━━━━━━━━━━━━━━━━━━\n` +
+      `Hello! Your 1-to-1 Telegram alerts are working perfectly.\n\n` +
+      `• *Linked User*: \`${userId}\`\n` +
+      `• *Chat ID*: \`${targetChatId}\`\n` +
+      `• *Channels Active*: 🟢 Buy Dips • 🎯 Profit Targets • 🚨 Advisory Exits\n` +
+      `━━━━━━━━━━━━━━━━━━━━\n` +
+      `🕒 _${new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' })} IST_`;
+
+    const result = await sendRawTelegramMessage(targetChatId, testText);
+    res.json({
+      success: result.success,
+      message: result.success ? `Test Telegram message sent to Chat ID ${targetChatId}!` : 'Failed sending Telegram test',
+      result
+    });
+  } catch (error) {
+    logger.error('Error testing Telegram alert:', { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/stocks/portfolio/test-whatsapp
+ * Dispatch a live test notification to user's WhatsApp via local Chrome
+ */
+router.post('/portfolio/test-whatsapp', async (req, res) => {
+  try {
+    const { userId = 'default_user', phone } = req.body;
+    const portfolio = await getUserPortfolio(userId);
+    const targetPhone = phone || portfolio.strategySettings?.whatsappPhone || portfolio.whatsapp?.phone;
+
+    if (!targetPhone) {
+      return res.status(400).json({
+        success: false,
+        error: 'No WhatsApp phone number provided. Please enter your WhatsApp number (e.g. 919951797149).'
+      });
+    }
+
+    const testText = `🔔 *[TEST ALERT] DealsOptimised Stock Alerts Hub*\n` +
+      `━━━━━━━━━━━━━━━━━━━━\n` +
+      `Hello! Your WhatsApp stock notifications are active and ready.\n\n` +
+      `• *Linked User*: ${userId}\n` +
+      `• *Anti-Spam*: Active (6h cooldown per stock • Max 5 alerts/day)\n` +
+      `• *Channels Active*: 🟢 Buy Dips • 🎯 Profit Targets • 🚨 Advisory Exits\n` +
+      `━━━━━━━━━━━━━━━━━━━━\n` +
+      `🕒 _${new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' })} IST_`;
+
+    const result = await sendWhatsAppDirectMessage(targetPhone, testText);
+    res.json({
+      success: true,
+      message: `Test WhatsApp message sent to ${targetPhone}!`,
+      result
+    });
+  } catch (error) {
+    logger.error('Error testing WhatsApp alert:', { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/stocks/portfolio/saturation
+ * Set custom saturation point for a specific stock
+ */
+router.post('/portfolio/saturation', async (req, res) => {
+  try {
+    const { userId = 'default_user', symbol, saturationAmount } = req.body;
+    if (!symbol) {
+      return res.status(400).json({ success: false, error: 'Stock symbol is required.' });
+    }
+    const saved = await setStockSaturation(userId, symbol, saturationAmount);
+    res.json({
+      success: true,
+      data: saved.strategySettings,
+      message: `Updated saturation point for ${symbol} to ₹${saturationAmount}`
+    });
+  } catch (error) {
+    logger.error('Error setting stock saturation:', { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/stocks/portfolio/holdings
+ * Add or update a stock holding
+ */
+router.post('/portfolio/holdings', async (req, res) => {
+  try {
+    const { userId = 'default_user', holding } = req.body;
+    if (!holding || !holding.symbol) {
+      return res.status(400).json({ success: false, error: 'Stock symbol is required.' });
+    }
+
+    const saved = await addOrUpdateHolding(userId, holding);
+    res.json({
+      success: true,
+      data: saved,
+      message: `Holding for ${holding.symbol} saved successfully.`
+    });
+  } catch (error) {
+    logger.error('Error saving holding:', { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * DELETE /api/stocks/portfolio/holdings/:id
+ * Delete a stock holding
+ */
+router.delete('/portfolio/holdings/:id', async (req, res) => {
+  try {
+    const userId = req.query.userId || req.query.user || req.headers['x-user-id'] || 'default_user';
+    const holdingId = req.params.id;
+
+    const saved = await deleteHolding(userId, holdingId);
+    res.json({
+      success: true,
+      data: saved,
+      message: 'Holding deleted successfully.'
+    });
+  } catch (error) {
+    logger.error('Error deleting holding:', { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/stocks/portfolio/parse-excel
+ * Parse uploaded Zerodha / Broker Excel or CSV file without modifying portfolio (Preview mode)
+ */
+router.post('/portfolio/parse-excel', async (req, res) => {
+  try {
+    const { fileBase64, fileName, dematAccount, rawText, filePath } = req.body;
+    let input = fileBase64 || rawText || filePath;
+    if (!input) {
+      return res.status(400).json({ success: false, error: 'No file data provided (expected fileBase64, rawText, or filePath).' });
+    }
+
+    const result = parseBrokerExcel(input, { dematAccount, fileName });
+    res.json({
+      success: true,
+      ...result,
+      message: `Extracted ${result.totalHoldings} holdings from ${result.brokerDetected} Excel.`
+    });
+  } catch (error) {
+    logger.error('Error parsing broker Excel:', { error: error.message });
+    res.status(400).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/stocks/portfolio/upload-excel
+ * Parse and immediately import Zerodha / Broker Excel holdings into user's portfolio
+ */
+router.post('/portfolio/upload-excel', async (req, res) => {
+  try {
+    const { userId = 'default_user', fileBase64, fileName, dematAccount, replaceExisting = false, rawText, filePath } = req.body;
+    let input = fileBase64 || rawText || filePath;
+    if (!input) {
+      return res.status(400).json({ success: false, error: 'No file data provided (expected fileBase64, rawText, or filePath).' });
+    }
+
+    const parseResult = parseBrokerExcel(input, { dematAccount, fileName });
+    const importResult = await bulkImportHoldings(userId, parseResult.holdings, replaceExisting);
+
+    // Trigger instant evaluation in background
+    evaluateUserPortfolio(userId, { dispatchTelegram: false, forceCheck: true }).catch(() => {});
+
+    res.json({
+      success: true,
+      brokerDetected: parseResult.brokerDetected,
+      sheetName: parseResult.sheetName,
+      extractedHoldings: parseResult.totalHoldings,
+      totalInvested: parseResult.totalInvested,
+      totalCurrentValue: parseResult.totalCurrentValue,
+      totalPnl: parseResult.totalPnl,
+      totalPnlPercent: parseResult.totalPnlPercent,
+      importResult,
+      firebaseSynced: importResult.firebaseSynced,
+      message: `Successfully extracted and imported ${importResult.importedCount} holdings from ${parseResult.brokerDetected} Excel (Cloud Database Synced: ${importResult.firebaseSynced ? 'YES' : 'Local Only'}).`
+    });
+  } catch (error) {
+    logger.error('Error uploading broker Excel:', { error: error.message });
+    res.status(400).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/stocks/portfolio/bulk-import
+ * Bulk import holdings from Excel/CSV parsed records
+ */
+router.post('/portfolio/bulk-import', async (req, res) => {
+  try {
+    const { userId = 'default_user', holdings = [], replaceExisting = false } = req.body;
+    if (!Array.isArray(holdings) || holdings.length === 0) {
+      return res.status(400).json({ success: false, error: 'Holdings array cannot be empty.' });
+    }
+
+    const result = await bulkImportHoldings(userId, holdings, replaceExisting);
+    res.json({
+      success: true,
+      ...result,
+      firebaseSynced: result.firebaseSynced,
+      message: `Successfully imported ${result.importedCount} holdings (Cloud Database Synced: ${result.firebaseSynced ? 'YES' : 'Local Only'}).`
+    });
+  } catch (error) {
+    logger.error('Error bulk importing holdings:', { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * GET /api/stocks/portfolio/insights
+ * Real-time evaluation of user holdings against live CMP and scraped multi-source insights
+ */
+router.get('/portfolio/insights', async (req, res) => {
+  try {
+    const userId = req.query.userId || req.query.user || req.headers['x-user-id'] || 'default_user';
+    const evaluation = await evaluateUserPortfolio(userId, { dispatchTelegram: false, forceCheck: false });
+    res.json({
+      success: true,
+      data: evaluation
+    });
+  } catch (error) {
+    logger.error('Error evaluating portfolio insights:', { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/stocks/portfolio/evaluate-alerts
+ * Trigger evaluation and dispatch personal Telegram & WhatsApp notifications for buy dips or profit targets
+ */
+router.post('/portfolio/evaluate-alerts', async (req, res) => {
+  try {
+    const { userId = 'default_user', forceCheck = false, dispatchWhatsapp = true } = req.body;
+    const evaluation = await evaluateUserPortfolio(userId, { 
+      dispatchTelegram: true, 
+      dispatchWhatsapp: Boolean(dispatchWhatsapp),
+      forceCheck: Boolean(forceCheck) 
+    });
+    res.json({
+      success: true,
+      data: evaluation,
+      message: `Evaluated ${evaluation.aggregatedPositions?.length || 0} stocks. ${evaluation.triggeredAlerts?.length || 0} alerts evaluated.`
+    });
+  } catch (error) {
+    logger.error('Error triggering portfolio alerts:', { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * GET /api/stocks/favorites
+ * Get favorite stock symbols for a user
+ */
+router.get('/favorites', async (req, res) => {
+  try {
+    const userId = req.query.userId || req.query.user || req.headers['x-user-id'] || 'default_user';
+    const favorites = await getUserFavorites(userId);
+    res.json({
+      success: true,
+      data: favorites
+    });
+  } catch (error) {
+    logger.error('Error fetching user favorites:', { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/stocks/favorites/toggle
+ * Toggle favorite status of a stock symbol
+ */
+router.post('/favorites/toggle', async (req, res) => {
+  try {
+    const { userId = 'default_user', symbol } = req.body;
+    if (!symbol) {
+      return res.status(400).json({ success: false, error: 'Stock symbol is required.' });
+    }
+    const result = await toggleUserFavorite(userId, symbol);
+    res.json({
+      success: true,
+      data: result,
+      message: result.isFavorite ? `Added ${result.symbol} to watchlist favorites.` : `Removed ${result.symbol} from watchlist favorites.`
+    });
+  } catch (error) {
+    logger.error('Error toggling stock favorite:', { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/stocks/favorites
+ * Set complete favorites list for a user
+ */
+router.post('/favorites', async (req, res) => {
+  try {
+    const { userId = 'default_user', favorites = [] } = req.body;
+    const result = await setUserFavorites(userId, favorites);
+    res.json({
+      success: true,
+      data: result.favorites,
+      message: 'Favorites updated successfully.'
+    });
+  } catch (error) {
+    logger.error('Error setting favorites:', { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
   }
 });
 

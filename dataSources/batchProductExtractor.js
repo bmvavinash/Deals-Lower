@@ -10,9 +10,6 @@ const { findMatchingHierarchy, generateHierarchicalKey } = require('../config/ca
 const { DynamicCategoryExtractor } = require('../utils/dynamicCategoryExtractor');
 const { missingDetailsTracker } = require('../utils/missingDetailsTracker');
 const { storeMap } = require('../config/const');
-// #region agent log
-fetch('http://127.0.0.1:7243/ingest/3efbc81e-9538-4d65-80a7-bcca86ddef6e',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'batchProductExtractor.js:11',message:'storeMap import check',data:{storeMap_type:typeof storeMap,storeMap_isUndefined:storeMap===undefined,storeMap_keys:storeMap?Object.keys(storeMap).join(','):'N/A'},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'B'})}).catch(()=>{});
-// #endregion
 
 // Validate storeMap at module load time
 if (!storeMap || typeof storeMap !== 'object') {
@@ -1332,19 +1329,42 @@ async function extractAndStoreFromUrl(driver, url, sourceType = 'website', categ
 			rawProducts = result.rawProducts;
 			usedPageType = result.usedPageType;
 		} catch (scrapeError) {
-			logger.error('❌ [ERROR] tryConfigs failed in extractAndStoreFromUrl', {
+			logger.warn('⚠️ [WARN] tryConfigs timed out or encountered error in extractAndStoreFromUrl, continuing gracefully', {
 				error: scrapeError.message,
-				errorStack: scrapeError.stack,
-				errorName: scrapeError.name,
 				url,
 				categoryKey,
 				platform: detectedPlatform,
 				configPath
 			});
-			throw scrapeError;
+			rawProducts = [];
+			usedPageType = 'none';
 		}
 		if (ctx) {
 			ctx.pageTypeHits[usedPageType || 'none'] = (ctx.pageTypeHits[usedPageType || 'none'] || 0) + 1;
+		}
+
+		// Single Product PDP Fallback: If grid/carousel configs found 0 products, check if URL is a single product page
+		if ((!rawProducts || rawProducts.length === 0) && driver) {
+			try {
+				const { resolvePlatformFromUrl } = require('../utils/platformUtils');
+				const storeKey = resolvePlatformFromUrl(url) || detectedPlatform;
+				let productCode = null;
+				if (storeKey && storeMap && storeMap[storeKey]?.getCode) {
+					try { productCode = storeMap[storeKey].getCode(url); } catch (_) {}
+				}
+				if (productCode) {
+					logger.info(`🔍 Single product PDP URL detected, attempting direct getProductDetails fallback: [${storeKey}] code=${productCode}`);
+					const { getProductDetails } = require('../scheduler');
+					const singleRes = await getProductDetails(driver, url, '', 0, '', {}, {}, false, null, false, '', categoryKey);
+					if (singleRes && singleRes.productCode) {
+						rawProducts = [singleRes];
+						usedPageType = 'singleProductPDP';
+						logger.info(`✅ Single product successfully extracted via getProductDetails: code=${singleRes.productCode}`);
+					}
+				}
+			} catch (pdpErr) {
+				logger.warn('Single product PDP fallback check error (non-fatal):', { error: pdpErr.message });
+			}
 		}
 		
 		// Extract page-level timer if present

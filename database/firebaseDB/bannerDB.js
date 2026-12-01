@@ -183,6 +183,14 @@ class BannerDB {
                         }
                     }
 
+                    if (banner.title && (!existingData.title || existingData.title.includes('Special Deals & Offers') || existingData.title.includes('Featured Offers')) && banner.title !== existingData.title) {
+                        logger.info(`Upgrading title on existing banner ${existingId}: "${existingData.title}" -> "${banner.title}"`);
+                        patch.title = banner.title;
+                        if (banner.category) patch.category = banner.category;
+                        if (banner.subcategory) patch.subcategory = banner.subcategory;
+                        shouldUpdate = true;
+                    }
+
                     const newExpiry = Number(banner.expirationTimestamp);
                     const oldExpiry = Number(existingData.expirationTimestamp);
                     if (newExpiry && (!oldExpiry || newExpiry > oldExpiry)) {

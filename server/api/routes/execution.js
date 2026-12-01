@@ -1026,6 +1026,147 @@ router.post('/github-actions/trigger', async (req, res) => {
   }
 });
 
+/**
+ * GET /api/execution/scheduled-tasks
+ * Get full overview of distributed scheduled tasks: upcoming, current, past and worker nodes
+ */
+router.get('/scheduled-tasks', async (req, res) => {
+  try {
+    const admin = require('firebase-admin');
+    const db = admin.apps.length ? admin.database() : null;
+    const { getScheduledTasksOverview } = require('../../../services/distributedSchedulerService');
+
+    const overview = await getScheduledTasksOverview(db);
+    res.json({
+      success: true,
+      data: overview,
+      timestamp: new Date().toISOString()
+    });
+  } catch (error) {
+    logger.error('Error fetching scheduled tasks overview:', error.message);
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+/**
+ * POST /api/execution/scheduled-tasks/:taskId/trigger
+ * Forces immediate execution of a scheduled task by making it due now
+ */
+router.post('/scheduled-tasks/:taskId/trigger', async (req, res) => {
+  try {
+    const { taskId } = req.params;
+    const admin = require('firebase-admin');
+    const db = admin.apps.length ? admin.database() : null;
+    if (!db) throw new Error('Firebase database not connected');
+
+    const taskRef = db.ref(`scheduledTasks/${taskId}`);
+    const snap = await taskRef.once('value');
+    if (!snap.exists()) {
+      return res.status(404).json({ success: false, error: `Task "${taskId}" not found in scheduledTasks.` });
+    }
+
+    const task = snap.val();
+    const now = Date.now();
+    // Set nextRunAt in the past so the active worker picks it up immediately
+    await taskRef.update({
+      nextRunAt: now - 5000,
+      status: 'idle',
+      manuallyTriggeredAt: new Date().toISOString(),
+      manuallyTriggeredBy: req.ip || 'Admin UI'
+    });
+
+    res.json({
+      success: true,
+      message: `Task "${task.name || taskId}" scheduled for immediate execution!`,
+      taskId,
+      nextRunAt: now - 5000
+    });
+  } catch (error) {
+    logger.error(`Error triggering scheduled task ${req.params.taskId}:`, error.message);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/execution/scheduled-tasks/:taskId/toggle
+ * Toggles enabled/disabled state of a scheduled task
+ */
+router.post('/scheduled-tasks/:taskId/toggle', async (req, res) => {
+  try {
+    const { taskId } = req.params;
+    const admin = require('firebase-admin');
+    const db = admin.apps.length ? admin.database() : null;
+    if (!db) throw new Error('Firebase database not connected');
+
+    const taskRef = db.ref(`scheduledTasks/${taskId}`);
+    const snap = await taskRef.once('value');
+    if (!snap.exists()) {
+      return res.status(404).json({ success: false, error: `Task "${taskId}" not found.` });
+    }
+
+    const currentEnabled = snap.val().enabled !== false;
+    const newEnabled = !currentEnabled;
+
+    await taskRef.update({
+      enabled: newEnabled,
+      updatedAt: new Date().toISOString()
+    });
+
+    res.json({
+      success: true,
+      taskId,
+      enabled: newEnabled,
+      message: `Task "${snap.val().name || taskId}" is now ${newEnabled ? 'Enabled' : 'Paused'}.`
+    });
+  } catch (error) {
+    logger.error(`Error toggling scheduled task ${req.params.taskId}:`, error.message);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * PUT /api/execution/scheduled-tasks/:taskId
+ * Updates interval or settings of a scheduled task
+ */
+router.put('/scheduled-tasks/:taskId', async (req, res) => {
+  try {
+    const { taskId } = req.params;
+    const { intervalMinutes, enabled } = req.body;
+    const admin = require('firebase-admin');
+    const db = admin.apps.length ? admin.database() : null;
+    if (!db) throw new Error('Firebase database not connected');
+
+    const taskRef = db.ref(`scheduledTasks/${taskId}`);
+    const snap = await taskRef.once('value');
+    if (!snap.exists()) {
+      return res.status(404).json({ success: false, error: `Task "${taskId}" not found.` });
+    }
+
+    const updates = { updatedAt: new Date().toISOString() };
+    if (typeof intervalMinutes === 'number' && intervalMinutes > 0) {
+      updates.intervalMinutes = intervalMinutes;
+    }
+    if (typeof enabled === 'boolean') {
+      updates.enabled = enabled;
+    }
+
+    await taskRef.update(updates);
+
+    res.json({
+      success: true,
+      taskId,
+      updates,
+      message: `Task "${snap.val().name || taskId}" updated successfully.`
+    });
+  } catch (error) {
+    logger.error(`Error updating scheduled task ${req.params.taskId}:`, error.message);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 module.exports = router;
 
 

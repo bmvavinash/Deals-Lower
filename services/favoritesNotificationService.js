@@ -313,24 +313,34 @@ class FavoritesNotificationService {
     }
   }
 
-  // Process deal expiry notifications for all products with timers
+  // Process deal expiry notifications for products in users' favorites with timers
   async processDealExpiryNotifications() {
     let notificationsSent = 0;
     try {
       logger.info('Processing deal expiry notifications');
 
-      // Get products with timers from active productdeals database only
-      const allProductsWithTimers = await productDealsDB.getProductsWithTimers('productdeals');
-
-      for (const [productCode, product] of allProductsWithTimers) {
-        const timerVal = product.timer || product.dealEndAt;
-        if (timerVal && urgencyUtils.isExpiringSoon(timerVal)) {
-          const sent = await this.notifyUsersAboutExpiringDeal(productCode, product);
-          notificationsSent += sent;
+      const users = await this.getAllUsers();
+      const favoriteKeys = new Set();
+      for (const u of users) {
+        if (u.favorites) {
+          for (const k of Object.keys(u.favorites)) favoriteKeys.add(k);
         }
       }
 
-      logger.info(`Processed ${allProductsWithTimers.length} products with timers`);
+      for (const productCode of favoriteKeys) {
+        try {
+          const product = await this.getCurrentProductData(productCode);
+          if (product) {
+            const timerVal = product.timer || product.dealEndAt;
+            if (timerVal && urgencyUtils.isExpiringSoon(timerVal)) {
+              const sent = await this.notifyUsersAboutExpiringDeal(productCode, product);
+              notificationsSent += sent;
+            }
+          }
+        } catch (_) {}
+      }
+
+      logger.info(`Processed ${favoriteKeys.size} favorite products for deal expiry`);
     } catch (error) {
       logger.error('Error processing deal expiry notifications', { error: error.message });
     }

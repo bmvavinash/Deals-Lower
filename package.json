@@ -8,6 +8,7 @@
     "api": "node --max-old-space-size=384 server/api/index.js",
     "frontend": "cd frontend && npm run dev",
     "start:all": "concurrently \"npm run api\" \"npm run frontend\"",
+    "start:market": "start_market_day.bat",
     "start": "node --max-old-space-size=384 server/api/index.js"
   },
   "keywords": [],

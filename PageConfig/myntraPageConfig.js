@@ -40,7 +40,7 @@ function validateReviewsCount(value) {
 
 module.exports = {
   "searchPage": {
-    "baseSelector": "li.product-base",
+    "baseSelector": "li.product-base, div.product-base, ul.results-base > li, [data-testid='product-card']",
     "selectors": {
       // Standardized field names matching database structure
       "brand": { type: "css", selector: "h3.product-brand" },

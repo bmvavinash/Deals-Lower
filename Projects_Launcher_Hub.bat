@@ -93,7 +93,15 @@ start "Chrome 9222 (Deals)" "%CHROME_EXE%" ^
   --remote-debugging-port=9222 ^
   --user-data-dir="%PROFILE_9222%" ^
   --no-first-run ^
-  --no-default-browser-check
+  --no-default-browser-check ^
+  --disable-background-timer-throttling ^
+  --disable-backgrounding-occluded-windows ^
+  --disable-renderer-backgrounding ^
+  "https://web.whatsapp.com" ^
+  "https://www.extrape.com/login"
+if not "%~1"=="" exit /b 0
+echo Chrome 9222 started with Deals WhatsApp + ExtraPe tabs.
+timeout /t 2 >nul
 goto :menu
 
 :opt_deals_index

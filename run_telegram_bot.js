@@ -172,6 +172,16 @@ async function runTelegramBot() {
         loopCount++;
         logger.info(`🔄 Processing loop #${loopCount} (checks every ~10 seconds: 5s poll + 5s wait)`);
         
+        // Touch lastUpdate on tracker so watchdog knows the bot is actively running
+        try {
+          if (executionTracker && executionTracker.currentExecution) {
+            executionTracker.currentExecution.lastUpdate = new Date().toISOString();
+            if (executionTracker.ref) {
+              executionTracker.ref.child('current/lastUpdate').set(executionTracker.currentExecution.lastUpdate).catch(() => {});
+            }
+          }
+        } catch (_) {}
+        
         // Ensure driver is valid before processing
         const driverValid = await ensureDriverValid();
         if (!driverValid) {
@@ -282,6 +292,12 @@ async function runTelegramBot() {
 process.on('SIGINT', async () => {
   logger.info('🛑 Received SIGINT. Shutting down gracefully...');
   releaseLock();
+  try {
+    const { executionTracker } = require('./services/executionTracker');
+    if (executionTracker && executionTracker.currentExecution && executionTracker.currentExecution.type === 'telegram_bot') {
+      await executionTracker.completeTelegramExecution('completed', { notes: 'Clean shutdown on SIGINT' });
+    }
+  } catch (_) {}
   if (driver) {
     try {
       await driver.quit();
@@ -300,6 +316,12 @@ process.on('SIGINT', async () => {
 process.on('SIGTERM', async () => {
   logger.info('🛑 Received SIGTERM. Shutting down gracefully...');
   releaseLock();
+  try {
+    const { executionTracker } = require('./services/executionTracker');
+    if (executionTracker && executionTracker.currentExecution && executionTracker.currentExecution.type === 'telegram_bot') {
+      await executionTracker.completeTelegramExecution('completed', { notes: 'Clean shutdown on SIGTERM' });
+    }
+  } catch (_) {}
   if (driver) {
     try {
       await driver.quit();

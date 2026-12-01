@@ -297,6 +297,29 @@ class ExecutionTracker {
   }
 
   /**
+   * Complete a Telegram execution
+   */
+  async endTelegramExecution(status = 'completed', summary = {}) {
+    if (this.currentExecution && this.currentExecution.type === 'telegram_bot') {
+      const executionCopy = { ...this.currentExecution };
+      executionCopy.status = status;
+      executionCopy.endTime = new Date().toISOString();
+      executionCopy.duration = Date.now() - new Date(executionCopy.startTime).getTime();
+      executionCopy.summary = summary;
+
+      await this.saveToHistory(executionCopy);
+
+      logger.info('Telegram execution completed', { id: executionCopy.id, status });
+      this.currentExecution = null;
+      setTimeout(() => this.processQueue(), 1000);
+    }
+  }
+
+  async completeTelegramExecution(status = 'completed', summary = {}) {
+    return this.endTelegramExecution(status, summary);
+  }
+
+  /**
    * Start tracking a favorites check execution
    */
   async startFavoritesExecution(sourceType = 'scheduler', clientMetadata = null) {

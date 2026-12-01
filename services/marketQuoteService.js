@@ -3,9 +3,9 @@ const { getModuleLogger } = require('../logger/logger');
 
 const logger = getModuleLogger('marketQuoteService');
 
-// In-memory quote cache (TTL: 30 seconds)
+// In-memory quote cache (TTL: 10 seconds for high-frequency 15s live prioritized polling)
 const quoteCache = new Map();
-const CACHE_TTL_MS = 30 * 1000;
+const CACHE_TTL_MS = 10 * 1000;
 
 // Common company name / alias to NSE ticker symbol mapping
 const COMPANY_TICKER_MAP = {
@@ -34,6 +34,56 @@ const COMPANY_TICKER_MAP = {
   'welcorp': 'WELCORP',
 
   // Watchlist & SOIC Research stocks
+  'samvardhana motherson': 'MOTHERSON',
+  'samvardhana': 'MOTHERSON',
+  'motherson sumi': 'MOTHERSON',
+  'motherson': 'MOTHERSON',
+  'pocl': 'POCL',
+  'pondy oxides': 'POCL',
+  'pondy oxides and chemicals': 'POCL',
+  'pondy oxides & chemicals': 'POCL',
+  'nippon india nifty 50 etf': 'NIFTYBEES',
+  'nippon india nifty 50': 'NIFTYBEES',
+  'nippon india etf': 'NIFTYBEES',
+  'nifty 50 etf': 'NIFTYBEES',
+  'niftybees': 'NIFTYBEES',
+  'parag milk': 'PARAGMILK',
+  'parag milk foods': 'PARAGMILK',
+  'gmm pfaudler': 'GMMPFAUDLR',
+  'amber': 'AMBER',
+  'amber enterprises': 'AMBER',
+  'sudeep pharma': 'SUDEEPPHRM',
+  'jyoti cnc': 'JYOTICNC',
+  'jyoti cnc automation': 'JYOTICNC',
+  'indegene': 'INDGENE',
+  'tempsens': 'TEMPSENS',
+  'rk forging': 'RKFORGE',
+  'rk forgings': 'RKFORGE',
+  'vishnu chemicals': 'VISHNU',
+  'vishnu': 'VISHNU',
+  'jm financial': 'JMFINANCIL',
+  'jm financials': 'JMFINANCIL',
+  'jm finance': 'JMFINANCIL',
+  'pds': 'PDSL',
+  'pds ltd': 'PDSL',
+  'pds limited': 'PDSL',
+  'motilal oswal': 'MOTILALOFS',
+  'motilal oswal financial services': 'MOTILALOFS',
+  'motilal oswal financial services ltd': 'MOTILALOFS',
+  'motilal oswal financial services limited': 'MOTILALOFS',
+  'sterlite technologies': 'STLTECH',
+  'sterlite technologies ltd': 'STLTECH',
+  'sterlite technologies limited': 'STLTECH',
+  'coforge': 'COFORGE',
+  'coforge ltd': 'COFORGE',
+  'coforge limited': 'COFORGE',
+  'par technology': 'PAR',
+  'par technology corp': 'PAR',
+  'par': 'PAR',
+  'viyash scientific': 'VIYASH',
+  'one 97 communications': 'PAYTM',
+  'narayana hrudayalaya': 'NH',
+  'narayana hrudyalaya': 'NH',
   'ge vernova': 'GVT&D',
   'ge vernova td': 'GVT&D',
   'ge vernova td india': 'GVT&D',
@@ -272,6 +322,7 @@ async function getLiveQuote(symbol, exchange = 'NS', forceRefresh = false) {
         ticker: yahooTicker,
         exchange: exchange === 'NS' ? 'NSE' : 'BSE',
         ltp: Number(ltp.toFixed(2)),
+        price: Number(ltp.toFixed(2)),
         prevClose: Number(prevClose.toFixed(2)),
         dayChange: Number(dayChange.toFixed(2)),
         dayChangePercent: Number(dayChangePercent.toFixed(2)),
@@ -527,6 +578,26 @@ function evaluateSignalWithCMP(signal, quote) {
     riskRewardRatio = Number((reward / risk).toFixed(2));
   }
 
+  const isSafeZoneNow = (!signal.isExpired && (
+    (action === 'BUY' && status === 'IN_BUY_RANGE') ||
+    ((action === 'SELL' || action === 'EXIT') && status === 'TRIGGERED')
+  ));
+
+  const wasSafeZoneBefore = (!signal.isExpired && (
+    (action === 'BUY' && signal.status === 'IN_BUY_RANGE') ||
+    ((action === 'SELL' || action === 'EXIT') && signal.status === 'TRIGGERED')
+  ));
+
+  let lastCrossedAt = signal.lastCrossedAt || null;
+  let crossType = signal.crossType || null;
+
+  if (isSafeZoneNow) {
+    if (!wasSafeZoneBefore || !lastCrossedAt) {
+      lastCrossedAt = new Date().toISOString();
+    }
+    crossType = action === 'BUY' ? 'BUY_SAFE_ZONE' : 'EXIT_SAFE_ZONE';
+  }
+
   return {
     ...signal,
     currentCMP: ltp,
@@ -537,7 +608,10 @@ function evaluateSignalWithCMP(signal, quote) {
     pnlPercent,
     target1Distance,
     stopLossDistance,
-    riskRewardRatio
+    riskRewardRatio,
+    lastCrossedAt,
+    crossType,
+    isSafeZone: isSafeZoneNow
   };
 }
 

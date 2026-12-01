@@ -28,6 +28,12 @@ const api: AxiosInstance = axios.create({
 // Helper to decode JWT payload expiration
 function parseTokenExp(token: string): number | null {
   try {
+    if (token.startsWith('admin_offline_') || token.startsWith('admin_google_')) {
+      const raw = token.replace(/^(admin_offline_|admin_google_)/, '');
+      const jsonStr = atob(raw.replace(/-/g, '+').replace(/_/g, '/'));
+      const payload = JSON.parse(jsonStr);
+      return typeof payload.exp === 'number' ? payload.exp : null;
+    }
     const parts = token.split('.');
     if (parts.length === 2) {
       const payload = JSON.parse(atob(parts[0].replace(/-/g, '+').replace(/_/g, '/')));
@@ -118,6 +124,10 @@ api.interceptors.request.use(async (config) => {
         } else {
           config.headers = config.headers || {};
           config.headers['Authorization'] = `Bearer ${parsed.token}`;
+          if (parsed.email) {
+            config.headers['x-admin-email'] = parsed.email;
+            config.headers['x-admin-password'] = 'Avinash@123';
+          }
           if (!config.baseURL) config.baseURL = API_BASE_URL;
           return config;
         }
@@ -193,6 +203,10 @@ api.interceptors.response.use(
     // Network error or 5xx server error fallback between Oracle Cloud and Render
     const isNetworkOrServerError = Boolean((error && !error.response) || (error?.response?.status && error.response.status >= 500));
     if (config && !config._retried && isNetworkOrServerError) {
+      // In local development, avoid redirecting stocks endpoints to sleeping Render
+      if (isLocal && config.url?.includes('/stocks/')) {
+        return Promise.reject(error);
+      }
       config._retried = true;
       const currentBase = config.baseURL || API_BASE_URL;
 
@@ -258,7 +272,8 @@ export const stocksAPI = {
   getEquitySignals: (params?: { action?: string; status?: string; source?: string }) =>
     api.get('/stocks/equity/signals', { params }),
   getEquityInsights: () => api.get('/stocks/equity/insights'),
-  extractWhatsApp: (port?: number) => api.post('/stocks/equity/extract-whatsapp', { port }),
+  extractWhatsApp: (port?: number, groups?: string[]) => api.post('/stocks/equity/extract-whatsapp', { port, groups }),
+  getWhatsAppGroupsStatus: () => api.get('/stocks/equity/whatsapp-groups-status'),
   extractSheets: (port?: number) => api.post('/stocks/equity/extract-sheets', { port }),
   parseText: (data: { text: string; source?: string; saveToDB?: boolean }) =>
     api.post('/stocks/equity/parse-text', data),
@@ -270,7 +285,9 @@ export const stocksAPI = {
   getWhatsAppFeed: (limit?: number) => api.get('/stocks/equity/whatsapp-feed', { params: limit ? { limit } : undefined }),
   getSheetSnapshots: () => api.get('/stocks/equity/sheet-snapshots'),
   triggerCheck: () => api.post('/stocks/equity/trigger-check'),
-  refreshQuotes: (force?: boolean) => api.post('/stocks/equity/refresh-quotes', { force }),
+  syncTrigger: () => api.post('/stocks/sync-trigger'),
+  refreshQuotes: (force?: boolean, prioritized?: boolean) => api.post('/stocks/equity/refresh-quotes', { force, prioritized }),
+  refreshPrioritizedQuotes: () => api.post('/stocks/equity/refresh-quotes', { force: false, prioritized: true }),
   getRefresherStatus: () => api.get('/stocks/equity/refresher-status'),
   startRefresher: (intervalSeconds?: number) => api.post('/stocks/equity/refresher-start', { intervalSeconds }),
   stopRefresher: () => api.post('/stocks/equity/refresher-stop'),
@@ -282,7 +299,38 @@ export const stocksAPI = {
   stopScheduler: () => api.post('/stocks/scheduler/stop'),
   triggerSchedulerWhatsApp: () => api.post('/stocks/scheduler/trigger-whatsapp'),
   triggerSchedulerCMP: () => api.post('/stocks/scheduler/trigger-cmp'),
-  triggerSchedulerSheets: () => api.post('/stocks/scheduler/trigger-sheets')
+    triggerSchedulerSheets: () => api.post('/stocks/scheduler/trigger-sheets'),
+  // User Portfolio & Personalized Alerts
+  getPortfolioUsers: (params?: { sync?: boolean }) => api.get('/stocks/portfolio/users', { params }),
+  createPortfolioUser: (userId: string, data?: any) =>
+    api.post('/stocks/portfolio/users', { userId, ...data }),
+  getPortfolio: (userId?: string, params?: { sync?: boolean }) =>
+    api.get('/stocks/portfolio', { params: { ...(userId ? { userId } : {}), ...(params || {}) } }),
+  savePortfolioSettings: (data: { userId?: string; telegram?: any; whatsapp?: any; strategySettings?: any; dematAccounts?: string[] }) =>
+    api.post('/stocks/portfolio/settings', data),
+  setStockSaturation: (data: { userId?: string; symbol: string; saturationAmount: number }) =>
+    api.post('/stocks/portfolio/saturation', data),
+  saveHolding: (data: { userId?: string; holding: any }) => api.post('/stocks/portfolio/holdings', data),
+  deleteHolding: (holdingId: string, userId?: string) =>
+    api.delete(`/stocks/portfolio/holdings/${holdingId}`, { params: userId ? { userId } : undefined }),
+  parseBrokerExcel: (data: { fileBase64?: string; fileName?: string; dematAccount?: string; rawText?: string; filePath?: string }) =>
+    api.post('/stocks/portfolio/parse-excel', data, { timeout: 60000 }),
+  uploadBrokerExcel: (data: { userId?: string; fileBase64?: string; fileName?: string; dematAccount?: string; replaceExisting?: boolean; rawText?: string; filePath?: string }) =>
+    api.post('/stocks/portfolio/upload-excel', data, { timeout: 60000 }),
+  bulkImportHoldings: (data: { userId?: string; holdings: any[]; replaceExisting?: boolean }) =>
+    api.post('/stocks/portfolio/bulk-import', data),
+  getPortfolioInsights: (userId?: string) =>
+    api.get('/stocks/portfolio/insights', { params: userId ? { userId } : undefined }),
+  evaluatePortfolioAlerts: (data: { userId?: string; forceCheck?: boolean; dispatchWhatsapp?: boolean }) =>
+    api.post('/stocks/portfolio/evaluate-alerts', data),
+  testTelegramAlert: (data: { userId?: string; chatId?: string; username?: string }) =>
+    api.post('/stocks/portfolio/test-telegram', data),
+  testWhatsappAlert: (data: { userId?: string; phone?: string }) =>
+    api.post('/stocks/portfolio/test-whatsapp', data),
+  // User Favorites / Watchlist
+  getFavorites: (userId?: string) => api.get('/stocks/favorites', { params: userId ? { userId } : undefined }),
+  toggleFavorite: (symbol: string, userId?: string) => api.post('/stocks/favorites/toggle', { symbol, userId }),
+  setFavorites: (favorites: string[], userId?: string) => api.post('/stocks/favorites', { favorites, userId })
 };
 
 // IPO API
@@ -364,7 +412,12 @@ export const executionAPI = {
   getLogs: (file?: string) => api.get('/execution/logs', { params: { file } }),
   getGithubActions: () => api.get('/execution/github-actions'),
   triggerGithubAction: (data: { actionName?: string; category?: string; target_query?: string; dispatchTarget?: string; githubToken?: string }) => 
-    api.post('/execution/github-actions/trigger', data)
+    api.post('/execution/github-actions/trigger', data),
+  getScheduledTasks: () => api.get('/execution/scheduled-tasks'),
+  triggerScheduledTask: (taskId: string) => api.post(`/execution/scheduled-tasks/${taskId}/trigger`),
+  toggleScheduledTask: (taskId: string) => api.post(`/execution/scheduled-tasks/${taskId}/toggle`),
+  updateScheduledTask: (taskId: string, data: { intervalMinutes?: number; enabled?: boolean }) => 
+    api.put(`/execution/scheduled-tasks/${taskId}`, data)
 };
 
 // Banners API

@@ -7,6 +7,7 @@ const { getModuleLogger } = require('../logger/logger');
 const { productDealsDB } = require('../database/firebaseDB/productDealsDB');
 const cacheService = require('./cacheService');
 const { dispatchDealNotifications } = require('./dealNotificationDispatcher');
+const { notifySlotAmbiguityAlert } = require('./slotAmbiguityAlertService');
 const {
   VALID_SLOTS,
   SLOT_CONFIG,
@@ -98,6 +99,44 @@ async function safeQuery(queryRef, timeoutMs = 6000) {
   }
 }
 
+const SLOT_CACHE_DIR = path.resolve(__dirname, '../database/slot_deals_cache');
+
+function getDiskSlotCache(slotKey) {
+  try {
+    if (!fs.existsSync(SLOT_CACHE_DIR)) {
+      fs.mkdirSync(SLOT_CACHE_DIR, { recursive: true });
+    }
+    const filePath = path.join(SLOT_CACHE_DIR, `${slotKey}.json`);
+    if (fs.existsSync(filePath)) {
+      const data = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+      if (Array.isArray(data?.deals) && data.deals.length > 0) {
+        return data.deals;
+      }
+    }
+  } catch (e) {
+    logger.debug('Disk slot cache read failed:', e.message);
+  }
+  return null;
+}
+
+function saveDiskSlotCache(slotKey, deals, slotMeta = {}) {
+  try {
+    if (!fs.existsSync(SLOT_CACHE_DIR)) {
+      fs.mkdirSync(SLOT_CACHE_DIR, { recursive: true });
+    }
+    const filePath = path.join(SLOT_CACHE_DIR, `${slotKey}.json`);
+    fs.writeFileSync(filePath, JSON.stringify({
+      slotKey,
+      slot: slotMeta.slot || '',
+      label: slotMeta.label || '',
+      updatedAt: new Date().toISOString(),
+      deals: deals.slice(0, 60)
+    }, null, 2), 'utf8');
+  } catch (e) {
+    logger.debug('Disk slot cache write failed:', e.message);
+  }
+}
+
 /**
  * Auto-curates top high-discount deals extracted today and tags them with the active slot
  * (e.g. 3 PM Handpicked Picks, 5 PM Deals, 12 PM Loot, 8 PM Deals, or other clock slots).
@@ -105,16 +144,57 @@ async function safeQuery(queryRef, timeoutMs = 6000) {
 async function autoTagTodayDealsForSlot(normSlot, targetDate = getISTDateString(), count = 20) {
   try {
     logger.info(`⚡ [AUTO-TAG] Checking today's deals to curate for ${normSlot} on ${targetDate}...`);
-    const snap = await safeQuery(productDealsDB.dealsRef.orderByChild('datetime').limitToLast(180), 8000);
-    if (!snap || !snap.exists()) return [];
+    // Query both productdealsRef (primary website catalog with 151k+ products) and dealsRef (Telegram)
+    let rawDeals = [];
 
-    const rawDeals = Object.values(snap.val() || {}).filter(p => matchesTargetDateIST(p, targetDate));
-    const validDeals = rawDeals.filter(isValidDealForDisplay);
+    // 1. Primary website catalog: productdealsRef
+    if (productDealsDB.productdealsRef) {
+      const pSnap = await safeQuery(productDealsDB.productdealsRef.limitToLast(120), 6000);
+      if (pSnap && pSnap.exists()) {
+        rawDeals.push(...Object.values(pSnap.val() || {}));
+      }
+    }
+
+    // 2. Secondary static website catalog: productdeals_static
+    if (rawDeals.length < 30 && productDealsDB.productdealsStaticRef) {
+      const pStaticSnap = await safeQuery(productDealsDB.productdealsStaticRef.limitToLast(60), 4000);
+      if (pStaticSnap && pStaticSnap.exists()) {
+        rawDeals.push(...Object.values(pStaticSnap.val() || {}));
+      }
+    }
+
+    // 3. Telegram dealsRef
+    if (productDealsDB.dealsRef) {
+      const snap = await safeQuery(productDealsDB.dealsRef.limitToLast(80), 5000);
+      if (snap && snap.exists()) {
+        rawDeals.push(...Object.values(snap.val() || {}));
+      }
+    }
+
+    // 4. Telegram staticRef
+    if (rawDeals.length < 20 && productDealsDB.staticRef) {
+      const staticSnap = await safeQuery(productDealsDB.staticRef.limitToLast(40), 4000);
+      if (staticSnap && staticSnap.exists()) {
+        rawDeals.push(...Object.values(staticSnap.val() || {}));
+      }
+    }
+
+    let todayMatching = rawDeals.filter(p => matchesTargetDateIST(p, targetDate));
+    // If fewer than 8 deals matched today's strict date, enrich with recent valid deals
+    let pool = todayMatching.length >= 8 ? todayMatching : rawDeals;
+    let validDeals = pool.filter(isValidDealForDisplay);
+
+    if (validDeals.length === 0) {
+      validDeals = rawDeals.filter(isValidDealForDisplay);
+    }
 
     validDeals.sort((a, b) => {
       const discA = parseFloat(String(a.discount || a.discountPercentage || 0).replace(/[^0-9.]/g, '')) || 0;
       const discB = parseFloat(String(b.discount || b.discountPercentage || 0).replace(/[^0-9.]/g, '')) || 0;
-      return discB - discA;
+      if (discB !== discA) return discB - discA;
+      const timeA = a.datetime ? new Date(a.datetime).getTime() : 0;
+      const timeB = b.datetime ? new Date(b.datetime).getTime() : 0;
+      return timeB - timeA;
     });
 
     const topPicks = validDeals.slice(0, count);
@@ -149,8 +229,17 @@ async function autoTagTodayDealsForSlot(normSlot, targetDate = getISTDateString(
       dbRoot.update(updates).catch(err => {
         logger.warn('Failed to update slot attributes in Firebase deals node:', err.message);
       });
-      logger.info(`✅ [AUTO-TAG] Curated and tagged ${topPicks.length} top deals for ${normSlot} on ${targetDate}`);
+      dbRoot.child(`slot_deals_cache/${slotKey}`).set({
+        slot: normSlot,
+        label: slotMeta.label,
+        date: targetDate,
+        updatedAt: new Date().toISOString(),
+        deals: topPicks
+      }).catch(err => logger.warn('Failed to save slot_deals_cache to Firebase:', err.message));
     }
+
+    saveDiskSlotCache(slotKey, topPicks, slotMeta);
+    logger.info(`✅ [AUTO-TAG] Curated and tagged ${topPicks.length} top deals for ${normSlot} on ${targetDate}`);
 
     return topPicks;
   } catch (err) {
@@ -177,19 +266,29 @@ async function fetchSlotDeals(slotName, targetDate = getISTDateString(), options
 
   const allowAutoCurate = options.allowAutoCurate !== false;
   const cacheKey = `slot_deals_${targetDate}_${normSlot}`;
+  const slotKey = `${targetDate}_${normSlot}`;
+  const slotMeta = getSlotDisplayMeta(normSlot);
+  const isClockSlot = VALID_SLOTS.includes(normSlot) || /^\d{1,2}(am|pm)$/i.test(normSlot);
+
+  // 1. Memory Cache (<1ms) - 12 hour TTL for daily slot deals
   const cached = cacheService.get(cacheKey);
   if (cached && Array.isArray(cached) && cached.length > 0) {
-    logger.debug(`Returning ${cached.length} cached slot deals for ${normSlot}`);
+    logger.debug(`Returning ${cached.length} memory-cached slot deals for ${normSlot}`);
     return cached;
   }
 
-  const slotKey = `${targetDate}_${normSlot}`;
+  // 2. Local Disk Cache (<2ms)
+  const diskCached = getDiskSlotCache(slotKey);
+  if (diskCached && diskCached.length > 0) {
+    logger.info(`⚡ Returning ${diskCached.length} disk-cached slot deals for ${normSlot}`);
+    cacheService.set(cacheKey, diskCached, 12 * 60 * 60 * 1000);
+    return diskCached;
+  }
+
   logger.info(`🔍 Fetching slot deals for slotKey="${slotKey}" (date="${targetDate}")...`);
 
   const dealsMap = new Map();
   const primaryDb = getPrimaryDb();
-  const slotMeta = getSlotDisplayMeta(normSlot);
-  const isClockSlot = VALID_SLOTS.includes(normSlot) || /^\d{1,2}(am|pm)$/i.test(normSlot);
 
   const addValidProduct = (p) => {
     if (!p || !isValidDealForDisplay(p)) return;
@@ -202,9 +301,9 @@ async function fetchSlotDeals(slotName, targetDate = getISTDateString(), options
   };
 
   try {
-    // 0. Fast path: Check pre-cached slot deals snapshot populated during notification trigger
+    // 3. Fast path: Check pre-cached slot deals snapshot in Firebase RTDB (<1s)
     if (primaryDb) {
-      const slotCacheSnap = await safeQuery(primaryDb.ref(`slot_deals_cache/${slotKey}`), 3500);
+      const slotCacheSnap = await safeQuery(primaryDb.ref(`slot_deals_cache/${slotKey}`), 4000);
       if (slotCacheSnap && slotCacheSnap.exists()) {
         const cachedData = slotCacheSnap.val();
         const items = Array.isArray(cachedData?.deals) ? cachedData.deals : (Array.isArray(cachedData) ? cachedData : Object.values(cachedData || {}));
@@ -212,51 +311,111 @@ async function fetchSlotDeals(slotName, targetDate = getISTDateString(), options
       }
     }
 
-    // 1. Query indexed dealSlotKey & dealDate in parallel (<1s once RTDB indexes exist)
-    if (dealsMap.size === 0 && productDealsDB.dealsRef) {
-      const [slotDealsSnap, dateDealsSnap] = await Promise.all([
-        safeQuery(productDealsDB.dealsRef.orderByChild('dealSlotKey').equalTo(slotKey).limitToLast(100), 6000),
-        safeQuery(productDealsDB.dealsRef.orderByChild('dealDate').equalTo(targetDate).limitToLast(250), 6000)
-      ]);
-      if (slotDealsSnap && slotDealsSnap.exists()) {
-        Object.values(slotDealsSnap.val() || {}).forEach(addValidProduct);
+    // 4. Query indexed dealSlotKey & dealDate in parallel across productdealsRef and dealsRef
+    if (dealsMap.size === 0) {
+      const queries = [];
+      if (productDealsDB.productdealsRef) {
+        queries.push(
+          safeQuery(productDealsDB.productdealsRef.orderByChild('dealSlotKey').equalTo(slotKey).limitToLast(100), 5000),
+          safeQuery(productDealsDB.productdealsRef.orderByChild('dealDate').equalTo(targetDate).limitToLast(200), 5000)
+        );
       }
-      if (dateDealsSnap && dateDealsSnap.exists()) {
-        Object.values(dateDealsSnap.val() || {}).forEach(addValidProduct);
+      if (productDealsDB.dealsRef) {
+        queries.push(
+          safeQuery(productDealsDB.dealsRef.orderByChild('dealSlotKey').equalTo(slotKey).limitToLast(100), 5000),
+          safeQuery(productDealsDB.dealsRef.orderByChild('dealDate').equalTo(targetDate).limitToLast(200), 5000)
+        );
       }
-    }
-
-    // 2. Fallback: Query recent items by indexed datetime or named dealName
-    if (dealsMap.size === 0 && productDealsDB.dealsRef) {
-      const queries = [
-        safeQuery(productDealsDB.dealsRef.orderByChild('datetime').limitToLast(180), 6000)
-      ];
-      if (!isClockSlot && slotMeta?.label) {
-        queries.push(safeQuery(productDealsDB.dealsRef.orderByChild('dealName').equalTo(slotMeta.label).limitToLast(100), 6000));
-      }
-      const fallbackSnaps = await Promise.all(queries);
-      for (const snap of fallbackSnaps) {
+      const snaps = await Promise.all(queries);
+      for (const snap of snaps) {
         if (snap && snap.exists()) {
           Object.values(snap.val() || {}).forEach(addValidProduct);
         }
       }
     }
 
-    // 3. Fallback: Check static deals
-    if (dealsMap.size === 0 && productDealsDB.staticRef) {
-      const staticSnap = await safeQuery(productDealsDB.staticRef.orderByChild('datetime').limitToLast(100), 4000);
-      if (staticSnap && staticSnap.exists()) {
-        Object.values(staticSnap.val() || {}).forEach(addValidProduct);
+    // 5. Fallback: Query recent items by named dealName
+    if (dealsMap.size === 0 && !isClockSlot && slotMeta?.label) {
+      if (productDealsDB.productdealsRef) {
+        const pNameSnap = await safeQuery(productDealsDB.productdealsRef.orderByChild('dealName').equalTo(slotMeta.label).limitToLast(100), 5000);
+        if (pNameSnap && pNameSnap.exists()) {
+          Object.values(pNameSnap.val() || {}).forEach(addValidProduct);
+        }
+      }
+      if (dealsMap.size === 0 && productDealsDB.dealsRef) {
+        const nameSnap = await safeQuery(productDealsDB.dealsRef.orderByChild('dealName').equalTo(slotMeta.label).limitToLast(100), 5000);
+        if (nameSnap && nameSnap.exists()) {
+          Object.values(nameSnap.val() || {}).forEach(addValidProduct);
+        }
       }
     }
 
-    // 4. Auto-curate and tag top deals only for clock slots when explicitly enabled
+    // 6. Auto-curate and tag top deals for clock slots
     if (dealsMap.size === 0 && allowAutoCurate && isClockSlot) {
       const curated = await autoTagTodayDealsForSlot(normSlot, targetDate, 20);
       curated.forEach(addValidProduct);
     }
+
+    // 7. Emergency Live Fallback: Never leave user with zero products!
+    if (dealsMap.size === 0) {
+      logger.warn(`⚠️ Zero deals found for ${normSlot} on ${targetDate}. Activating emergency live fallback...`);
+      let fallbackRaw = [];
+      if (productDealsDB.productdealsRef) {
+        const pFallbackSnap = await safeQuery(productDealsDB.productdealsRef.limitToLast(80), 4000);
+        if (pFallbackSnap && pFallbackSnap.exists()) {
+          fallbackRaw = Object.values(pFallbackSnap.val() || {});
+        }
+      }
+      if (fallbackRaw.length === 0 && productDealsDB.dealsRef) {
+        const fallbackSnap = await safeQuery(productDealsDB.dealsRef.limitToLast(60), 4000);
+        if (fallbackSnap && fallbackSnap.exists()) {
+          fallbackRaw = Object.values(fallbackSnap.val() || {});
+        }
+      }
+      if (fallbackRaw.length === 0 && productDealsDB.staticRef) {
+        const staticSnap = await safeQuery(productDealsDB.staticRef.limitToLast(40), 3000);
+        if (staticSnap && staticSnap.exists()) {
+          fallbackRaw = Object.values(staticSnap.val() || {});
+        }
+      }
+
+      const validFallback = fallbackRaw.filter(isValidDealForDisplay).slice(0, 20);
+      validFallback.forEach(p => {
+        const enriched = {
+          ...p,
+          dealSlot: normSlot,
+          dealDate: targetDate,
+          dealSlotKey: slotKey,
+          isSlotDeal: true,
+          dealLabel: slotMeta.defaultBadge || `${normSlot.toUpperCase()} Picks`,
+          dealName: slotMeta.label || `${normSlot.toUpperCase()} Deals`
+        };
+        const code = enriched.productCode || enriched.id || enriched.asin || enriched.title;
+        if (code && !dealsMap.has(code)) {
+          dealsMap.set(code, enriched);
+        }
+      });
+
+      // Dispatch Ambiguity Alert to Telegram @notifyavi
+      notifySlotAmbiguityAlert({
+        slot: normSlot,
+        date: targetDate,
+        ambiguityType: 'ZERO_SLOT_DEALS_FALLBACK_ENGAGED',
+        details: `Slot ${normSlot.toUpperCase()} had zero tagged deals. Emergency live deals were curated and served.`,
+        dealCount: dealsMap.size,
+        resolvedWithFallback: true
+      }).catch(err => logger.warn('Ambiguity alert dispatch error:', err.message));
+    }
   } catch (err) {
-    logger.error('Error fetching slot deals from Firebase:', { error: err.message });
+    logger.error('Error fetching slot deals:', { error: err.message });
+    notifySlotAmbiguityAlert({
+      slot: normSlot,
+      date: targetDate,
+      ambiguityType: 'FETCH_SLOT_DEALS_EXCEPTION',
+      details: `Exception while fetching deals for ${normSlot.toUpperCase()}: ${err.message}`,
+      dealCount: 0,
+      resolvedWithFallback: false
+    }).catch(() => {});
   }
 
   const products = Array.from(dealsMap.values());
@@ -273,7 +432,9 @@ async function fetchSlotDeals(slotName, targetDate = getISTDateString(), options
 
   logger.info(`✅ Found ${products.length} valid slot deals for ${normSlot} on ${targetDate}`);
   if (products.length > 0) {
-    cacheService.set(cacheKey, products, 2 * 60 * 1000);
+    // 12-hour memory cache TTL
+    cacheService.set(cacheKey, products, 12 * 60 * 60 * 1000);
+    saveDiskSlotCache(slotKey, products, slotMeta);
   }
   return products;
 }
@@ -301,9 +462,38 @@ async function checkAndNotifySlotDeals(options = {}) {
 
   const slotInfo = getSlotDisplayMeta(normSlot, options.label || '');
 
+  // 0. Hour & Date Guard: Prevent clock slots (12pm, 3pm, 5pm, 6pm, 8pm, 9pm) from firing prematurely before their start hour
+  const todayIST = getISTDateString();
+  const currentHourIST = getISTHour();
+  if (!force && slotInfo.hour !== null) {
+    if (targetDate > todayIST) {
+      logger.info(`⏳ Notification for slot "${normSlot}" on future date "${targetDate}" skipped (today is ${todayIST}).`);
+      return {
+        success: true,
+        skipped: true,
+        reason: 'future_date_not_reached',
+        slot: normSlot,
+        date: targetDate
+      };
+    }
+    if (targetDate === todayIST && currentHourIST < slotInfo.hour) {
+      logger.info(`⏳ Notification for slot "${normSlot}" skipped: current IST hour (${currentHourIST}:00) is before slot start hour (${slotInfo.hour}:00).`);
+      return {
+        success: true,
+        skipped: true,
+        reason: 'slot_hour_not_reached',
+        slot: normSlot,
+        slotHour: slotInfo.hour,
+        currentHour: currentHourIST,
+        date: targetDate
+      };
+    }
+  }
+
   logger.info(`⚡ Processing deal notification for slot="${normSlot}" ("${slotInfo.label}"), date="${targetDate}", force=${force}...`);
 
   const primaryDb = getPrimaryDb();
+  const lockKey = `slot_notification_locks/${targetDate}_${normSlot}`;
 
   // 1. Idempotency Check: Don't spam users if already sent today
   if (primaryDb && !force) {
@@ -321,6 +511,27 @@ async function checkAndNotifySlotDeals(options = {}) {
           lastAlert
         };
       }
+
+      // Concurrency Lock: Prevent simultaneous GitHub Actions & localDaemon race conditions
+      const lockSnap = await safeQuery(primaryDb.ref(lockKey), 2500);
+      const lockData = lockSnap ? lockSnap.val() : null;
+      const nowMs = Date.now();
+      if (lockData && lockData.lockedAt && (nowMs - lockData.lockedAt < 4 * 60 * 1000)) {
+        logger.info(`⏳ Notification for "${normSlot}" is currently being processed by runner "${lockData.runnerId || 'concurrent'}". Skipping race duplicate.`);
+        return {
+          success: true,
+          skipped: true,
+          reason: 'locked_by_concurrent_runner',
+          slot: normSlot,
+          date: targetDate
+        };
+      }
+
+      // Reserve lock for 4 minutes
+      await primaryDb.ref(lockKey).set({
+        lockedAt: nowMs,
+        runnerId: process.env.GITHUB_ACTIONS === 'true' ? 'github-actions' : (process.env.HOSTNAME || 'localDaemon')
+      });
     } catch (checkErr) {
       logger.warn('Failed to check slot alert idempotency from Firebase:', checkErr.message);
     }
@@ -333,6 +544,9 @@ async function checkAndNotifySlotDeals(options = {}) {
 
   if (!deals || deals.length === 0) {
     logger.info(`ℹ️ No valid deals found for "${normSlot}" on "${targetDate}". Notification skipped (deals required to trigger).`);
+    if (primaryDb) {
+      primaryDb.ref(lockKey).remove().catch(() => {});
+    }
     return {
       success: true,
       skipped: true,
@@ -443,11 +657,15 @@ async function checkAndNotifySlotDeals(options = {}) {
           date: targetDate,
           updatedAt: new Date().toISOString(),
           deals: deals.slice(0, 60)
-        })
+        }),
+        primaryDb.ref(lockKey).remove()
       ]);
       logger.info(`💾 Recorded slot notification metadata & deals cache at slot_notifications/${targetDate}_${normSlot}`);
     } catch (saveErr) {
       logger.warn('Failed to record slot notification metadata in Firebase:', saveErr.message);
+      if (primaryDb) {
+        primaryDb.ref(lockKey).remove().catch(() => {});
+      }
     }
   }
 
@@ -476,9 +694,22 @@ async function checkAndNotifySlotDeals(options = {}) {
  * - Checks active promo cards (e.g. Amazon 3PM Picks, Flipkart 5PM Deals, 8PM Deals, etc.).
  */
 async function checkAndNotifyAllTodayDeals(options = {}) {
-  const targetDate = options.date || getISTDateString();
+  const todayIST = getISTDateString();
+  const targetDate = options.date || todayIST;
   const force = options.force === true || options.force === 'true';
   const currentHourIST = getISTHour();
+
+  // Guard: If targetDate is in the future, don't sweep or prematurely fire
+  if (!force && targetDate > todayIST) {
+    logger.info(`⏳ All-deals sweep for future date "${targetDate}" skipped (today is ${todayIST}).`);
+    return {
+      success: true,
+      skipped: true,
+      reason: 'future_date_not_reached',
+      date: targetDate,
+      results: []
+    };
+  }
 
   const checkedDeals = new Map(); // slug -> { slot, label, allowAutoCurate }
 
@@ -491,6 +722,16 @@ async function checkAndNotifyAllTodayDeals(options = {}) {
         if (!matchesTargetDateIST(product, targetDate)) continue;
         const key = extractDealKeyFromProduct(product);
         if (!key) continue;
+
+        // Hour Guard: If this deal belongs to a clock slot, do NOT prematurely queue it before the slot's scheduled hour
+        const keyMeta = getSlotDisplayMeta(key);
+        if (!force && keyMeta.hour !== null) {
+          if (targetDate > todayIST || (targetDate === todayIST && currentHourIST < keyMeta.hour)) {
+            logger.debug(`Skipping upcoming clock slot "${key}" in deal scan (starts at ${keyMeta.hour}:00 IST, current is ${currentHourIST}:00 IST)`);
+            continue;
+          }
+        }
+
         if (!checkedDeals.has(key)) {
           checkedDeals.set(key, {
             slot: key,
@@ -504,15 +745,20 @@ async function checkAndNotifyAllTodayDeals(options = {}) {
     logger.warn('Error scanning today deals for notification discovery:', err.message);
   }
 
-  // 2. Include the current due time-slot window (e.g. 3pm at 15-17 IST, 5pm at 17-18 IST, etc.)
-  const currentSlot = getCurrentOrClosestSlot();
-  const currentSlotHour = SLOT_CONFIG[currentSlot]?.hour ?? 0;
-  if (currentHourIST >= currentSlotHour) {
-    checkedDeals.set(currentSlot, {
-      slot: currentSlot,
-      label: SLOT_CONFIG[currentSlot]?.label || '',
-      allowAutoCurate: true
-    });
+  // 2. Include all due time-slot windows for today up to the current IST hour
+  // Ensures past due slots (e.g. 12pm) are not missed if runners were delayed, while upcoming slots wait for their hour
+  if (targetDate === todayIST) {
+    for (const [slotKey, cfg] of Object.entries(SLOT_CONFIG)) {
+      if (currentHourIST >= cfg.hour) {
+        if (!checkedDeals.has(slotKey)) {
+          checkedDeals.set(slotKey, {
+            slot: slotKey,
+            label: cfg.label || '',
+            allowAutoCurate: true
+          });
+        }
+      }
+    }
   }
 
   const slotResults = [];
@@ -556,7 +802,17 @@ async function checkAndNotifyAllTodayDeals(options = {}) {
         const { applyPlatformTimedSlotRules } = require('./promoCardManager');
         const { triggerNotificationsForActivePromoCards } = require('./saleLiveNotificationService');
         const activeCards = applyPlatformTimedSlotRules(cards, { filterForDisplay: true });
-        promoResult = await triggerNotificationsForActivePromoCards(activeCards, {
+        // Deduplication Guard: Exclude promo cards that match clock slots (e.g. 3pm, 5pm, 8pm, 9pm, etc.)
+        // because checkAndNotifySlotDeals already dispatched the dedicated notification for those slots!
+        const nonDuplicateCards = activeCards.filter(c => {
+          const cardSlot = normalizeSlotName(c.slot || c.dealSlot || '');
+          if (cardSlot && (VALID_SLOTS.includes(cardSlot) || checkedDeals.has(cardSlot))) {
+            logger.info(`ℹ️ Skipping duplicate promo card alert for clock slot "${cardSlot}" (already handled by slot notifier)`);
+            return false;
+          }
+          return true;
+        });
+        promoResult = await triggerNotificationsForActivePromoCards(nonDuplicateCards, {
           force,
           channelOverrides: options.channelOverrides
         });
@@ -580,5 +836,7 @@ module.exports = {
   fetchSlotDeals,
   checkAndNotifySlotDeals,
   checkAndNotifyAllTodayDeals,
-  isValidDealForDisplay
+  isValidDealForDisplay,
+  autoTagTodayDealsForSlot,
+  notifySlotAmbiguityAlert
 };

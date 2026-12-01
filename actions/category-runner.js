@@ -67,8 +67,8 @@ async function main() {
   }
 
   let isDone = false;
-  // Safety internal watchdog timer: default 85 minutes (matching 90-minute workflow ceiling)
-  const timeoutMinutes = parseInt(process.env.TIMEOUT_MINUTES, 10) || 85;
+  // Fast internal watchdog timer: default 10 minutes (first-page circular scrape completes in ~1-3 mins)
+  const timeoutMinutes = parseInt(process.env.TIMEOUT_MINUTES, 10) || 10;
   const timeoutId = setTimeout(async () => {
     if (isDone) return;
     console.error(`[${new Date().toISOString()}] WATCHDOG TIMEOUT: category-runner reached ${timeoutMinutes} minutes. Gracefully finalizing.`);
@@ -79,11 +79,44 @@ async function main() {
     process.exit(0);
   }, timeoutMinutes * 60 * 1000);
 
+  // Automatically delegate protected stores (Flipkart & Ajio) to Oracle Cloud VM / commandsQueue
+  if (seedData.excludedStores && seedData.excludedStores.length > 0) {
+    try {
+      const admin = require('firebase-admin');
+      if (admin.apps.length > 0) {
+        const db = admin.database();
+        const queueRef = db.ref('commandsQueue');
+        const newCmdRef = queueRef.push();
+        const oraclePayload = {
+          id: newCmdRef.key,
+          name: `Protected Store Scrape: ${CATEGORY} (${seedData.excludedStores.join(', ')})`,
+          command: `node scripts/runBatchProducts.js "website" "${CATEGORY}"`,
+          target: 'oracle',
+          targetDaemon: 'oracle',
+          status: 'pending',
+          role: 'bulk',
+          source: 'github-actions-delegation',
+          category: CATEGORY,
+          selectedQueries,
+          excludedStores: seedData.excludedStores,
+          createdAt: new Date().toISOString(),
+          notes: `GitHub Actions delegated Flipkart/Ajio to Oracle Cloud VM to prevent 403 blocks and timeout delays.`
+        };
+        await newCmdRef.set(oraclePayload);
+        console.log(`[${new Date().toISOString()}] Delegated protected stores (${seedData.excludedStores.join(', ')}) to Oracle Cloud VM (commandsQueue ID: ${newCmdRef.key})`);
+      }
+    } catch (delErr) {
+      console.warn('Failed to enqueue protected store delegation to commandsQueue:', delErr.message);
+    }
+  }
+
   // Start tracking across logging systems with rich metadata
   await githubActionLogger.startAction(actionName, {
     category: CATEGORY,
     seedsCount: seeds.length,
     selectedQueries,
+    effectiveStores: seedData.effectiveStores,
+    excludedStores: seedData.excludedStores,
     isOverride: seedData.isOverride,
     nextPointer: seedData.nextPointer
   });
@@ -103,11 +136,18 @@ async function main() {
     console.log(`[${new Date().toISOString()}] Launching runBatch for ${seeds.length} URLs...`);
     const results = await runBatch(seeds, 'website', CATEGORY, 'productdeals');
 
-    // Collect any errors, blocked URLs (e.g. Ajio WAF), or failures to delegate to Oracle VM / localDaemon
+    // Collect any errors, blocked URLs (e.g. Ajio WAF, Captcha), or failures to delegate to Oracle VM / localDaemon
     const failedItems = [];
     if (results && Array.isArray(results.errors)) {
       for (const err of results.errors) {
         failedItems.push({ url: err.url, reason: err.error || 'Scrape error' });
+      }
+    }
+    if (results && Array.isArray(results.noProductUrls)) {
+      for (const emptyUrl of results.noProductUrls) {
+        if (!failedItems.some(f => f.url === emptyUrl)) {
+          failedItems.push({ url: emptyUrl, reason: 'Zero products extracted / Anti-bot challenge' });
+        }
       }
     }
 

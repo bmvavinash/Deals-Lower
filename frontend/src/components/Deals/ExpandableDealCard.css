@@ -122,14 +122,14 @@
   font-weight: 600;
 }
 
-.details-grid {
+.expandable-deal-card .details-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
   gap: 12px;
   margin-bottom: 16px;
 }
 
-.detail-item {
+.expandable-deal-card .detail-item {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -139,7 +139,7 @@
   border: 1px solid #e0e0e0;
 }
 
-.detail-label {
+.expandable-deal-card .detail-label {
   font-size: 11px;
   font-weight: 600;
   color: #666;
@@ -147,14 +147,14 @@
   letter-spacing: 0.5px;
 }
 
-.detail-value {
+.expandable-deal-card .detail-value {
   font-size: 13px;
   color: #333;
   word-break: break-word;
   white-space: pre-wrap;
 }
 
-.product-url-section {
+.expandable-deal-card .product-url-section {
   padding: 12px;
   background: white;
   border-radius: 4px;

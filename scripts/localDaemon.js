@@ -26,6 +26,11 @@ const admin = require('firebase-admin');
 const constants = require('../config/constants');
 const config = require('../config/config');
 const { getModuleLogger } = require('../logger/logger');
+const {
+  initializeScheduledTasks,
+  checkAndClaimScheduledTask,
+  executeTask
+} = require('../services/distributedSchedulerService');
 
 const logger = getModuleLogger('local-daemon');
 
@@ -62,8 +67,17 @@ if (!daemonType) {
 if (process.env.WHATSAPP_ENABLED === 'true') explicitWhatsAppFlag = true;
 if (process.env.WHATSAPP_ENABLED === 'false') explicitWhatsAppFlag = false;
 
-// Dynamic device capability probe (Port 9222 reachability & Web WhatsApp session)
-let cachedCapabilities = { chrome9222: false, hasWhatsApp: false, lastProbe: 0 };
+// Dynamic device capability probe (Port 9222 for Deals posting & Port 9223 for Stocks scraping)
+let cachedCapabilities = {
+  chrome9222: false,
+  chrome9223: false,
+  dealsWhatsApp: false,   // Port 9222: Deals WhatsApp for posting deals
+  stocksWhatsApp: false,  // Port 9223: Stocks WhatsApp for scraping recommendations
+  hasWhatsApp: false,     // Either WhatsApp session active
+  chromePort: null,
+  lastProbe: 0
+};
+
 async function probeDeviceCapabilities(forceFresh = false) {
   const now = Date.now();
   if (!forceFresh && (now - cachedCapabilities.lastProbe < 10000)) {
@@ -71,32 +85,67 @@ async function probeDeviceCapabilities(forceFresh = false) {
   }
 
   let chrome9222 = false;
-  let hasWhatsApp = false;
+  let chrome9223 = false;
+  let dealsWhatsApp = false;
+  let stocksWhatsApp = false;
+  let chromePort = null;
 
+  const fetch = globalThis.fetch || require('node-fetch');
+
+  // 1. Probe Port 9222 (Deals: WhatsApp posting & ExtraPe)
   try {
-    const fetch = globalThis.fetch || require('node-fetch');
-    const res = await fetch('http://127.0.0.1:9222/json/version', { timeout: 1500 });
-    if (res.ok) {
+    const res9222 = await fetch('http://127.0.0.1:9222/json/version', { timeout: 1500 });
+    if (res9222.ok) {
       chrome9222 = true;
+      if (!chromePort) chromePort = 9222;
       try {
         const listRes = await fetch('http://127.0.0.1:9222/json/list', { timeout: 1500 });
         if (listRes.ok) {
           const tabs = await listRes.json();
-          if (Array.isArray(tabs)) {
-            hasWhatsApp = tabs.some(t => t.url && t.url.includes('web.whatsapp.com'));
+          if (Array.isArray(tabs) && tabs.some(t => t.url && t.url.includes('web.whatsapp.com'))) {
+            dealsWhatsApp = true;
           }
         }
       } catch (_) {}
     }
-  } catch (_) {
-    chrome9222 = false;
-  }
+  } catch (_) {}
 
+  // 2. Probe Port 9223 (Stocks: WhatsApp scraping & Google Sheets)
+  try {
+    const res9223 = await fetch('http://127.0.0.1:9223/json/version', { timeout: 1500 });
+    if (res9223.ok) {
+      chrome9223 = true;
+      if (!chromePort) chromePort = 9223;
+      try {
+        const listRes = await fetch('http://127.0.0.1:9223/json/list', { timeout: 1500 });
+        if (listRes.ok) {
+          const tabs = await listRes.json();
+          if (Array.isArray(tabs) && tabs.some(t => t.url && t.url.includes('web.whatsapp.com'))) {
+            stocksWhatsApp = true;
+          }
+        }
+      } catch (_) {}
+    }
+  } catch (_) {}
+
+  let hasWhatsApp = dealsWhatsApp || stocksWhatsApp;
   if (explicitWhatsAppFlag !== null) {
     hasWhatsApp = explicitWhatsAppFlag;
+    if (explicitWhatsAppFlag) {
+      dealsWhatsApp = true;
+      stocksWhatsApp = true;
+    }
   }
 
-  cachedCapabilities = { chrome9222, hasWhatsApp, lastProbe: now };
+  cachedCapabilities = {
+    chrome9222,
+    chrome9223,
+    dealsWhatsApp,
+    stocksWhatsApp,
+    hasWhatsApp,
+    chromePort,
+    lastProbe: now
+  };
   return cachedCapabilities;
 }
 
@@ -166,6 +215,7 @@ if (!defaultApp) {
 const db = admin.database();
 const queueRef = db.ref('commandsQueue');
 const configRef = db.ref('schedulerConfig');
+let isAnyDaemonCommandRunning = false;
 
 /**
  * Starts listening to the Firebase command queue with strictly sequential execution (1 at a time)
@@ -224,8 +274,9 @@ function startCommandListener() {
         return resolve();
       }
 
-      // Check WhatsApp requirement & device capability
+      // Check WhatsApp requirement & device capability (Port 9222 for Deals posting vs Port 9223 for Stocks scraping)
       const cmdStr = (commandData.command || freshVal.command || '').toLowerCase();
+      const isStocksCmd = cmdStr.includes('stock') || (commandData.role === 'stocks') || (freshVal && freshVal.role === 'stocks');
       const requiresWhatsApp = Boolean(
         commandData.requiresWhatsApp || 
         freshVal.requiresWhatsApp || 
@@ -236,8 +287,10 @@ function startCommandListener() {
 
       if (requiresWhatsApp) {
         const caps = await probeDeviceCapabilities();
-        if (!caps.hasWhatsApp) {
-          logger.info(`⏭️ [CAPABILITY ROUTING] Command "${commandData.name || key}" requires WhatsApp Web, but this machine (${os.hostname()}) does not have an active WhatsApp session on Port 9222. Leaving in queue for a WhatsApp-connected device.`);
+        const hasSession = isStocksCmd ? caps.stocksWhatsApp : caps.dealsWhatsApp;
+        const targetDesc = isStocksCmd ? 'Port 9223 (Stocks Scraping)' : 'Port 9222 (Deals Posting)';
+        if (!hasSession && !caps.hasWhatsApp && explicitWhatsAppFlag !== true) {
+          logger.info(`⏭️ [CAPABILITY ROUTING] Command "${commandData.name || key}" requires WhatsApp Web on ${targetDesc}, but active session was not found on this machine (${os.hostname()}). Leaving in queue for a WhatsApp-connected device.`);
           return resolve();
         }
       }
@@ -356,6 +409,7 @@ function startCommandListener() {
     isPriorityExecuting = true;
     const { key, commandData } = item;
     currentlyExecutingKeys.add(key);
+    isAnyDaemonCommandRunning = true;
     try {
       await executeCommandItem(key, commandData);
     } catch (e) {
@@ -363,6 +417,7 @@ function startCommandListener() {
     } finally {
       currentlyExecutingKeys.delete(key);
       isPriorityExecuting = false;
+      isAnyDaemonCommandRunning = currentlyExecutingKeys.size > 0 || isNormalExecuting;
       setImmediate(triggerPriorityNext);
       // Once priority tasks drain, trigger normal queue if waiting
       if (priorityExecutionQueue.length === 0) {
@@ -384,6 +439,7 @@ function startCommandListener() {
     isNormalExecuting = true;
     const { key, commandData } = item;
     currentlyExecutingKeys.add(key);
+    isAnyDaemonCommandRunning = true;
     try {
       await executeCommandItem(key, commandData);
     } catch (e) {
@@ -391,6 +447,7 @@ function startCommandListener() {
     } finally {
       currentlyExecutingKeys.delete(key);
       isNormalExecuting = false;
+      isAnyDaemonCommandRunning = currentlyExecutingKeys.size > 0 || isPriorityExecuting;
       setImmediate(triggerNormalNext);
     }
   };
@@ -582,7 +639,26 @@ function rescheduleJobs(schedulerConfig) {
     }
 
     logger.info(`⏰ Triggering scheduled cron job: "${jobName}" (Lock acquired by ${instanceId})`);
+    db.ref(`scheduledTasks/${lockKey}`).update({
+      status: 'running',
+      claimedBy: instanceId,
+      claimedType: daemonType,
+      claimedAt: now
+    }).catch(() => {});
+
     exec(commandLine, { cwd: path.join(__dirname, '../'), maxBuffer: 1024 * 1024 * 50 }, (error, stdout, stderr) => {
+      const durationMs = Date.now() - now;
+      db.ref(`scheduledTasks/${lockKey}`).update({
+        status: 'idle',
+        lastRunAt: Date.now(),
+        lastRunBy: instanceId,
+        lastRunType: daemonType,
+        lastDurationMs: durationMs,
+        lastSuccess: !error,
+        lastError: error ? error.message : null,
+        nextRunAt: Date.now() + lockTtlMs
+      }).catch(() => {});
+
       if (error) {
         logger.error(`Cron job "${jobName}" execution failed:`, error.message);
         return;
@@ -722,7 +798,11 @@ function startHeartbeat() {
         uptimeSeconds: Math.round(process.uptime()),
         capabilities: {
           chrome9222: caps.chrome9222,
-          whatsapp: caps.hasWhatsApp
+          chrome9223: caps.chrome9223,
+          dealsWhatsApp: caps.dealsWhatsApp,
+          stocksWhatsApp: caps.stocksWhatsApp,
+          chromePort: caps.chromePort,
+          whatsapp: caps.dealsWhatsApp || caps.stocksWhatsApp
         },
         memoryUsage: {
           rss: Math.round(process.memoryUsage().rss / (1024 * 1024)) + ' MB',
@@ -836,17 +916,82 @@ function cleanupStaleTempProfiles() {
   }
 }
 
+function cleanupOrphanedBrowsers() {
+  if (isAnyDaemonCommandRunning) return;
+  if (process.platform === 'linux' && daemonType === 'oracle') {
+    try {
+      exec('killall -9 chrome chromium chromedriver 2>/dev/null || true');
+    } catch (_) {}
+  }
+}
+
+let schedulerPollerInterval = null;
+
+/**
+ * Initializes and continuously polls the centralized /scheduledTasks node in Firebase RTDB.
+ * Enforces multi-tier priority: Local (0m delay) -> GitHub Actions (3m delay) -> Oracle VM (6m failover).
+ */
+function startDistributedScheduler() {
+  logger.info(`📅 Initializing Distributed Failover Scheduler for [${daemonType.toUpperCase()}]...`);
+  initializeScheduledTasks(db);
+
+  let isCheckingScheduledTasks = false;
+  // Local polls every 20 seconds, Oracle polls every 30 seconds
+  const pollIntervalMs = daemonType === 'local' ? 20000 : 30000;
+
+  schedulerPollerInterval = setInterval(async () => {
+    if (isCheckingScheduledTasks) return;
+    isCheckingScheduledTasks = true;
+    try {
+      const caps = await probeDeviceCapabilities();
+      const claimedTask = await checkAndClaimScheduledTask({
+        db,
+        daemonType,
+        instanceId,
+        capabilities: caps
+      });
+
+      if (claimedTask) {
+        logger.info(`⚡ Running scheduled task "${claimedTask.name}" on [${daemonType.toUpperCase()}]...`);
+        await executeTask(claimedTask, {
+          db,
+          instanceId,
+          daemonType,
+          projectRoot: path.join(__dirname, '../')
+        });
+      } else if (daemonType === 'local' && !isAnyDaemonCommandRunning && runnerRole === 'all') {
+        // Safe idle micro-batch (ascending oldest -> newest product refresh)
+        try {
+          const idleUpdater = require('../services/idleAscendingProductUpdater');
+          await idleUpdater.runMicroBatchIfIdle({
+            db,
+            isDaemonBusy: isAnyDaemonCommandRunning,
+            isScheduledTaskActive: false
+          });
+        } catch (_) {}
+      }
+    } catch (schedErr) {
+      logger.warn('Distributed scheduler poller warning:', schedErr.message);
+    } finally {
+      isCheckingScheduledTasks = false;
+    }
+  }, pollIntervalMs);
+}
+
 async function main() {
   cleanupStaleTempProfiles();
   await selfHealStaleExecution(true);
   startCommandListener();
   startConfigListener();
   startHeartbeat();
+  startDistributedScheduler();
   
   // Continuously check for hung/stuck executions every 60 seconds
   setInterval(() => selfHealStaleExecution(false), 60000);
   // Periodically clean stale temp browser profiles every 30 minutes
   setInterval(cleanupStaleTempProfiles, 30 * 60 * 1000);
+  // Auto-prune orphaned browser processes on Oracle cloud every 30 minutes when idle
+  setInterval(cleanupOrphanedBrowsers, 30 * 60 * 1000);
 }
 
 // Start the daemon
@@ -855,6 +1000,7 @@ main();
 // Handle process termination gracefully
 process.on('SIGINT', () => {
   logger.info('Stopping local daemon...');
+  if (schedulerPollerInterval) clearInterval(schedulerPollerInterval);
   queueRef.off();
   configRef.off();
   for (const [name, job] of activeCronJobs) {

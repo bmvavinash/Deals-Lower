@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/__/auth/:path*",
+      "destination": "https://dealshub-users.firebaseapp.com/__/auth/:path*"
+    },
+    {
       "source": "/api/(.*)",
       "destination": "http://140.245.249.227:3001/api/$1"
     },

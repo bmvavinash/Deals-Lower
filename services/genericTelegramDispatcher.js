@@ -342,6 +342,7 @@ module.exports = {
   dispatchGroupedTradeAlerts,
   dispatchWhatsAppAdvisoryAlert,
   sendRawTelegramMessage,
+  getBot,
   DEALS_CHANNEL_IDENTIFIERS,
   STOCKS_CHANNEL_IDENTIFIERS
 };

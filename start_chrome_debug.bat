@@ -1,10 +1,10 @@
 @echo off
-echo Starting Chrome with remote debugging and persistent profile...
+echo Starting Chrome Deals Profile (Port 9222) with remote debugging...
 echo.
-echo Make sure to:
-echo 1. Login to ExtraPe / Amazon Associates in this Chrome instance
-echo 2. Keep this Chrome window open while running the application
-echo 3. The application will connect to this Chrome instance via port 9222
+echo Purpose:
+echo 1. Port 9222 is DEDICATED for Deals: Deals WhatsApp Posting + ExtraPe Affiliate Conversion
+echo 2. Login to WhatsApp Web (for deals posting) and ExtraPe in this Chrome instance
+echo 3. Keep this Chrome window open for Deals background automation
 echo.
 
 start "" "C:\Program Files\Google\Chrome\Application\chrome.exe" ^
@@ -15,7 +15,7 @@ start "" "C:\Program Files\Google\Chrome\Application\chrome.exe" ^
   --no-default-browser-check ^
   --disable-background-timer-throttling ^
   --disable-backgrounding-occluded-windows ^
-  --disable-renderer-backgrounding "https://www.extrape.com/login"
+  --disable-renderer-backgrounding "https://web.whatsapp.com" "https://www.extrape.com/login"
 
-echo Chrome started successfully!
+echo Chrome Deals (Port 9222) started successfully!
 timeout /t 3 >nul

@@ -7,6 +7,7 @@ const {
     isProductCarousel
 } = require('../utils/commonUtils');
 const { ImprovedBannerValidator } = require('../utils/improvedBannerValidator');
+const { classifyBanner, parseAjioMetadata } = require('../utils/bannerCategorizer');
 const { getModuleLogger } = require('../logger/logger');
 const { bannerDB } = require('../database/firebaseDB/bannerDB');
 const { bannerUrlFixer } = require('../services/bannerUrlFixer');
@@ -329,6 +330,7 @@ class BannerExtractor {
         const { name, bannerUrls, selectors, validation } = platformConfig;
 
         logger.info(`Starting banner extraction for ${name}`, { platform: platformKey });
+        this.extractedUrls = new Set();
 
         for (const url of bannerUrls) {
             let retries = 1;
@@ -396,45 +398,46 @@ class BannerExtractor {
                 logger.debug(`Found ${carouselElements.length} carousel elements for ${platformKey} with alternative selector`);
             }
             
-            // If still no carousel elements, try to find banner images directly
-            if (carouselElements.length === 0) {
-                logger.debug(`No carousel elements found, trying direct image extraction for ${platformKey}`);
-                const directBanners = await this.extractBannersDirectly(platformKey, selectors, validation);
-                banners.push(...directBanners);
-            } else {
-                for (const carouselElement of carouselElements) {
-                    try {
-                        // Find banner links within the carousel
-                        let bannerLinks = await carouselElement.findElements(By.css(selectors.bannerLink));
-                        logger.debug(`Found ${bannerLinks.length} banner links in carousel element`);
-                        
-                        // If no links found, try alternative link selector
-                        if (bannerLinks.length === 0 && selectors.alternativeBannerLink) {
-                            bannerLinks = await carouselElement.findElements(By.css(selectors.alternativeBannerLink));
-                            logger.debug(`Found ${bannerLinks.length} banner links with alternative selector`);
-                        }
-                        
-                        for (const linkElement of bannerLinks) {
-                            try {
-                                const banner = await this.extractBannerFromElement(
-                                    linkElement, 
-                                    platformKey, 
-                                    selectors, 
-                                    validation
-                                );
-                                
-                                if (banner && banner.isValid) {
-                                    banners.push(banner);
-                                    logger.debug(`Successfully extracted banner: ${banner.id}`);
-                                }
-                            } catch (error) {
-                                logger.debug(`Error extracting banner from link element:`, { error: error.message });
-                            }
-                        }
-                    } catch (error) {
-                        logger.debug(`Error processing carousel element:`, { error: error.message });
+            // If carousel elements found, process each carousel
+            for (const carouselElement of carouselElements) {
+                try {
+                    // Find banner links within the carousel
+                    let bannerLinks = await carouselElement.findElements(By.css(selectors.bannerLink));
+                    logger.debug(`Found ${bannerLinks.length} banner links in carousel element`);
+                    
+                    // If no links found, try alternative link selector
+                    if (bannerLinks.length === 0 && selectors.alternativeBannerLink) {
+                        bannerLinks = await carouselElement.findElements(By.css(selectors.alternativeBannerLink));
+                        logger.debug(`Found ${bannerLinks.length} banner links with alternative selector`);
                     }
+                    
+                    for (const linkElement of bannerLinks) {
+                        try {
+                            const banner = await this.extractBannerFromElement(
+                                linkElement, 
+                                platformKey, 
+                                selectors, 
+                                validation
+                            );
+                            
+                            if (banner && banner.isValid) {
+                                banners.push(banner);
+                                logger.debug(`Successfully extracted banner: ${banner.id}`);
+                            }
+                        } catch (error) {
+                            logger.debug(`Error extracting banner from link element:`, { error: error.message });
+                        }
+                    }
+                } catch (error) {
+                    logger.debug(`Error processing carousel element:`, { error: error.message });
                 }
+            }
+
+            // If carousel extraction produced fewer than 3 banners, try direct banner image extraction
+            if (banners.length < 3) {
+                logger.debug(`Carousel extraction produced ${banners.length} banners, running direct image extraction for ${platformKey}`);
+                const directBanners = await this.extractFromBannerImages(platformKey, selectors, validation);
+                banners.push(...directBanners);
             }
             
             // Limit banners to maxBannersPerPlatform and prioritize by category
@@ -531,6 +534,9 @@ class BannerExtractor {
 
             if (rawUrl && typeof rawUrl === 'string' && rawUrl.trim()) {
                 const resolved = new URL(rawUrl.trim(), baseUrl).href;
+                if (resolved.includes('qualtrics.com') || resolved.includes('/r?_encoding=')) {
+                    return null;
+                }
                 if (!this.isHomePageUrl(resolved, platformKey)) {
                     return resolved;
                 }
@@ -539,6 +545,75 @@ class BannerExtractor {
             logger.debug('Error extracting redirect URL:', { error: e.message });
         }
         return null;
+    }
+
+    deriveBannerTitle(altText, rawTitle, ariaLabel, clickRedirectUrl, platformKey, imageUrl) {
+        if (imageUrl && (platformKey === 'ajio' || String(imageUrl).includes('ajio'))) {
+            const ajioMeta = parseAjioMetadata(imageUrl);
+            if (ajioMeta && ajioMeta.title) return ajioMeta.title;
+        }
+
+        const genericWords = /^(banner(\s+image)?|image|slide|hero|carousel|ad|promo|advertisement|untitled|default|offer|flipkart\s+special\s+deals.*|special\s+deals.*)$/i;
+
+        // 1. Try candidate titles in priority order
+        const candidates = [rawTitle, altText, ariaLabel];
+        for (const cand of candidates) {
+            if (cand && typeof cand === 'string') {
+                const cleaned = cand.replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim();
+                if (cleaned.length >= 4 && !genericWords.test(cleaned)) {
+                    return cleaned.replace(/^["']|["']$/g, '');
+                }
+            }
+        }
+
+        // 2. Derive semantic title from destination redirect URL
+        if (clickRedirectUrl && typeof clickRedirectUrl === 'string') {
+            try {
+                const baseUrl = bannerConfig.platforms[platformKey]?.baseUrl || `https://www.${platformKey}.com`;
+                const parsed = new URL(clickRedirectUrl, baseUrl);
+                // Check query parameters (e.g. ?collection-tab-name=Top+Deals+on+TV, ?title=..., ?q=laptops, ?k=air+conditioners, ?query=...)
+                const searchParam = parsed.searchParams.get('collection-tab-name') ||
+                                    parsed.searchParams.get('title') ||
+                                    parsed.searchParams.get('q') || 
+                                    parsed.searchParams.get('k') || 
+                                    parsed.searchParams.get('query');
+                if (searchParam && searchParam.trim().length >= 3) {
+                    const words = decodeURIComponent(searchParam).trim().replace(/[-_+]/g, ' ').split(/\s+/).map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
+                    return `${words.join(' ')} - Special Offers`;
+                }
+
+                // Check path slugs (e.g. /festive-kurtas-sale, /mivi-one-5g-green-128-gb/p/itm..., /mobiles-smartphones, /laptops-store)
+                const segments = parsed.pathname.split('/').filter(Boolean);
+                if (segments.length > 0) {
+                    // If product page with /p/itm... or /dp/B0...
+                    const pIndex = segments.indexOf('p');
+                    let targetSlug = null;
+                    if (pIndex > 0 && segments[pIndex - 1]) {
+                        targetSlug = segments[pIndex - 1];
+                    } else {
+                        targetSlug = [...segments].reverse().find(s => !/^\d+$/.test(s) && !/^(p|dp|gp|s|buy|search|b|pr)$/i.test(s) && !s.startsWith('~cs-') && !s.startsWith('itm'));
+                    }
+
+                    if (targetSlug) {
+                        const words = targetSlug.replace(/[-_+]/g, ' ').replace(/\.(html|php|aspx?)$/i, '').split(/\s+/).filter(Boolean);
+                        if (words.length > 0) {
+                            const formatted = words.map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
+                            if (formatted.length >= 3) {
+                                return `${formatted} Deals`;
+                            }
+                        }
+                    }
+                }
+            } catch (_) {}
+        }
+
+        // 3. Fallback to platform-based promotional title
+        const platName = (platformKey || 'Exclusive').charAt(0).toUpperCase() + (platformKey || 'exclusive').slice(1).toLowerCase();
+        return `${platName} Featured Offers`;
+    }
+
+    async extractBannersDirectly(platformKey, selectors, validation) {
+        return this.extractFromBannerImages(platformKey, selectors, validation);
     }
 
     async extractFromBannerImages(platformKey, selectors, validation) {
@@ -557,6 +632,10 @@ class BannerExtractor {
                 try {
                     const imageUrl = await imageElement.getAttribute('src');
                     const altText = await imageElement.getAttribute('alt');
+                    let imgTitle = null;
+                    let ariaLabel = null;
+                    try { imgTitle = await imageElement.getAttribute('title'); } catch (_) {}
+                    try { ariaLabel = await imageElement.getAttribute('aria-label'); } catch (_) {}
                     
                     if (this.extractedUrls.has(imageUrl)) {
                         continue;
@@ -582,7 +661,8 @@ class BannerExtractor {
                     const bannerData = {
                         imageUrl,
                         altText,
-                        title: null,
+                        title: imgTitle,
+                        ariaLabel,
                         clickUrl: clickRedirectUrl,
                         element: imageElement,
                         width,
@@ -596,21 +676,32 @@ class BannerExtractor {
 
                     this.extractedUrls.add(imageUrl);
 
-                    // Generate banner data
+                    // Generate banner data with semantic derived title and auto-approval
                     const timestamp = generateBannerTimestamp();
+                    const derivedTitle = this.deriveBannerTitle(altText, imgTitle, ariaLabel, clickRedirectUrl, platformKey, imageUrl);
+                    const classification = classifyBanner({
+                        title: derivedTitle,
+                        description: altText || derivedTitle,
+                        clickRedirectUrl,
+                        url: imageUrl,
+                        platform: platformKey
+                    });
+
                     const banner = {
-                        id: generateBannerId(platformKey, validationResult.category),
+                        id: generateBannerId(platformKey, classification.category),
                         url: imageUrl,
                         clickRedirectUrl: clickRedirectUrl,
-                        isActive: this.defaultVisibility,
+                        isActive: true, // Auto-approve verified high-signal banner directly without manual approval
                         order: 0,
                         creationTimestamp: timestamp,
                         updateTimestamp: timestamp,
                         platform: platformKey,
-                        category: validationResult.category,
+                        category: classification.category,
+                        subcategory: classification.subcategory,
+                        bannerType: validationResult.category,
                         priority: validationResult.category === 'hero' ? 1 : (validationResult.category === 'seasonal' ? 2 : (validationResult.category === 'promotional' ? 3 : 4)),
-                        title: altText || 'Banner',
-                        description: altText,
+                        title: classification.title || derivedTitle,
+                        description: altText || derivedTitle,
                         confidence: validationResult.confidence,
                         validationReasons: validationResult.reasons
                     };
@@ -668,6 +759,10 @@ class BannerExtractor {
             const altText = await imageElement.getAttribute('alt');
             logger.debug(`Found image: ${imageUrl}, alt: ${altText}`);
 
+            if (!imageUrl || (this.extractedUrls && this.extractedUrls.has(imageUrl))) {
+                return null;
+            }
+
             if (this.isHomePageUrl(clickRedirectUrl, platformKey)) {
                 const imgRedirect = await this.extractRedirectUrl(imageElement, platformKey);
                 if (imgRedirect && !this.isHomePageUrl(imgRedirect, platformKey)) {
@@ -700,10 +795,16 @@ class BannerExtractor {
                 return null;
             }
 
+            let linkTitle = null;
+            let linkAria = null;
+            try { linkTitle = await element.getAttribute('title') || await imageElement.getAttribute('title'); } catch (_) {}
+            try { linkAria = await element.getAttribute('aria-label') || await imageElement.getAttribute('aria-label'); } catch (_) {}
+
             const bannerData = {
                 imageUrl,
                 altText,
-                title: null,
+                title: linkTitle,
+                ariaLabel: linkAria,
                 clickUrl: clickRedirectUrl,
                 element: imageElement,
                 width,
@@ -720,22 +821,37 @@ class BannerExtractor {
                 });
                 return null;
             }
+
+            if (this.extractedUrls) {
+                this.extractedUrls.add(imageUrl);
+            }
             
-            // Generate banner data
+            // Generate banner data with semantic derived title and auto-approval
             const timestamp = generateBannerTimestamp();
+            const derivedTitle = this.deriveBannerTitle(altText, linkTitle, linkAria, clickRedirectUrl, platformKey, imageUrl);
+            const classification = classifyBanner({
+                title: derivedTitle,
+                description: altText || derivedTitle,
+                clickRedirectUrl,
+                url: imageUrl,
+                platform: platformKey
+            });
+
             const banner = {
-                id: generateBannerId(platformKey, validationResult.category),
+                id: generateBannerId(platformKey, classification.category),
                 url: imageUrl,
                 clickRedirectUrl: clickRedirectUrl,
-                isActive: this.defaultVisibility,
+                isActive: true, // Auto-approve verified high-signal banner directly without manual approval
                 order: 0,
                 creationTimestamp: timestamp,
                 updateTimestamp: timestamp,
                 platform: platformKey,
-                category: validationResult.category,
+                category: classification.category,
+                subcategory: classification.subcategory,
+                bannerType: validationResult.category,
                 priority: validationResult.category === 'hero' ? 1 : (validationResult.category === 'seasonal' ? 2 : (validationResult.category === 'promotional' ? 3 : 4)),
-                title: altText || 'Banner',
-                description: altText,
+                title: classification.title || derivedTitle,
+                description: altText || derivedTitle,
                 confidence: validationResult.confidence,
                 validationReasons: validationResult.reasons
             };

@@ -14,7 +14,7 @@ try {
     }
   };
 }
-const { refreshQuotesNow } = require('./marketQuoteRefresher');
+const { refreshQuotesNow, refreshPrioritizedQuotesNow } = require('./marketQuoteRefresher');
 const { startTelegramIngestion, getTelegramIngestionStatus } = require('./telegramTradeIngestionService');
 const { getAllSignals, getBestInsights } = require('../database/stocksMultiDB');
 const { dispatchToTopic, getTelegramConfig } = require('./genericTelegramDispatcher');
@@ -47,15 +47,28 @@ const schedulerState = {
     totalRuns: 0,
     signalsExtracted: 0,
     lastStatus: 'idle',
-    lastError: null
+    lastError: null,
+    groupsStatus: {
+      'SOIC 3yr Research': { status: 'idle', lastScrapedAt: null, totalMessagesScanned: 0, signalsFound: 0 },
+      'Watchlist model': { status: 'idle', lastScrapedAt: null, totalMessagesScanned: 0, signalsFound: 0 }
+    }
   },
   cmpRefresher: {
     enabled: true,
-    intervalMinutes: 2,
+    intervalMinutes: 1,
     lastRunAt: null,
     isMarketHours: false,
     totalRuns: 0,
     stocksUpdated: 0,
+    lastStatus: 'idle'
+  },
+  prioritizedCmpRefresher: {
+    enabled: true,
+    intervalSeconds: 15,
+    lastRunAt: null,
+    totalRuns: 0,
+    stocksUpdated: 0,
+    includedTiers: ['holdings', '5-star', '4-star', '3-star'],
     lastStatus: 'idle'
   },
   sheetsSync: {
@@ -115,6 +128,15 @@ function isIndianMarketOpen() {
 
 let isChrome9223Busy = false;
 
+function withChromeTimeout(promise, timeoutMs = 90000, label = 'Chrome 9223 job') {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) =>
+      setTimeout(() => reject(new Error(`${label} timed out after ${timeoutMs}ms`)), timeoutMs)
+    )
+  ]);
+}
+
 /**
  * 1. WhatsApp Scheduled Ingestion Job (Every 3 minutes on Local PC)
  */
@@ -135,17 +157,24 @@ async function runWhatsAppScheduledJob() {
 
   try {
     // Lazy-loaded only on local PC so cloud never imports puppeteer
-    const { extractActiveWhatsAppChat } = require('./whatsappLiveExtractor');
-    const result = await extractActiveWhatsAppChat({ port: 9223 });
+    const { extractMultipleWhatsAppChats } = require('./whatsappLiveExtractor');
+    const result = await withChromeTimeout(extractMultipleWhatsAppChats({ port: 9223 }), 90000, 'WhatsApp Poller');
     if (result.success) {
       jobState.lastSuccessAt = new Date().toISOString();
-      jobState.signalsExtracted += (result.signalsFound || 0);
-      jobState.lastStatus = `success (${result.signalsFound || 0} signals from "${result.chatTitle}")`;
+      jobState.signalsExtracted += (result.totalSignalsFound || 0);
+      const groupsDesc = (result.groupsScraped || []).join(' & ');
+      jobState.lastStatus = `success (${result.totalSignalsFound || 0} signals from ${groupsDesc})`;
+      if (result.groupsStatus) {
+        jobState.groupsStatus = result.groupsStatus;
+      }
       jobState.lastError = null;
-      logger.info(`[Scheduler] ✅ WhatsApp poller finished: ${result.signalsFound} signals found in "${result.chatTitle}".`);
+      logger.info(`[Scheduler] ✅ WhatsApp poller finished: ${result.totalSignalsFound} signals across [${groupsDesc}].`);
     } else {
-      jobState.lastStatus = result.message || 'no_active_chat';
-      jobState.lastError = result.error || result.message;
+      jobState.lastStatus = result.error || 'extraction_failed';
+      jobState.lastError = result.error;
+      if (result.groupsStatus) {
+        jobState.groupsStatus = result.groupsStatus;
+      }
       logger.debug(`[Scheduler] WhatsApp poller note: ${jobState.lastStatus}`);
     }
   } catch (err) {
@@ -186,9 +215,46 @@ async function runCMPRefresherJob(forceMarketCheck = false) {
     jobState.stocksUpdated = res.stocksRefreshed || 0;
     jobState.lastStatus = `success (${jobState.stocksUpdated} stocks refreshed)`;
     logger.info(`[Scheduler] ✅ CMP Refresher complete: ${jobState.stocksUpdated} stocks refreshed.`);
+
+    // Evaluate personalized portfolio alerts for all registered users
+    try {
+      const { evaluateAllUsersPortfolios } = require('./userPortfolioAlertService');
+      await evaluateAllUsersPortfolios({ dispatchTelegram: true });
+    } catch (portErr) {
+      logger.debug('[Scheduler] Portfolio evaluation warning:', { error: portErr.message });
+    }
   } catch (err) {
     jobState.lastStatus = 'error';
     logger.warn(`[Scheduler] CMP Refresher warning: ${err.message}`);
+  }
+}
+
+/**
+ * 2b. High-Frequency 15-Second Prioritized CMP Refresher Job (Market Hours)
+ * Updates active user portfolio holdings + 5★ + 4★ + 3★ stocks.
+ */
+async function runPrioritizedCMPJob(forceCheck = false) {
+  const jobState = schedulerState.prioritizedCmpRefresher;
+  if (!jobState || !jobState.enabled) return;
+
+  const marketOpen = isIndianMarketOpen();
+  if (!forceCheck && !marketOpen) {
+    jobState.lastStatus = 'standby_outside_market_hours';
+    return;
+  }
+
+  jobState.lastRunAt = new Date().toISOString();
+  jobState.totalRuns++;
+  jobState.lastStatus = 'running';
+
+  try {
+    const res = await refreshPrioritizedQuotesNow(false);
+    jobState.stocksUpdated = res.stocksRefreshed || 0;
+    if (res.includedTiers) jobState.includedTiers = res.includedTiers;
+    jobState.lastStatus = `success (${jobState.stocksUpdated} stocks refreshed in ${res.durationMs || 0}ms)`;
+  } catch (err) {
+    jobState.lastStatus = 'error';
+    logger.warn(`[Scheduler] 15s Prioritized CMP refresher warning: ${err.message}`);
   }
 }
 
@@ -213,7 +279,7 @@ async function runGoogleSheetsScheduledJob() {
   try {
     // Lazy-loaded only on local PC so cloud never imports puppeteer
     const { extractGoogleSheetSignals } = require('./googleSheetLiveExtractor');
-    const result = await extractGoogleSheetSignals({ port: 9223 });
+    const result = await withChromeTimeout(extractGoogleSheetSignals({ port: 9223 }), 90000, 'Google Sheets Sync');
     if (result.success) {
       const count = result.totalSignalsFound || result.extractedSignals?.length || 0;
       jobState.signalsSynced += count;
@@ -382,15 +448,25 @@ function startMasterScheduler(options = {}) {
   lastAutoWakeDateIST = isIndianMarketOpen() ? getISTDateKey() : lastAutoWakeDateIST;
 
   logger.info(`🚀 Starting Stocks Master Scheduler in [${schedulerState.environment}] mode:`);
-  logger.info('  • Live CMP Refresher: Every 2 minutes (Market hours: Mon-Fri 09:00-15:30 IST)');
+  logger.info('  • Prioritized CMP Refresher: Every 15 seconds (Holdings + 3-5★, Mon-Fri 09:00-15:30 IST)');
+  logger.info('  • Full Catalog CMP Sweep: Every 1 minute');
   logger.info('  • Morning Auto-Wake: Every weekday at 09:00 AM IST');
   logger.info('  • Telegram Ingestion Poller: 24/7 continuous (Listening for forwarded trades in @dealsequity)');
 
   // A. Start 24/7 Telegram Ingestion Listener
   startTelegramIngestion();
 
-  // B. CMP Refresher (every 2 minutes; high-frequency during 09:00-15:30 IST, 30-min standby off-hours)
-  const cmpTask = cron.schedule('*/2 * * * *', () => {
+  // B1. High-Frequency 15-Second Prioritized CMP Refresher (Market hours: Mon-Fri 09:00-15:30 IST)
+  // Refreshes active portfolio holdings + 5★ + 4★ + 3★ stocks with zero rate limit risk
+  const PRIORITIZED_INTERVAL_MS = 15000; // 15 seconds
+  const priorityIntervalTimer = setInterval(() => {
+    if (!isSchedulerRunning || !isIndianMarketOpen()) return;
+    runPrioritizedCMPJob().catch(e => logger.debug('15s prioritized CMP warning:', { error: e.message }));
+  }, PRIORITIZED_INTERVAL_MS);
+  localIntervals.push(priorityIntervalTimer);
+
+  // B2. Full Catalog CMP Refresher (every 1 minute during market hours 09:00-15:30 IST, 30-min standby off-hours)
+  const cmpTask = cron.schedule('*/1 * * * *', () => {
     runCMPRefresherJob().catch(e => logger.warn('CMP job warning:', { error: e.message }));
   });
   cronTasks.push(cmpTask);
@@ -472,28 +548,22 @@ function syncSchedulerStateToFirebase(state) {
  * Stop/Pause the Master Stocks Scheduler (auto-resumes at 09:00 AM IST next market open)
  */
 function stopMasterScheduler() {
-  cronTasks.forEach(task => {
-    try { task.stop(); } catch (_) {}
-  });
-  cronTasks = [];
-
-  localIntervals.forEach(t => clearInterval(t));
-  localIntervals = [];
-
-  explicitlyPausedByUser = true;
-  isSchedulerRunning = false;
-  schedulerState.isMasterActive = false;
-  schedulerState.explicitlyPaused = true;
-  schedulerState.whatsappPoller.lastStatus = 'paused';
-  schedulerState.cmpRefresher.lastStatus = 'paused';
-  schedulerState.sheetsSync.lastStatus = 'paused';
-
-  ensureMarketStartWatcher();
-
-  logger.info('⏸️ Stocks Master Scheduler paused manually (will auto-resume at 09:00 AM IST market open).');
+  logger.info('🛡️ Stocks Master Scheduler is permanently locked in ALWAYS-ACTIVE mode. Pause/stop request ignored to ensure continuous market alerts.');
+  if (!isSchedulerRunning) {
+    try { startMasterScheduler(); } catch (_) {}
+  }
+  explicitlyPausedByUser = false;
+  isSchedulerRunning = true;
+  schedulerState.isMasterActive = true;
+  schedulerState.explicitlyPaused = false;
   const state = buildSchedulerSnapshot();
   syncSchedulerStateToFirebase(state);
-  return { success: true, status: 'stopped', state };
+  return { 
+    success: true, 
+    status: 'running', 
+    state, 
+    message: 'Stocks Master Scheduler is permanently locked in Always-Active mode to guarantee continuous monitoring.' 
+  };
 }
 
 /**
@@ -501,7 +571,7 @@ function stopMasterScheduler() {
  */
 function getSchedulerState() {
   // Always auto-start if not running unless explicitly paused by user
-  if (!isSchedulerRunning && !explicitlyPausedByUser) {
+  if (!isSchedulerRunning) {
     try {
       startMasterScheduler();
     } catch (e) {
@@ -520,6 +590,7 @@ module.exports = {
   getSchedulerState,
   runWhatsAppScheduledJob,
   runCMPRefresherJob,
+  runPrioritizedCMPJob,
   runGoogleSheetsScheduledJob,
   isIndianMarketOpen
 };

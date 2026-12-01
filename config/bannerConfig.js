@@ -125,11 +125,11 @@ module.exports = {
       selectors: {
         // Main banner selectors from your HTML
         carousel: 'div._8S67Ib, div[class*="_8S67Ib"], div[class*="_3bzdSa"], div[class*="carousel"], div[class*="slider"], div[class*="banner"], section[class*="carousel"], div[class*="react-swipeable-view-container"]',
-        bannerLink: 'a[href*="/pr?"], a[href*="/p/"], a[href*="/"], a[href*="flipkart.com"], a[href]',
-        bannerImage: 'img[src*="fk-p-flap"], img[src*="promos/"]',
+        bannerLink: 'a[href*="/pr?"], a[href*="/p/"], a[href*="/ckf/"], a[href*="/"], a[href*="flipkart.com"], a[href]',
+        bannerImage: 'img[src*="fk-p-flap"], img[src*="promos/"], img[src*="fk-p-image"], img[src*="static-assets-web.flixcart.com/www/promos"]',
         bannerAlt: 'img[alt]',
         // Alternative selectors for Flipkart
-        alternativeCarousel: 'div[class*="_1AtVbE"], div[class*="banner"], div[class*="carousel"], section',
+        alternativeCarousel: 'div[class*="_1AtVbE"], div[class*="banner"], div[class*="carousel"]',
         alternativeBannerLink: 'a[href*="flipkart.com"], a[href]',
         alternativeBannerImage: 'img[src*="fk-p-flap"], img[src*="static-assets-web.flixcart.com/www/promos"]',
         // Promotional element selectors
