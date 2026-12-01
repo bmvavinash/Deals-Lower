@@ -116,12 +116,24 @@ function formatSingleWhatsAppAlert(alert) {
   const accountsStr = Array.isArray(alert.dematAccounts) && alert.dematAccounts.length > 0 ? alert.dematAccounts.join(', ') : 'Primary Demat';
 
   if (alert.alertType === 'ADVISORY_EXIT') {
+    const hasHolding = Number(alert.weightedAvgBuyPrice) > 0;
     return `🚨 *[CRITICAL EXIT CALL]* *${alert.symbol}*\n` +
       `━━━━━━━━━━━━━━━━━━━━\n` +
-      `• *Live CMP*: ${formatINR(alert.cmp)} (Avg Cost: ${formatINR(alert.weightedAvgBuyPrice)})\n` +
-      `• *Your P&L*: ${alert.pnlPercent >= 0 ? '+' : ''}${alert.pnlPercent}% (${formatINR(alert.pnlAmount)})\n` +
-      `• *Holding Demat*: ${accountsStr}\n` +
+      `• *Live CMP*: ${formatINR(alert.cmp)}${hasHolding ? ` (Avg Cost: ${formatINR(alert.weightedAvgBuyPrice)})` : ''}\n` +
+      (hasHolding ? `• *Your P&L*: ${alert.pnlPercent >= 0 ? '+' : ''}${alert.pnlPercent}% (${formatINR(alert.pnlAmount)})\n` : '') +
+      (hasHolding ? `• *Holding Demat*: ${accountsStr}\n` : `• *Source*: ${alert.source || 'WhatsApp / Advisory'}\n`) +
       `• *Advisory Action*: Research recommends immediate exit/review.\n` +
+      `━━━━━━━━━━━━━━━━━━━━\n` +
+      `🕒 _${timeStr} IST | DealsOptimised Stock Hub_`;
+  }
+
+  if (alert.alertType === 'WHATSAPP_ENTRY') {
+    const starStr = alert.starRating > 0 ? `${alert.starRating}★` : 'WhatsApp Call';
+    return `🟢 *[WHATSAPP ENTRY CALL]* *${alert.symbol}* (${starStr})\n` +
+      `━━━━━━━━━━━━━━━━━━━━\n` +
+      `• *Live CMP*: ${formatINR(alert.cmp)}${alert.entryPrice > 0 ? ` (Buy Upto: ${formatINR(alert.entryPrice)})` : ''}\n` +
+      `• *Source*: ${alert.source || 'WhatsApp Research'}\n` +
+      `• *Action*: Active Entry / Buy Zone — review for accumulation.\n` +
       `━━━━━━━━━━━━━━━━━━━━\n` +
       `🕒 _${timeStr} IST | DealsOptimised Stock Hub_`;
   }
@@ -169,16 +181,29 @@ function formatWhatsAppBatchDigest(alerts = []) {
   ];
 
   alerts.forEach((alert, idx) => {
-    const icon = alert.alertType === 'ADVISORY_EXIT' ? '🚨' : ((alert.alertType || '').includes('BUY') ? '🟢' : '🎯');
-    const label = alert.alertType === 'ADVISORY_EXIT' ? 'Advisory Exit' : ((alert.alertType || '').includes('BUY') ? 'Buy Dip' : 'Profit Target');
-    const pnlSign = alert.pnlPercent >= 0 ? '+' : '';
-    const pnlStr = `${pnlSign}${(alert.pnlPercent || 0).toFixed(1)}%`;
+    const isEntry = alert.alertType === 'WHATSAPP_ENTRY';
+    const isBuy = isEntry || (alert.alertType || '').includes('BUY');
+    const icon = alert.alertType === 'ADVISORY_EXIT' ? '🚨' : (isBuy ? '🟢' : '🎯');
+    const label = alert.alertType === 'ADVISORY_EXIT'
+      ? 'Advisory Exit'
+      : isEntry
+        ? 'WhatsApp Entry'
+        : ((alert.alertType || '').includes('BUY') ? 'Buy Dip' : 'Profit Target');
+    const hasPnl = typeof alert.pnlPercent === 'number' && !isNaN(alert.pnlPercent);
+    const pnlSign = hasPnl && alert.pnlPercent >= 0 ? '+' : '';
+    const pnlStr = hasPnl ? ` (${pnlSign}${alert.pnlPercent.toFixed(1)}%)` : '';
 
-    lines.push(`${idx + 1}. ${icon} *${alert.symbol}* (${pnlStr}) — *${label}*`);
-    lines.push(`   • CMP: ${formatINR(alert.cmp)} | Avg: ${formatINR(alert.weightedAvgBuyPrice)}`);
-    if ((alert.alertType || '').includes('BUY') && alert.saturationRemaining !== undefined) {
+    lines.push(`${idx + 1}. ${icon} *${alert.symbol}*${pnlStr} — *${label}*`);
+    if (isEntry) {
+      lines.push(`   • CMP: ${formatINR(alert.cmp)}${alert.entryPrice > 0 ? ` | Buy Upto: ${formatINR(alert.entryPrice)}` : ''}`);
+    } else if (Number(alert.weightedAvgBuyPrice) > 0) {
+      lines.push(`   • CMP: ${formatINR(alert.cmp)} | Avg: ${formatINR(alert.weightedAvgBuyPrice)}`);
+    } else {
+      lines.push(`   • CMP: ${formatINR(alert.cmp)} | Source: ${alert.source || 'WhatsApp Advisory'}`);
+    }
+    if (!isEntry && (alert.alertType || '').includes('BUY') && alert.saturationRemaining !== undefined) {
       lines.push(`   • Saturation Room: ${formatINR(alert.saturationRemaining)}`);
-    } else if (alert.pnlAmount !== undefined) {
+    } else if (alert.pnlAmount !== undefined && Number(alert.weightedAvgBuyPrice) > 0) {
       lines.push(`   • Unrealized P&L: ${pnlSign}${formatINR(alert.pnlAmount)}`);
     }
   });

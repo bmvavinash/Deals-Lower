@@ -265,6 +265,8 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
             symbol: sym,
             alertType: 'ADVISORY_EXIT',
             priority: 'HIGH',
+            isWhatsappEntryOrExit: true,
+            source: scraped?.source || 'WhatsApp / Advisory',
             starRating,
             cmp,
             weightedAvgBuyPrice: positionSummary.weightedAvgBuyPrice,
@@ -596,73 +598,134 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
 
 
     // ──────────────────────────────────────────────────────────────────────────
-    // 3c. Universal Advisory Exit Check across all active signals
-    // Requirement: "whenever an exit notification is provided, you should trigger
-    // it irrespective of the stock position or the modes."
-    // If WhatsApp/Advisory issued an exit (COMPLETE_EXIT / FULL EXIT / SELL / REMOVED)
-    // for ANY stock in active signals, ensure user receives exit notification even
-    // if not in Demat holdings.
+    // 3c. Universal WhatsApp Entry & Advisory Exit Check across all active signals
+    // Requirement:
+    // 1. "whenever an exit notification is provided, you should trigger it irrespective of the stock position or the modes."
+    // 2. "entry and Exits via whatsapp should be coming on all notification scopes"
     // ──────────────────────────────────────────────────────────────────────────
     const allSignalsList = [...insightMap.values(), ...signalMap.values()];
     const seenExitSymbols = new Set(aggregatedPositions.map(p => p.symbol));
+    const seenWaEntrySymbols = new Set(triggeredAlerts.filter(a => (a.alertType || '').includes('BUY') || a.alertType === 'WHATSAPP_ENTRY').map(a => a.symbol));
 
     for (const sig of allSignalsList) {
       const sym = (sig.symbol || '').toUpperCase().trim();
-      if (!sym || seenExitSymbols.has(sym)) continue;
+      if (!sym) continue;
 
       const act = (sig.action || '').toUpperCase();
       const st = sig.status || '';
+      const isWhatsappSignal = Boolean(sig.isSourceOfTruth || (sig.source || '').toLowerCase().includes('whatsapp'));
       const isExit = st === 'TRIGGERED' || 
                      act.includes('EXIT') || 
                      act.includes('SELL') || 
                      act.includes('COMPLETE_EXIT') || 
                      act.includes('REMOVED');
-      if (!isExit) continue;
 
-      seenExitSymbols.add(sym);
-      const cmp = Number(sig.currentCMP || 0);
-      const star = Number(sig.rating || sig.consensusRating || 0);
+      if (isExit) {
+        if (seenExitSymbols.has(sym)) continue;
+        seenExitSymbols.add(sym);
+        const cmp = Number(sig.currentCMP || 0);
+        const star = Number(sig.rating || sig.consensusRating || 0);
 
-      const recentExit = (portfolio.alertsHistory || []).find(a => 
-        a.symbol === sym && 
-        a.alertType === 'ADVISORY_EXIT' && 
-        (now - new Date(a.sentAt).getTime()) < cooldownMs
-      );
+        const recentExit = (portfolio.alertsHistory || []).find(a => 
+          a.symbol === sym && 
+          a.alertType === 'ADVISORY_EXIT' && 
+          (now - new Date(a.sentAt).getTime()) < cooldownMs
+        );
 
-      if (!recentExit || options.forceCheck) {
-        const exitAlert = {
-          userId,
-          symbol: sym,
-          alertType: 'ADVISORY_EXIT',
-          priority: 'HIGH',
-          starRating: star,
-          cmp,
-          dematAccounts: [],
-          portfolioMode,
-          title: `🚨 [CRITICAL EXIT CALL] ADVISORY EXIT: ${sym}`,
-          message: `*${sym}* has received an official advisory *${act || 'EXIT'}* call (${st})!\n` +
-            `• *Live CMP*: ${formatINR(cmp)}\n` +
-            `• *Conviction*: ${star > 0 ? `${star}★` : 'Advisory'}\n` +
-            `• *Source*: ${sig.source || 'WhatsApp / Advisory'}\n` +
-            `• *Active Mode*: ${portfolioMode === 'RIGOROUS' ? '⚡ Rigorous' : '🛡️ Long-Term'}\n` +
-            `• *Action*: Universal exit notification triggered across all modes irrespective of position.`
-        };
-        triggeredAlerts.push(exitAlert);
+        if (!recentExit || options.forceCheck) {
+          const exitAlert = {
+            userId,
+            symbol: sym,
+            alertType: 'ADVISORY_EXIT',
+            priority: 'HIGH',
+            isWhatsappEntryOrExit: true,
+            source: sig.source || 'WhatsApp / Advisory',
+            starRating: star,
+            cmp,
+            dematAccounts: [],
+            portfolioMode,
+            title: `🚨 [CRITICAL EXIT CALL] ADVISORY EXIT: ${sym}`,
+            message: `*${sym}* has received an official advisory *${act || 'EXIT'}* call (${st})!\n` +
+              `• *Live CMP*: ${formatINR(cmp)}\n` +
+              `• *Conviction*: ${star > 0 ? `${star}★` : 'Advisory'}\n` +
+              `• *Source*: ${sig.source || 'WhatsApp / Advisory'}\n` +
+              `• *Active Mode*: ${portfolioMode === 'RIGOROUS' ? '⚡ Rigorous' : '🛡️ Long-Term'}\n` +
+              `• *Action*: Universal exit notification triggered across all modes & scopes.`
+          };
+          triggeredAlerts.push(exitAlert);
+        }
+        continue;
+      }
+
+      // Universal WhatsApp Entry Check (active BUY / REINITIATE in Buy Range from WhatsApp source of truth)
+      const isBuyEntry = (act === 'BUY' || act === 'REINITIATE') && !sig.isExpired && st !== 'EXPIRED';
+      if (isWhatsappSignal && isBuyEntry && !seenWaEntrySymbols.has(sym)) {
+        const cmp = Number(sig.currentCMP || 0);
+        const buyCeiling = Number(sig.entryMax || sig.entryPrice || 0);
+        const inEntryZone = st === 'IN_BUY_RANGE' || st === 'NEAR_BUY' || (buyCeiling > 0 && cmp > 0 && cmp <= buyCeiling * 1.02);
+
+        if (inEntryZone && cmp > 0) {
+          seenWaEntrySymbols.add(sym);
+          const star = Number(sig.rating || sig.consensusRating || 0);
+          const recentEntry = (portfolio.alertsHistory || []).find(a =>
+            a.symbol === sym &&
+            a.alertType === 'WHATSAPP_ENTRY' &&
+            (now - new Date(a.sentAt).getTime()) < cooldownMs
+          );
+
+          if (!recentEntry || options.forceCheck) {
+            const discountPct = buyCeiling > 0 ? (((buyCeiling - cmp) / buyCeiling) * 100).toFixed(1) : null;
+            const entryAlert = {
+              userId,
+              symbol: sym,
+              alertType: 'WHATSAPP_ENTRY',
+              priority: 'HIGH',
+              isWhatsappEntryOrExit: true,
+              source: sig.source || 'WhatsApp Research',
+              starRating: star,
+              cmp,
+              entryPrice: buyCeiling,
+              dematAccounts: [],
+              portfolioMode,
+              title: `🟢 [WHATSAPP ENTRY CALL] BUY ZONE: ${sym}${star > 0 ? ` (${star}★)` : ''}`,
+              message: `*${sym}* is in active WhatsApp Research *Buy Entry Zone*!\n` +
+                `• *Live CMP*: ${formatINR(cmp)}${buyCeiling > 0 ? ` (Buy Upto: ${formatINR(buyCeiling)}${discountPct && Number(discountPct) > 0 ? ` | ${discountPct}% discount` : ''})` : ''}\n` +
+                `• *Conviction*: ${star > 0 ? `${star}★` : 'WhatsApp Signal'}\n` +
+                `• *Source*: ${sig.source || 'WhatsApp Research'}\n` +
+                `• *Action*: WhatsApp Entry alert delivered across all notification scopes.`
+            };
+            triggeredAlerts.push(entryAlert);
+          }
+        }
       }
     }
 
     // 3d. Apply User-Specific Notification Scope Filtering ('ALL' | 'FAVORITES_AND_HOLDINGS' | 'FAVORITES_ONLY')
+    // Rule: Entry & Exit alerts from WhatsApp ALWAYS come through on all notification scopes.
     const ownedSet = new Set(Array.from(symbolMap.keys()));
-    const annotatedAlerts = triggeredAlerts.map(a => ({
-      ...a,
-      isFavorite: Boolean(a.isFavorite || favoriteSet.has((a.symbol || '').toUpperCase().trim()))
-    }));
+    const annotatedAlerts = triggeredAlerts.map(a => {
+      const sym = (a.symbol || '').toUpperCase().trim();
+      const sig = signalMap.get(sym) || insightMap.get(sym) || null;
+      const fromWhatsapp = Boolean(
+        a.isWhatsappEntryOrExit ||
+        (a.source || '').toLowerCase().includes('whatsapp') ||
+        sig?.isSourceOfTruth ||
+        (sig?.source || '').toLowerCase().includes('whatsapp')
+      );
+      const isEntryOrExitType = a.alertType === 'ADVISORY_EXIT' || a.alertType === 'WHATSAPP_ENTRY';
+      const bypassScope = Boolean(a.isWhatsappEntryOrExit || (fromWhatsapp && (isEntryOrExitType || (a.alertType || '').includes('WATCHLIST'))));
+      return {
+        ...a,
+        isFavorite: Boolean(a.isFavorite || favoriteSet.has(sym)),
+        isWhatsappEntryOrExit: bypassScope
+      };
+    });
 
     let scopedAlerts = annotatedAlerts;
     if (notificationScope === 'FAVORITES_ONLY') {
-      scopedAlerts = annotatedAlerts.filter(a => a.isFavorite);
+      scopedAlerts = annotatedAlerts.filter(a => a.isFavorite || a.isWhatsappEntryOrExit);
     } else if (notificationScope === 'FAVORITES_AND_HOLDINGS') {
-      scopedAlerts = annotatedAlerts.filter(a => a.isFavorite || ownedSet.has((a.symbol || '').toUpperCase().trim()));
+      scopedAlerts = annotatedAlerts.filter(a => a.isFavorite || ownedSet.has((a.symbol || '').toUpperCase().trim()) || a.isWhatsappEntryOrExit);
     }
 
     const suppressedByScopeCount = annotatedAlerts.length - scopedAlerts.length;
@@ -752,7 +815,7 @@ async function dispatchUserTelegramAlerts(portfolio, alerts = []) {
       // Clean underscores to prevent Telegram Markdown 400 Bad Request parser error
       const channelText = rawText.replace(/_/g, ' ');
       
-      const threadId = alert.alertType === 'BUY_DIP' ? 3 : 4; // Thread 3 = buy_trades, Thread 4 = sell_trades
+      const threadId = (alert.alertType === 'BUY_DIP' || alert.alertType === 'WHATSAPP_ENTRY' || (alert.alertType || '').includes('BUY')) ? 3 : 4; // Thread 3 = buy_trades, Thread 4 = sell_trades
       const channelResult = await sendRawTelegramMessage('@dealsequity', channelText, threadId);
       if (channelResult.success) {
         delivered = true;
