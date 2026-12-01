@@ -330,6 +330,7 @@ class BannerExtractor {
         const { name, bannerUrls, selectors, validation } = platformConfig;
 
         logger.info(`Starting banner extraction for ${name}`, { platform: platformKey });
+        this.extractedUrls = new Set();
 
         for (const url of bannerUrls) {
             let retries = 1;
@@ -397,45 +398,46 @@ class BannerExtractor {
                 logger.debug(`Found ${carouselElements.length} carousel elements for ${platformKey} with alternative selector`);
             }
             
-            // If still no carousel elements, try to find banner images directly
-            if (carouselElements.length === 0) {
-                logger.debug(`No carousel elements found, trying direct image extraction for ${platformKey}`);
+            // If carousel elements found, process each carousel
+            for (const carouselElement of carouselElements) {
+                try {
+                    // Find banner links within the carousel
+                    let bannerLinks = await carouselElement.findElements(By.css(selectors.bannerLink));
+                    logger.debug(`Found ${bannerLinks.length} banner links in carousel element`);
+                    
+                    // If no links found, try alternative link selector
+                    if (bannerLinks.length === 0 && selectors.alternativeBannerLink) {
+                        bannerLinks = await carouselElement.findElements(By.css(selectors.alternativeBannerLink));
+                        logger.debug(`Found ${bannerLinks.length} banner links with alternative selector`);
+                    }
+                    
+                    for (const linkElement of bannerLinks) {
+                        try {
+                            const banner = await this.extractBannerFromElement(
+                                linkElement, 
+                                platformKey, 
+                                selectors, 
+                                validation
+                            );
+                            
+                            if (banner && banner.isValid) {
+                                banners.push(banner);
+                                logger.debug(`Successfully extracted banner: ${banner.id}`);
+                            }
+                        } catch (error) {
+                            logger.debug(`Error extracting banner from link element:`, { error: error.message });
+                        }
+                    }
+                } catch (error) {
+                    logger.debug(`Error processing carousel element:`, { error: error.message });
+                }
+            }
+
+            // If carousel extraction produced fewer than 3 banners, try direct banner image extraction
+            if (banners.length < 3) {
+                logger.debug(`Carousel extraction produced ${banners.length} banners, running direct image extraction for ${platformKey}`);
                 const directBanners = await this.extractFromBannerImages(platformKey, selectors, validation);
                 banners.push(...directBanners);
-            } else {
-                for (const carouselElement of carouselElements) {
-                    try {
-                        // Find banner links within the carousel
-                        let bannerLinks = await carouselElement.findElements(By.css(selectors.bannerLink));
-                        logger.debug(`Found ${bannerLinks.length} banner links in carousel element`);
-                        
-                        // If no links found, try alternative link selector
-                        if (bannerLinks.length === 0 && selectors.alternativeBannerLink) {
-                            bannerLinks = await carouselElement.findElements(By.css(selectors.alternativeBannerLink));
-                            logger.debug(`Found ${bannerLinks.length} banner links with alternative selector`);
-                        }
-                        
-                        for (const linkElement of bannerLinks) {
-                            try {
-                                const banner = await this.extractBannerFromElement(
-                                    linkElement, 
-                                    platformKey, 
-                                    selectors, 
-                                    validation
-                                );
-                                
-                                if (banner && banner.isValid) {
-                                    banners.push(banner);
-                                    logger.debug(`Successfully extracted banner: ${banner.id}`);
-                                }
-                            } catch (error) {
-                                logger.debug(`Error extracting banner from link element:`, { error: error.message });
-                            }
-                        }
-                    } catch (error) {
-                        logger.debug(`Error processing carousel element:`, { error: error.message });
-                    }
-                }
             }
             
             // Limit banners to maxBannersPerPlatform and prioritize by category
@@ -532,6 +534,9 @@ class BannerExtractor {
 
             if (rawUrl && typeof rawUrl === 'string' && rawUrl.trim()) {
                 const resolved = new URL(rawUrl.trim(), baseUrl).href;
+                if (resolved.includes('qualtrics.com') || resolved.includes('/r?_encoding=')) {
+                    return null;
+                }
                 if (!this.isHomePageUrl(resolved, platformKey)) {
                     return resolved;
                 }
@@ -548,7 +553,7 @@ class BannerExtractor {
             if (ajioMeta && ajioMeta.title) return ajioMeta.title;
         }
 
-        const genericWords = /^(banner(\s+image)?|image|slide|hero|carousel|ad|promo|advertisement|untitled|default|offer)$/i;
+        const genericWords = /^(banner(\s+image)?|image|slide|hero|carousel|ad|promo|advertisement|untitled|default|offer|flipkart\s+special\s+deals.*|special\s+deals.*)$/i;
 
         // 1. Try candidate titles in priority order
         const candidates = [rawTitle, altText, ariaLabel];
@@ -564,20 +569,33 @@ class BannerExtractor {
         // 2. Derive semantic title from destination redirect URL
         if (clickRedirectUrl && typeof clickRedirectUrl === 'string') {
             try {
-                const parsed = new URL(clickRedirectUrl);
-                // Check query parameters (e.g. ?q=laptops, ?k=air+conditioners, ?query=...)
-                const searchParam = parsed.searchParams.get('q') || parsed.searchParams.get('k') || parsed.searchParams.get('query');
+                const baseUrl = bannerConfig.platforms[platformKey]?.baseUrl || `https://www.${platformKey}.com`;
+                const parsed = new URL(clickRedirectUrl, baseUrl);
+                // Check query parameters (e.g. ?collection-tab-name=Top+Deals+on+TV, ?title=..., ?q=laptops, ?k=air+conditioners, ?query=...)
+                const searchParam = parsed.searchParams.get('collection-tab-name') ||
+                                    parsed.searchParams.get('title') ||
+                                    parsed.searchParams.get('q') || 
+                                    parsed.searchParams.get('k') || 
+                                    parsed.searchParams.get('query');
                 if (searchParam && searchParam.trim().length >= 3) {
-                    const words = searchParam.trim().replace(/[-_+]/g, ' ').split(/\s+/).map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
+                    const words = decodeURIComponent(searchParam).trim().replace(/[-_+]/g, ' ').split(/\s+/).map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
                     return `${words.join(' ')} - Special Offers`;
                 }
 
-                // Check path slugs (e.g. /festive-kurtas-sale, /mobiles-smartphones, /laptops-store)
+                // Check path slugs (e.g. /festive-kurtas-sale, /mivi-one-5g-green-128-gb/p/itm..., /mobiles-smartphones, /laptops-store)
                 const segments = parsed.pathname.split('/').filter(Boolean);
                 if (segments.length > 0) {
-                    const lastSlug = [...segments].reverse().find(s => !/^\d+$/.test(s) && !/^(p|dp|gp|s|buy|search|b)$/i.test(s));
-                    if (lastSlug) {
-                        const words = lastSlug.replace(/[-_+]/g, ' ').replace(/\.(html|php|aspx?)$/i, '').split(/\s+/).filter(Boolean);
+                    // If product page with /p/itm... or /dp/B0...
+                    const pIndex = segments.indexOf('p');
+                    let targetSlug = null;
+                    if (pIndex > 0 && segments[pIndex - 1]) {
+                        targetSlug = segments[pIndex - 1];
+                    } else {
+                        targetSlug = [...segments].reverse().find(s => !/^\d+$/.test(s) && !/^(p|dp|gp|s|buy|search|b|pr)$/i.test(s) && !s.startsWith('~cs-') && !s.startsWith('itm'));
+                    }
+
+                    if (targetSlug) {
+                        const words = targetSlug.replace(/[-_+]/g, ' ').replace(/\.(html|php|aspx?)$/i, '').split(/\s+/).filter(Boolean);
                         if (words.length > 0) {
                             const formatted = words.map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
                             if (formatted.length >= 3) {
@@ -741,6 +759,10 @@ class BannerExtractor {
             const altText = await imageElement.getAttribute('alt');
             logger.debug(`Found image: ${imageUrl}, alt: ${altText}`);
 
+            if (!imageUrl || (this.extractedUrls && this.extractedUrls.has(imageUrl))) {
+                return null;
+            }
+
             if (this.isHomePageUrl(clickRedirectUrl, platformKey)) {
                 const imgRedirect = await this.extractRedirectUrl(imageElement, platformKey);
                 if (imgRedirect && !this.isHomePageUrl(imgRedirect, platformKey)) {
@@ -798,6 +820,10 @@ class BannerExtractor {
                     height
                 });
                 return null;
+            }
+
+            if (this.extractedUrls) {
+                this.extractedUrls.add(imageUrl);
             }
             
             // Generate banner data with semantic derived title and auto-approval

@@ -207,7 +207,7 @@ class ImprovedBannerValidator {
         }
 
         // Check for flight/travel content (should be excluded)
-        const flightCheck = this.containsFlightContent(altText, title);
+        const flightCheck = this.containsFlightContent(altText, title, clickUrl);
         if (flightCheck.containsFlight) {
             validation.isValid = false;
             validation.reasons.push(`Flight content detected: ${flightCheck.reason}`);
@@ -384,8 +384,8 @@ class ImprovedBannerValidator {
     /**
      * Check for flight/travel content
      */
-    containsFlightContent(altText, title) {
-        const text = `${altText || ''} ${title || ''}`.toLowerCase();
+    containsFlightContent(altText, title, clickUrl) {
+        const text = `${altText || ''} ${title || ''} ${clickUrl || ''}`.toLowerCase();
         for (const keyword of this.flightKeywords) {
             const regex = new RegExp(`\\b${this.escapeRegExp(keyword)}\\b`, 'i');
             if (regex.test(text)) {

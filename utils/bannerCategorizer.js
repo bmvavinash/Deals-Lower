@@ -12,7 +12,7 @@ const CATEGORY_TAXONOMY = {
             { name: 'Accessories', patterns: [/\b(?:bag|bags|luggage|wallet|wallets|belt|belts|backpack|suitcase|safari|trolley|duffle|bags-wallets-belts|handbag|clutch)\b/i] },
             { name: 'Kurtas & Ethnic', patterns: [/\b(?:kurta|kurtas|kurti|kurtis|ethnic|saree|sarees|lehenga|anarkali|salwar|dupatta)\b/i] },
             { name: 'Dresses', patterns: [/\b(?:dress|dresses|gown|frock|jumpsuit)\b/i] },
-            { name: 'T-Shirts & Tops', patterns: [/\b(?:t-shirt|t-shirts|tshirt|tshirts|tee|tees|top|tops|polos?)\b/i] },
+            { name: 'T-Shirts & Tops', patterns: [/\b(?:t-shirt|t-shirts|tshirt|tshirts|tee|tees|crop top|tank top|ladies top|womens? top|polos?)\b/i] },
             { name: 'Shirts', patterns: [/\b(?:shirt|shirts|formal shirt|casual shirt)\b/i] },
             { name: 'Jeans & Denim', patterns: [/\b(?:jeans|denim|budajeansco|levis|pepe|spykar)\b/i] },
             { name: 'Pants & Trousers', patterns: [/\b(?:pants|trousers|joggers|shorts|chinos|track pants)\b/i] },
