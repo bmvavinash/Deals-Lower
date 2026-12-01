@@ -5831,24 +5831,24 @@ const EquityPage: React.FC = () => {
                   </span>
                 </div>
                 <div style={{ fontSize: '11px', color: '#78350f', marginBottom: '10px' }}>
-                  Choose whether personal Telegram &amp; WhatsApp alerts for <strong>{currentUserId}</strong> should fire ONLY for your ⭐ Favorited priority stocks, Holdings + Favorites, or All market notifications:
+                  Choose whether personal Telegram &amp; WhatsApp strategy alerts (Dips &amp; Profit Targets) for <strong>{currentUserId}</strong> apply to All holdings, Holdings + ⭐ Favorites, or ONLY ⭐ Favorited stocks. <strong>WhatsApp Entries &amp; Exits</strong> always notify across all scopes.
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '8px' }}>
                   {[
                     {
                       value: 'ALL',
                       title: '📢 All Notifications',
-                      desc: 'Holdings (Dips & Targets), ⭐ Favorites & Universal Advisory Exits.'
+                      desc: 'All Holdings (Dips & Targets), ⭐ Favorites & WhatsApp Entries/Exits.'
                     },
                     {
                       value: 'FAVORITES_AND_HOLDINGS',
                       title: '💼 Holdings + ⭐ Favorites',
-                      desc: 'Only stocks you hold or starred. Mutes unrelated market exit calls.'
+                      desc: 'Strategy alerts for Holdings & ⭐ Favorites + always sends WhatsApp Entries & Exits.'
                     },
                     {
                       value: 'FAVORITES_ONLY',
                       title: '⭐ Favorites Only (Priority)',
-                      desc: 'Strict focus: send alerts ONLY for your starred ⭐ Favorite stocks.'
+                      desc: 'Strategy alerts strictly for ⭐ Favorites + always sends WhatsApp Entries & Exits.'
                     }
                   ].map((opt) => {
                     const selected = strategyForm.notificationScope === opt.value;
