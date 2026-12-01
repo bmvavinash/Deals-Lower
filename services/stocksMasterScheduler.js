@@ -128,6 +128,15 @@ function isIndianMarketOpen() {
 
 let isChrome9223Busy = false;
 
+function withChromeTimeout(promise, timeoutMs = 90000, label = 'Chrome 9223 job') {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) =>
+      setTimeout(() => reject(new Error(`${label} timed out after ${timeoutMs}ms`)), timeoutMs)
+    )
+  ]);
+}
+
 /**
  * 1. WhatsApp Scheduled Ingestion Job (Every 3 minutes on Local PC)
  */
@@ -149,7 +158,7 @@ async function runWhatsAppScheduledJob() {
   try {
     // Lazy-loaded only on local PC so cloud never imports puppeteer
     const { extractMultipleWhatsAppChats } = require('./whatsappLiveExtractor');
-    const result = await extractMultipleWhatsAppChats({ port: 9223 });
+    const result = await withChromeTimeout(extractMultipleWhatsAppChats({ port: 9223 }), 90000, 'WhatsApp Poller');
     if (result.success) {
       jobState.lastSuccessAt = new Date().toISOString();
       jobState.signalsExtracted += (result.totalSignalsFound || 0);
@@ -270,7 +279,7 @@ async function runGoogleSheetsScheduledJob() {
   try {
     // Lazy-loaded only on local PC so cloud never imports puppeteer
     const { extractGoogleSheetSignals } = require('./googleSheetLiveExtractor');
-    const result = await extractGoogleSheetSignals({ port: 9223 });
+    const result = await withChromeTimeout(extractGoogleSheetSignals({ port: 9223 }), 90000, 'Google Sheets Sync');
     if (result.success) {
       const count = result.totalSignalsFound || result.extractedSignals?.length || 0;
       jobState.signalsSynced += count;

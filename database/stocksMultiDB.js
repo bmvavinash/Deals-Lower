@@ -85,6 +85,15 @@ function safeFirebaseRead(promise, timeoutMs = 2500) {
   ]);
 }
 
+function safeFirebaseWrite(promise, timeoutMs = 4000) {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) =>
+      setTimeout(() => reject(new Error(`Firebase write timed out after ${timeoutMs}ms`)), timeoutMs)
+    )
+  ]);
+}
+
 /**
  * Source of Truth Priority Rank:
  * 1: WhatsApp (Realtime Advisor Calls - 1st Priority / Source of Truth)
@@ -164,7 +173,7 @@ async function saveRawMessage(msgData) {
   const fb = getFirebaseDB();
   if (fb) {
     try {
-      await fb.ref(`stocks/raw_messages/${id}`).set(record);
+      await safeFirebaseWrite(fb.ref(`stocks/raw_messages/${id}`).set(record));
     } catch (fbErr) {
       logger.warn('Firebase raw_messages write failed, saved to local fallback', { error: fbErr.message });
     }
@@ -232,7 +241,7 @@ async function saveSheetSnapshots(snapshotsMap = {}) {
   const fb = getFirebaseDB();
   if (fb) {
     try {
-      await fb.ref('stocks/sheet_snapshots').set(payload);
+      await safeFirebaseWrite(fb.ref('stocks/sheet_snapshots').set(payload), 6000);
     } catch (fbErr) {
       logger.warn('Firebase sheet_snapshots write failed, saved to local fallback', { error: fbErr.message });
     }
@@ -298,7 +307,7 @@ async function saveWhatsAppScrapeStatus(statusMap = {}) {
   const fb = getFirebaseDB();
   if (fb) {
     try {
-      await fb.ref('stocks/whatsapp_groups_status').set(payload);
+      await safeFirebaseWrite(fb.ref('stocks/whatsapp_groups_status').set(payload));
     } catch (fbErr) {
       logger.warn('Firebase whatsapp_groups_status write failed, saved to local fallback', { error: fbErr.message });
     }
@@ -710,7 +719,7 @@ async function getAllSignals(filters = {}) {
       if (val) {
         // Detect legacy duplicate keys or timestamped keys in Firebase
         const rawList = Object.values(val);
-        const hasLegacyDuplicates = rawList.length > 85 || Object.keys(val).some(k => k.match(/_\d{10,}/));
+        const hasLegacyDuplicates = Object.keys(val).some(k => /_\d{10,}/.test(k) || /^STOCK_\d+/.test(k));
         if (hasLegacyDuplicates) {
           logger.info(`Deduplicating ${rawList.length} Firebase signals to deterministic canonical IDs...`);
           const canonicalMap = {};
@@ -1191,7 +1200,7 @@ async function saveBestInsights(insights) {
     try {
       // Deep sanitize to prevent Firebase "value argument contains undefined" rejection
       const sanitized = JSON.parse(JSON.stringify(insights || []));
-      await fb.ref('stocks/insights').set(sanitized);
+      await safeFirebaseWrite(fb.ref('stocks/insights').set(sanitized));
     } catch (e) {
       logger.warn('Failed to sync best insights to Firebase RTDB', { error: e.message });
     }
