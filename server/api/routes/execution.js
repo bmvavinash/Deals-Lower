@@ -802,11 +802,20 @@ router.get('/github-actions', async (req, res) => {
       const categoryKey = isCategory ? key.replace('category-', '') : null;
       const pointerInfo = categoryKey && categoryPointersData ? categoryPointersData[categoryKey] : null;
 
+      // Guard against dead GHA runs stuck at status="running" beyond 95 minutes
+      let computedStatus = item.status || 'unknown';
+      if (computedStatus === 'running') {
+        const refTs = new Date(item.lastHeartbeat || item.startTime || 0).getTime();
+        if (refTs > 0 && (Date.now() - refTs) > 95 * 60 * 1000) {
+          computedStatus = 'timeout';
+        }
+      }
+
       return {
         id: key,
         name: item.name || key,
         workflow: item.workflow || key,
-        status: item.status || 'unknown',
+        status: computedStatus,
         source: item.source || 'github-actions',
         runId: item.runId || null,
         commitSha: item.commitSha || null,
@@ -885,12 +894,64 @@ router.post('/github-actions/trigger', async (req, res) => {
       db = admin.database();
     } catch (_) {}
 
+    const { selectPriorityTarget } = require('../../../services/executionPriorityService');
+    const selection = await selectPriorityTarget({ timeoutMs: 1500, notifyIfDaytimeLocalDown: true });
+    const priorityTargetDaemon = selection.target; // 'local' | 'oracle' | 'render'
+    const preferDaemon = dispatchTarget !== 'github-actions' && (priorityTargetDaemon === 'local' || priorityTargetDaemon === 'oracle' || dispatchTarget === 'commands-queue');
+
     let dispatchedVia = 'commands-queue';
     let ghaSuccess = false;
     let ghaError = null;
+    let queuedCommandId = null;
 
-    // 1. Try GitHub Actions REST API dispatch if token available and not explicitly forced to daemon
-    if (dispatchTarget !== 'commands-queue' && ghToken) {
+    // 1. Priority 1 (Daytime: Local Daemon; Nighttime/Failover: Oracle VM) via commandsQueue
+    if (preferDaemon && db) {
+      const queueRef = db.ref('commandsQueue');
+      const newCmdRef = queueRef.push();
+      queuedCommandId = newCmdRef.key;
+
+      let cmdStr = '';
+      const cmdEnv = { SKIP_DELEGATION: 'true' };
+      if (actionName.startsWith('category-')) {
+        const cat = category || actionName.replace('category-', '');
+        cmdEnv.CATEGORY = cat;
+        if (target_query) cmdEnv.TARGET_QUERY = target_query;
+        cmdStr = 'node actions/category-runner.js --direct';
+      } else if (actionName === 'stale-products-update') {
+        cmdStr = 'node actions/stale-products-runner.js --direct';
+      } else if (actionName === 'favorites-check') {
+        cmdStr = 'node actions/favorites-runner.js --direct';
+      } else if (actionName === 'banners-fetch') {
+        cmdStr = 'node actions/banners-runner.js --direct';
+      } else if (actionName === 'amazon-promo-cards-fetch') {
+        cmdStr = 'node actions/amazon-promo-cards-runner.js --direct';
+      } else {
+        cmdStr = `node actions/${actionName}.js --direct`;
+      }
+
+      const assignedTarget = (priorityTargetDaemon === 'local' || priorityTargetDaemon === 'oracle')
+        ? priorityTargetDaemon
+        : 'all';
+
+      await newCmdRef.set({
+        id: queuedCommandId,
+        name: `UI Trigger: ${actionName} [${target_query || 'rotating'}]`,
+        command: cmdStr,
+        env: cmdEnv,
+        status: 'pending',
+        role: 'bulk',
+        targetDaemon: assignedTarget,
+        timeoutMinutes: actionName.startsWith('category-') ? 60 : 30,
+        source: 'ui-admin-dispatch',
+        category: category || null,
+        targetQuery: target_query || null,
+        actionName,
+        createdAt: new Date().toISOString(),
+        triggeredBy: req.ip || 'Admin UI'
+      });
+      dispatchedVia = `commands-queue (${assignedTarget})`;
+    } else if (ghToken) {
+      // 2. Fallback to GitHub Actions workflow dispatch when both Local & Oracle are offline or explicit github-actions requested
       try {
         const url = `https://api.github.com/repos/${repo}/actions/workflows/${workflowFile}/dispatches`;
         const payload = {
@@ -923,49 +984,6 @@ router.post('/github-actions/trigger', async (req, res) => {
       } catch (err) {
         ghaError = err.message;
         logger.warn(`GitHub Actions API dispatch error for ${workflowFile}: ${ghaError}`);
-      }
-    }
-
-    // 2. Fallback to commandsQueue if GitHub Action dispatch did not run or was queued
-    let queuedCommandId = null;
-    if (!ghaSuccess || dispatchTarget === 'commands-queue') {
-      if (db) {
-        const queueRef = db.ref('commandsQueue');
-        const newCmdRef = queueRef.push();
-        queuedCommandId = newCmdRef.key;
-
-        let cmdStr = '';
-        if (actionName.startsWith('category-')) {
-          const cat = category || actionName.replace('category-', '');
-          cmdStr = target_query
-            ? `CATEGORY="${cat}" TARGET_QUERY="${target_query}" node actions/category-runner.js`
-            : `CATEGORY="${cat}" node actions/category-runner.js`;
-        } else if (actionName === 'stale-products-update') {
-          cmdStr = 'node actions/stale-products-runner.js';
-        } else if (actionName === 'favorites-check') {
-          cmdStr = 'node actions/favorites-runner.js';
-        } else if (actionName === 'banners-fetch') {
-          cmdStr = 'node actions/banners-runner.js';
-        } else if (actionName === 'amazon-promo-cards-fetch') {
-          cmdStr = 'node scripts/fetchAmazonPromoCards.js';
-        } else {
-          cmdStr = `node actions/${actionName}.js`;
-        }
-
-        await newCmdRef.set({
-          id: queuedCommandId,
-          name: `UI Trigger: ${actionName} [${target_query || 'rotating'}]`,
-          command: cmdStr,
-          status: 'pending',
-          role: 'bulk',
-          source: 'ui-admin-dispatch',
-          category: category || null,
-          targetQuery: target_query || null,
-          actionName,
-          createdAt: new Date().toISOString(),
-          triggeredBy: req.ip || 'Admin UI'
-        });
-        dispatchedVia = 'commands-queue';
       }
     }
 

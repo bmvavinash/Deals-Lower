@@ -108,10 +108,17 @@ class GithubActionLogger {
           id: `gha_${actionName}_${Date.now()}`
         });
 
-        // 3. Fallback: If any items failed or were missed, automatically enqueue for localDaemon!
+        // 3. Fallback: Enqueue missed items with Priority: Local Daemon (Day) -> Oracle (Night/Overdue/Issue)
         if (failedItems.length > 0) {
           const missedUrls = failedItems.map(item => typeof item === 'string' ? item : (item.url || item.productUrl)).filter(Boolean);
           if (missedUrls.length > 0) {
+            let targetDaemon = 'local';
+            try {
+              const { selectPriorityTarget } = require('./executionPriorityService');
+              const sel = await selectPriorityTarget({ timeoutMs: 1500, notifyIfDaytimeLocalDown: true });
+              targetDaemon = sel.target === 'oracle' ? 'oracle' : (sel.target === 'local' ? 'local' : 'all');
+            } catch (_) {}
+
             const queueRef = db.ref('commandsQueue');
             const newCmdRef = queueRef.push();
             const cmdPayload = {
@@ -120,15 +127,16 @@ class GithubActionLogger {
               command: `node scripts/processMissedProducts.js "${actionName}" "${newCmdRef.key}"`,
               status: 'pending',
               role: 'bulk',
+              targetDaemon,
               source: 'github-actions-fallback',
               actionName,
               createdAt: completedAt,
               missedUrls: missedUrls.slice(0, 50),
               count: missedUrls.length,
-              notes: `Enqueued automatically by GitHub Actions ${actionName} to recover ${missedUrls.length} missed items.`
+              notes: `Enqueued by GitHub Actions ${actionName} -> priority target: ${targetDaemon} (${missedUrls.length} missed items).`
             };
             await newCmdRef.set(cmdPayload);
-            logger.info(`[LOCAL DAEMON FALLBACK] Enqueued ${missedUrls.length} missed items to commandsQueue`, {
+            logger.info(`[DAEMON FALLBACK] Enqueued ${missedUrls.length} missed items to commandsQueue (targetDaemon=${targetDaemon})`, {
               commandId: newCmdRef.key
             });
           }
@@ -170,10 +178,17 @@ class GithubActionLogger {
           id: `gha_fail_${actionName}_${Date.now()}`
         });
 
-        // Enqueue fallback if items available
+        // Enqueue fallback if items available (Daytime Local -> Nighttime/Failover Oracle)
         if (failedItems.length > 0) {
           const missedUrls = failedItems.map(item => typeof item === 'string' ? item : (item.url || item.productUrl)).filter(Boolean);
           if (missedUrls.length > 0) {
+            let targetDaemon = 'local';
+            try {
+              const { selectPriorityTarget } = require('./executionPriorityService');
+              const sel = await selectPriorityTarget({ timeoutMs: 1500, notifyIfDaytimeLocalDown: true });
+              targetDaemon = sel.target === 'oracle' ? 'oracle' : (sel.target === 'local' ? 'local' : 'all');
+            } catch (_) {}
+
             const queueRef = db.ref('commandsQueue');
             const newCmdRef = queueRef.push();
             await newCmdRef.set({
@@ -182,12 +197,13 @@ class GithubActionLogger {
               command: `node scripts/processMissedProducts.js "${actionName}" "${newCmdRef.key}"`,
               status: 'pending',
               role: 'bulk',
+              targetDaemon,
               source: 'github-actions-fallback',
               actionName,
               createdAt: completedAt,
               missedUrls: missedUrls.slice(0, 50),
               count: missedUrls.length,
-              notes: `Enqueued automatically after action failure: ${error.message || error}`
+              notes: `Enqueued after action failure (${error.message || error}) -> targetDaemon=${targetDaemon}`
             });
           }
         }

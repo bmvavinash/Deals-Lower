@@ -15,6 +15,23 @@ const { githubActionLogger } = require('../services/githubActionLogger');
 async function main() {
   const actionName = 'favorites-check';
   console.log(`[${new Date().toISOString()}] Starting favorites-runner...`);
+
+  try {
+    const { tryDelegateGhaTask } = require('../services/executionPriorityService');
+    const delegation = await tryDelegateGhaTask({
+      actionName,
+      command: 'node actions/favorites-runner.js --direct',
+      role: 'favorites',
+      timeoutMinutes: 10,
+      claimOverdueMs: 45000
+    });
+    if (delegation.delegated) {
+      console.log(`[${new Date().toISOString()}] ✅ Favorites runner completed via priority daemon [${delegation.target}].`);
+      process.exit(0);
+    }
+  } catch (delErr) {
+    console.warn('Favorites priority delegation skipped, running directly:', delErr.message);
+  }
   
   // Set 10-minute timeout
   const timeoutId = setTimeout(() => {

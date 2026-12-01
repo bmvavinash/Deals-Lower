@@ -412,6 +412,22 @@ async function checkAndAlertAbnormalPrice(product, options = {}) {
     return { isAbnormal: false, analysis };
   }
 
+  const productCode = product.productCode || product.id || '';
+  const isDummy = options.bypassCooldown === true || String(productCode).includes('_DUMMY');
+  if (!isDummy && productCode) {
+    try {
+      const { tryAcquireAlertCooldown, DEFAULT_ALERT_COOLDOWN_MS } = require('./executionPriorityService');
+      const lock = await tryAcquireAlertCooldown(`abnormal_${productCode}`, DEFAULT_ALERT_COOLDOWN_MS, {
+        price: analysis.price,
+        discount: analysis.discount
+      });
+      if (!lock.allowed) {
+        logger.debug(`Suppressed duplicate abnormal price alert for ${productCode} (hourly cooldown active).`);
+        return { isAbnormal: true, analysis, alertSent: false, skippedCooldown: true };
+      }
+    } catch (_) {}
+  }
+
   logger.warn('🚨 ABNORMAL PRICE DETECTED:', {
     productCode: product.productCode || product.id,
     title: product.title,

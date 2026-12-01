@@ -102,7 +102,8 @@ async function probeDeviceCapabilities(forceFresh = false) {
 
 logger.info('====================================================');
 logger.info('🌟 DEALS OPTIMISED - HYBRID DAEMON ACTIVE 🌟');
-const instanceId = process.env.DAEMON_INSTANCE_ID || `${daemonType}-${os.hostname()}-${process.pid}`;
+const safeHostKey = String(os.hostname() || 'host').replace(/[.#$/\[\]]+/g, '_');
+const instanceId = process.env.DAEMON_INSTANCE_ID || `${daemonType}-${safeHostKey}`;
 logger.info(`Daemon Type: ${daemonType.toUpperCase()} (${os.hostname()} - ${os.platform()})`);
 logger.info(`Instance ID: ${instanceId}`);
 logger.info(`Execution Role: ${runnerRole.toUpperCase()}`);
@@ -197,7 +198,7 @@ function startCommandListener() {
         return resolve();
       }
 
-      // Check targetDaemon against fresh data
+      // Check targetDaemon against fresh data (respecting claim overdue grace & local-only lock)
       const currentTarget = freshVal.targetDaemon || 'all';
       const now = Date.now();
       const createdAt = new Date(freshVal.createdAt || 0).getTime();
@@ -210,14 +211,16 @@ function startCommandListener() {
                             freshVal.triggeredBy === 'dashboard' || 
                             freshVal.priority === 1 || 
                             isSingleProd;
-      const isStalePending = freshVal.status === 'pending' && (now - createdAt > 10000);
+      const claimGraceMs = Number(freshVal.claimOverdueMs) || (isInteractive ? 20000 : 45000);
+      const isOverduePending = freshVal.status === 'pending' && ((now - createdAt) > claimGraceMs);
+      const isLocalOnly = Boolean(freshVal.requiresLocalOnly || freshVal.requiresWhatsApp || freshVal.channel === 'whatsapp' || (freshVal.command || '').toLowerCase().includes('whatsapp'));
 
-      if (currentTarget === 'local' && daemonType !== 'local') {
-        logger.info(`Command ${key} requires local Chrome (9222), skipping for ${daemonType}.`);
+      if (isLocalOnly && daemonType !== 'local') {
+        logger.info(`Command ${key} strictly requires local Chrome (9222), skipping for ${daemonType}.`);
         return resolve();
       }
-      if (currentTarget !== 'all' && currentTarget !== daemonType && !isInteractive && !isStalePending) {
-        logger.info(`Command ${key} is targeted to ${currentTarget}, skipping for ${daemonType}.`);
+      if (currentTarget !== 'all' && currentTarget !== daemonType && !isOverduePending) {
+        logger.info(`Command ${key} is prioritized for ${currentTarget} (grace ${Math.round(claimGraceMs / 1000)}s), skipping for ${daemonType}.`);
         return resolve();
       }
 
@@ -269,8 +272,9 @@ function startCommandListener() {
 
       logger.info(`⚙️ Running command on [${daemonType.toUpperCase()}]: "${commandData.command}"`);
 
-      // Adaptive watchdog: 7 minutes for single product extraction, 15 minutes for bulk updates
-      const watchdogTimeoutMs = isSingleProd ? 7 * 60 * 1000 : 15 * 60 * 1000;
+      // Adaptive watchdog: honors task timeoutMinutes, else 7m single-product / 45m bulk
+      const customTimeoutMin = Number(freshVal.timeoutMinutes || commandData.timeoutMinutes || 0);
+      const watchdogTimeoutMs = customTimeoutMin > 0 ? customTimeoutMin * 60 * 1000 : (isSingleProd ? 7 * 60 * 1000 : 45 * 60 * 1000);
       let hasFinished = false;
       const watchdogTimer = setTimeout(async () => {
         if (hasFinished) return;
@@ -299,7 +303,8 @@ function startCommandListener() {
         resolve();
       }, watchdogTimeoutMs);
 
-      const child = exec(commandData.command, { cwd: path.join(__dirname, '../'), maxBuffer: 1024 * 1024 * 50 }, async (error, stdout, stderr) => {
+      const childEnv = { ...process.env, ...(commandData.env || {}), ...(freshVal.env || {}), SKIP_DELEGATION: 'true' };
+      const child = exec(commandData.command, { cwd: path.join(__dirname, '../'), env: childEnv, maxBuffer: 1024 * 1024 * 50 }, async (error, stdout, stderr) => {
         if (hasFinished) return;
         hasFinished = true;
         clearTimeout(watchdogTimer);
@@ -421,16 +426,22 @@ function startCommandListener() {
       return;
     }
 
-    // 3. Filter command by targetDaemon with cross-daemon auto-adoption
+    // 3. Filter command by targetDaemon with priority claim-grace & overdue auto-adoption
     const target = commandData.targetDaemon || 'all';
-    const isStalePending = commandData.status === 'pending' && (now - createdAt > 10000);
+    const claimGraceMs = Number(commandData.claimOverdueMs) || (isInteractive ? 20000 : 45000);
+    const isOverduePending = commandData.status === 'pending' && ((now - createdAt) > claimGraceMs);
+    const isLocalOnly = Boolean(commandData.requiresLocalOnly || commandData.requiresWhatsApp || commandData.channel === 'whatsapp' || (commandData.command || '').toLowerCase().includes('whatsapp'));
+
+    if (isLocalOnly && daemonType !== 'local') {
+      logger.debug(`Skipping local-only command ${commandData.id || key} on ${daemonType}.`);
+      return;
+    }
 
     if (target !== 'all' && target !== daemonType) {
-      // Topmost priority: Interactive process-product commands are adopted instantly by online daemon
-      if (isInteractive || isStalePending) {
-        logger.info(`⚡ [AUTO-ADOPTION] Adopting priority command ${commandData.id || key} (targeted to: [${target.toUpperCase()}]) immediately on [${daemonType.toUpperCase()}].`);
+      if (isOverduePending) {
+        logger.info(`⚡ [OVERDUE FAILOVER] Command ${commandData.id || key} (targeted to: [${target.toUpperCase()}]) overdue after ${Math.round((now - createdAt) / 1000)}s -> adopting on [${daemonType.toUpperCase()}].`);
       } else {
-        logger.debug(`Skipping background command ${commandData.id || key} (targeted to: ${target}, we are: ${daemonType})`);
+        logger.debug(`Waiting for priority target ${target} to claim ${commandData.id || key} before overdue grace (${Math.round(claimGraceMs / 1000)}s).`);
         return;
       }
     }

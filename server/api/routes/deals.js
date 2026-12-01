@@ -220,10 +220,12 @@ async function processProductUrlOnCloud(targetUrl, { postProduct = false, saleNa
     logger.info(`Platform is ${detectedPlatform} (requires full browser automation). Skipping static HTML fetch on Render and offloading directly to daemons.`);
   }
 
-  // 2. Check heartbeats of Daemons with strict 800ms timeout to guarantee instant sub-second response
-  let isLocalAlive = true;
-  let isOracleAlive = true;
-  let anyDaemonAlive = true;
+  // 2. Check heartbeats & IST schedule priority (Day: Local -> Oracle -> Render; Night: Oracle -> Render)
+  const { selectPriorityTarget } = require('../../../services/executionPriorityService');
+  let isLocalAlive = false;
+  let isOracleAlive = false;
+  let anyDaemonAlive = false;
+  let initialTarget = 'oracle';
 
   const withTimeout = (promise, ms, fallback) =>
     Promise.race([
@@ -233,50 +235,20 @@ async function processProductUrlOnCloud(targetUrl, { postProduct = false, saleNa
 
   try {
     if (admin.apps.length) {
-      const db = admin.database();
-      const now = Date.now();
-      const hbPromise = Promise.all([
-        db.ref('daemons/local').once('value').catch(() => null),
-        db.ref('daemons/oracle').once('value').catch(() => null),
-        db.ref('daemonHeartbeat').once('value').catch(() => null)
-      ]);
-
-      const snaps = await withTimeout(hbPromise, 800, [null, null, null]);
-      const [localSnap, oracleSnap, legacySnap] = snaps || [];
-
-      const localVal = localSnap ? (typeof localSnap.val === 'function' ? localSnap.val() : localSnap) : null;
-      const oracleVal = oracleSnap ? (typeof oracleSnap.val === 'function' ? oracleSnap.val() : oracleSnap) : null;
-      const legacyVal = legacySnap ? (typeof legacySnap.val === 'function' ? legacySnap.val() : legacySnap) : null;
-
-      if (localVal && localVal.timestamp) {
-        isLocalAlive = (now - new Date(localVal.timestamp).getTime()) < 60000;
-      }
-      if (oracleVal && oracleVal.timestamp) {
-        isOracleAlive = (now - new Date(oracleVal.timestamp).getTime()) < 60000;
-      }
-      if (legacyVal && legacyVal.timestamp) {
-        const legacyActive = (now - new Date(legacyVal.timestamp).getTime()) < 60000;
-        if (legacyActive) {
-          if (legacyVal.type === 'oracle' || legacyVal.platform === 'linux' || (legacyVal.hostname && legacyVal.hostname.includes('deals-backend'))) {
-            isOracleAlive = true;
-          } else {
-            isLocalAlive = true;
-          }
-        }
-      }
+      const sel = await selectPriorityTarget({ timeoutMs: 900, notifyIfDaytimeLocalDown: true });
+      isLocalAlive = Boolean(sel.health?.local?.alive);
+      isOracleAlive = Boolean(sel.health?.oracle?.alive);
       anyDaemonAlive = isLocalAlive || isOracleAlive;
+      initialTarget = sel.target === 'local' ? 'local' : (sel.target === 'oracle' ? 'oracle' : 'all');
     }
   } catch (hbErr) {
-    logger.warn('Failed to check daemon heartbeats', { error: hbErr.message });
+    logger.warn('Failed to evaluate daemon priority routing', { error: hbErr.message });
   }
 
   if (admin.apps.length) {
     const db = admin.database();
     const queueRef = db.ref('commandsQueue');
     const newCommandRef = queueRef.push();
-    
-    // Priority routing: Local daemon preferred if online (residential IP); fallback to Oracle Cloud VM (24/7 cloud runner)
-    let initialTarget = isLocalAlive ? 'local' : (isOracleAlive ? 'oracle' : 'all');
 
     const safeUrl = targetUrl.replace(/"/g, '\\"');
     const safeSaleName = saleName ? `"${saleName.replace(/"/g, '\\"')}"` : 'null';

@@ -47,6 +47,25 @@ async function main() {
     process.exit(0);
   }
 
+  // Priority Delegation (Day: Local -> Oracle -> GHA Fallback; Night: Oracle -> GHA Fallback)
+  try {
+    const { tryDelegateGhaTask } = require('../services/executionPriorityService');
+    const delegation = await tryDelegateGhaTask({
+      actionName,
+      command: 'node actions/category-runner.js --direct',
+      env: { CATEGORY, ...(targetQuery ? { TARGET_QUERY: targetQuery } : {}) },
+      role: 'bulk',
+      timeoutMinutes: parseInt(process.env.TIMEOUT_MINUTES, 10) || 60,
+      claimOverdueMs: 45000
+    });
+    if (delegation.delegated) {
+      console.log(`[${new Date().toISOString()}] ✅ Category runner completed via priority daemon [${delegation.target}] (cmd=${delegation.commandId}).`);
+      process.exit(0);
+    }
+  } catch (delErr) {
+    console.warn('Priority delegation skipped, continuing in GitHub Actions:', delErr.message);
+  }
+
   let isDone = false;
   // Safety internal watchdog timer: default 85 minutes (matching 90-minute workflow ceiling)
   const timeoutMinutes = parseInt(process.env.TIMEOUT_MINUTES, 10) || 85;

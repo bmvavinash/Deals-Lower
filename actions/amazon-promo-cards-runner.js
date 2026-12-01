@@ -20,6 +20,23 @@ const { executionTracker } = require('../services/executionTracker');
 async function main() {
   console.log(`[${new Date().toISOString()}] 🎯 Starting amazon-promo-cards-runner...`);
 
+  try {
+    const { tryDelegateGhaTask } = require('../services/executionPriorityService');
+    const delegation = await tryDelegateGhaTask({
+      actionName: 'amazon-promo-cards-fetch',
+      command: 'node actions/amazon-promo-cards-runner.js --direct',
+      role: 'promoCards',
+      timeoutMinutes: 15,
+      claimOverdueMs: 45000
+    });
+    if (delegation.delegated) {
+      console.log(`[${new Date().toISOString()}] ✅ Promo cards runner completed via priority daemon [${delegation.target}].`);
+      process.exit(0);
+    }
+  } catch (delErr) {
+    console.warn('Promo cards priority delegation skipped, running directly:', delErr.message);
+  }
+
   // Set 15-minute timeout
   const timeoutId = setTimeout(() => {
     console.error(`[${new Date().toISOString()}] TIMEOUT: amazon-promo-cards-runner exceeded 15 minutes`);

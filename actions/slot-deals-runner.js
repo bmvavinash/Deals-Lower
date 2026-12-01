@@ -30,7 +30,7 @@ function parseArgs() {
   const args = process.argv.slice(2);
   const options = {
     slot: process.env.DEAL_SLOT || 'all',
-    force: false,
+    force: process.env.FORCE_NOTIFY === 'true',
     checkPlatforms: process.env.CHECK_PLATFORMS === 'true',
     date: null
   };
@@ -56,6 +56,28 @@ async function main() {
   const options = parseArgs();
   const todayIST = options.date || getISTDateString();
   const requestedSlot = (options.slot || 'all').trim();
+
+  try {
+    const { tryDelegateGhaTask } = require('../services/executionPriorityService');
+    const delegation = await tryDelegateGhaTask({
+      actionName: 'slot-deals-notifier',
+      command: 'node actions/slot-deals-runner.js --direct',
+      env: {
+        DEAL_SLOT: requestedSlot,
+        CHECK_PLATFORMS: String(Boolean(options.checkPlatforms)),
+        FORCE_NOTIFY: String(Boolean(options.force))
+      },
+      role: 'bot',
+      timeoutMinutes: 12,
+      claimOverdueMs: 30000
+    });
+    if (delegation.delegated) {
+      console.log(`[${new Date().toISOString()}] ✅ Slot deals notifier completed via priority daemon [${delegation.target}].`);
+      process.exit(0);
+    }
+  } catch (delErr) {
+    console.warn('Slot deals priority delegation skipped, running directly:', delErr.message);
+  }
 
   // Hard timeout guard (12 minutes)
   const timeoutId = setTimeout(async () => {

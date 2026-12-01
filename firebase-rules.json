@@ -83,6 +83,20 @@
         "category",
         "isActive"
       ]
+    },
+    "commandsQueue": {
+      ".indexOn": [
+        "status",
+        "targetDaemon",
+        "createdAt"
+      ]
+    },
+    "portal_notifications": {
+      ".indexOn": [
+        "timestamp",
+        "read",
+        "resolved"
+      ]
     }
   }
 }
