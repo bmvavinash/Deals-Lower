@@ -320,6 +320,7 @@ const EquityPage: React.FC = () => {
     buyDipThresholdPercent: initSettings.buyDipThresholdPercent ?? 2.5,
     sellProfitThresholdPercent: initSettings.sellProfitThresholdPercent ?? 5.0,
     sellOnAdvisoryExit: initSettings.sellOnAdvisoryExit ?? true,
+    notificationScope: (initSettings.notificationScope || 'ALL') as 'ALL' | 'FAVORITES_AND_HOLDINGS' | 'FAVORITES_ONLY',
     enableTelegram: initSettings.enableTelegram ?? true,
     enableWhatsapp: initSettings.enableWhatsapp ?? true,
     cooldownHours: initSettings.cooldownHours ?? 6,
@@ -328,6 +329,7 @@ const EquityPage: React.FC = () => {
 
   // Portfolio Strategy Filter: 'ALL' | 'ACTIONABLE' | 'BUY_DIP' | 'PROFIT_MET'
   const [portfolioStrategyFilter, setPortfolioStrategyFilter] = useState<'ALL' | 'ACTIONABLE' | 'BUY_DIP' | 'PROFIT_MET'>('ALL');
+  const [portfolioFavoritesOnly, setPortfolioFavoritesOnly] = useState<boolean>(false);
 
   const isHoldingActionable = (h: any) => {
     const pos = (portfolioInsights?.aggregatedPositions || []).find((p: any) => p.symbol === h.symbol) || null;
@@ -447,6 +449,12 @@ const EquityPage: React.FC = () => {
 
   useEffect(() => {
     let isMounted = true;
+    try {
+      const saved = localStorage.getItem(`stocks_user_favorites_${currentUserId}`);
+      setUserFavorites(saved ? JSON.parse(saved).map((s: string) => String(s).toUpperCase()) : []);
+    } catch {
+      setUserFavorites([]);
+    }
     stocksAPI.getFavorites(currentUserId).then(res => {
       if (isMounted && res.data?.data && Array.isArray(res.data.data)) {
         const favs = res.data.data.map((s: string) => String(s).toUpperCase());
@@ -881,6 +889,7 @@ const EquityPage: React.FC = () => {
           buyDipThresholdPercent: settings.buyDipThresholdPercent ?? 2.5,
           sellProfitThresholdPercent: settings.sellProfitThresholdPercent ?? 5.0,
           sellOnAdvisoryExit: settings.sellOnAdvisoryExit ?? true,
+          notificationScope: (settings.notificationScope || 'ALL') as 'ALL' | 'FAVORITES_AND_HOLDINGS' | 'FAVORITES_ONLY',
           enableTelegram: settings.enableTelegram ?? true,
           enableWhatsapp: settings.enableWhatsapp ?? true,
           cooldownHours: settings.cooldownHours ?? 6,
@@ -1594,6 +1603,7 @@ const EquityPage: React.FC = () => {
           buyDipThresholdPercent: Number(strategyForm.rigorousDipPercent) || 2.5,
           sellProfitThresholdPercent: Number(strategyForm.rigorousProfitPercent) || 5.0,
           sellOnAdvisoryExit: strategyForm.sellOnAdvisoryExit,
+          notificationScope: strategyForm.notificationScope || 'ALL',
           enableTelegram: strategyForm.enableTelegram,
           enableWhatsapp: strategyForm.enableWhatsapp,
           whatsappPhone: strategyForm.whatsappPhone.trim(),
@@ -1602,9 +1612,15 @@ const EquityPage: React.FC = () => {
         }
       });
       setShowStrategyModal(false);
+      const scopeLabel =
+        strategyForm.notificationScope === 'FAVORITES_ONLY'
+          ? '⭐ Favorites Only'
+          : strategyForm.notificationScope === 'FAVORITES_AND_HOLDINGS'
+            ? '💼 Holdings + ⭐ Favorites'
+            : '📢 All Alerts';
       setBannerNotice({ 
         type: 'success', 
-        text: `Strategy & Alerts settings saved! Telegram: ${strategyForm.telegramChatId ? 'Connected' : 'Pending'} | WhatsApp: ${strategyForm.whatsappPhone ? 'Configured' : 'Off'}` 
+        text: `Strategy & Alerts saved for ${currentUserId}! Scope: ${scopeLabel} | Telegram: ${strategyForm.telegramChatId ? 'Connected' : 'Pending'} | WhatsApp: ${strategyForm.whatsappPhone ? 'Configured' : 'Off'}` 
       });
       await fetchPortfolioData(true, true);
       await refreshUserList(false, true);
@@ -1662,9 +1678,13 @@ const EquityPage: React.FC = () => {
       const res = await stocksAPI.evaluatePortfolioAlerts({ userId: currentUserId, forceCheck: true });
       if (res.data?.success) {
         const count = res.data.data?.triggeredAlerts?.length || 0;
+        const suppressed = res.data.data?.suppressedByScopeCount || 0;
+        const scope = res.data.data?.notificationScope || strategyForm.notificationScope || 'ALL';
+        const scopeTxt = scope === 'FAVORITES_ONLY' ? ' (⭐ Favorites Only)' : scope === 'FAVORITES_AND_HOLDINGS' ? ' (Holdings + ⭐ Favorites)' : '';
+        const suppressedNote = suppressed > 0 ? ` • ${suppressed} non-priority alerts filtered out` : '';
         setBannerNotice({
           type: 'success',
-          text: `⚡ Evaluated portfolio! ${count} notification(s) dispatched to Telegram (@${strategyForm.telegramUsername || currentUserId}).`
+          text: `⚡ Evaluated ${currentUserId}${scopeTxt}! ${count} alert(s) dispatched${suppressedNote}.`
         });
         await fetchPortfolioData(true, true);
       await refreshUserList(false, true);
@@ -3632,6 +3652,24 @@ const EquityPage: React.FC = () => {
                   ⚠️ Telegram Not Configured (Click to set @username)
                 </button>
               )}
+              <button
+                type="button"
+                className="portfolio-telegram-badge"
+                style={{
+                  background: strategyForm.notificationScope === 'FAVORITES_ONLY' ? '#fef3c7' : strategyForm.notificationScope === 'FAVORITES_AND_HOLDINGS' ? '#e0e7ff' : '#f1f5f9',
+                  color: strategyForm.notificationScope === 'FAVORITES_ONLY' ? '#b45309' : strategyForm.notificationScope === 'FAVORITES_AND_HOLDINGS' ? '#3730a3' : '#334155',
+                  border: `1px solid ${strategyForm.notificationScope === 'FAVORITES_ONLY' ? '#fcd34d' : strategyForm.notificationScope === 'FAVORITES_AND_HOLDINGS' ? '#c7d2fe' : '#cbd5e1'}`,
+                  cursor: 'pointer'
+                }}
+                onClick={() => setShowStrategyModal(true)}
+                title="Customize per-user notification scope (All vs Holdings+Favorites vs Priority Favorites Only)"
+              >
+                {strategyForm.notificationScope === 'FAVORITES_ONLY'
+                  ? `⭐ Scope (${currentUserId}): Favorites Only`
+                  : strategyForm.notificationScope === 'FAVORITES_AND_HOLDINGS'
+                    ? `💼 Scope (${currentUserId}): Holdings + ⭐ Favs`
+                    : `📢 Scope (${currentUserId}): All Alerts`}
+              </button>
             </div>
 
             <div className="portfolio-action-btns">
@@ -4103,6 +4141,15 @@ const EquityPage: React.FC = () => {
                   </button>
                 );
               })}
+              <button
+                type="button"
+                className={`portfolio-demat-chip ${portfolioFavoritesOnly ? 'active' : ''}`}
+                style={portfolioFavoritesOnly ? { background: '#f59e0b', color: '#fff', borderColor: '#d97706' } : { borderColor: '#fcd34d', color: '#b45309', background: '#fffbeb' }}
+                onClick={() => setPortfolioFavoritesOnly(prev => !prev)}
+                title={`Filter holdings starred as Favorite for ${currentUserId}`}
+              >
+                ⭐ Favorites Only ({(portfolioData?.holdings || []).filter((h: any) => userFavorites.includes((h.symbol || '').toUpperCase())).length})
+              </button>
               {portfolioStrategyFilter !== 'ALL' && (
                 <button
                   type="button"
@@ -4180,6 +4227,7 @@ const EquityPage: React.FC = () => {
                 {(() => {
                   const holdingsList = (portfolioData.holdings || []).filter((h: any) => {
                     if (selectedDematAccount !== 'ALL' && h.dematAccount !== selectedDematAccount) return false;
+                    if (portfolioFavoritesOnly && !userFavorites.includes((h.symbol || '').toUpperCase())) return false;
                     const match = isHoldingActionable(h);
                     if (portfolioStrategyFilter === 'ACTIONABLE' && !match.isActionable) return false;
                     if (portfolioStrategyFilter === 'BUY_DIP' && !match.isDip) return false;
@@ -4193,16 +4241,30 @@ const EquityPage: React.FC = () => {
                            (h.sector || '').toLowerCase().includes(q) ||
                            (h.isin || '').toLowerCase().includes(q) ||
                            (h.notes || '').toLowerCase().includes(q);
+                  }).sort((a: any, b: any) => {
+                    const favA = userFavorites.includes((a.symbol || '').toUpperCase()) ? 1 : 0;
+                    const favB = userFavorites.includes((b.symbol || '').toUpperCase()) ? 1 : 0;
+                    return favB - favA;
                   });
 
-                  if (holdingsList.length === 0 && (searchQuery.trim() || portfolioStrategyFilter !== 'ALL')) {
+                  if (holdingsList.length === 0 && (searchQuery.trim() || portfolioStrategyFilter !== 'ALL' || portfolioFavoritesOnly)) {
                     return (
                       <div style={{ textAlign: 'center', padding: '32px 16px', color: '#64748b', gridColumn: '1 / -1' }}>
                         <div style={{ fontSize: '24px', marginBottom: '6px' }}>🔍</div>
                         <div style={{ fontWeight: 600 }}>
-                          No holdings matched {portfolioStrategyFilter !== 'ALL' ? `strategy filter "${portfolioStrategyFilter}"` : ''} {searchQuery ? `& search "${searchQuery}"` : ''}
+                          No holdings matched {portfolioFavoritesOnly ? 'Favorites Only' : ''} {portfolioStrategyFilter !== 'ALL' ? `strategy filter "${portfolioStrategyFilter}"` : ''} {searchQuery ? `& search "${searchQuery}"` : ''}
                         </div>
                         <div style={{ display: 'flex', gap: '8px', justifyContent: 'center', marginTop: '8px' }}>
+                          {portfolioFavoritesOnly && (
+                            <button 
+                              type="button" 
+                              className="btn-outline" 
+                              style={{ fontSize: '11px', padding: '4px 12px' }} 
+                              onClick={() => setPortfolioFavoritesOnly(false)}
+                            >
+                              Show All Holdings
+                            </button>
+                          )}
                           {portfolioStrategyFilter !== 'ALL' && (
                             <button 
                               type="button" 
@@ -4256,6 +4318,15 @@ const EquityPage: React.FC = () => {
                         <div className="portfolio-card-header">
                           <div className="portfolio-card-title-group">
                             <div className="portfolio-card-symbol-row">
+                              <button
+                                type="button"
+                                className={`star-favorite-btn ${userFavorites.includes((h.symbol || '').toUpperCase()) ? 'is-favorited' : ''}`}
+                                onClick={(e) => handleToggleFavorite(h.symbol, e)}
+                                title={userFavorites.includes((h.symbol || '').toUpperCase()) ? `Remove ${h.symbol} from ${currentUserId} Favorites` : `Star ${h.symbol} as Priority Favorite for ${currentUserId}`}
+                                style={{ fontSize: '15px', padding: '0 2px 0 0' }}
+                              >
+                                {userFavorites.includes((h.symbol || '').toUpperCase()) ? '★' : '☆'}
+                              </button>
                               <span className="portfolio-card-symbol">{h.symbol}</span>
                               <span className="portfolio-card-demat">{h.dematAccount}</span>
                               {starRating > 0 ? (
@@ -4403,6 +4474,7 @@ const EquityPage: React.FC = () => {
                   {(() => {
                     const holdingsList = (portfolioData.holdings || []).filter((h: any) => {
                       if (selectedDematAccount !== 'ALL' && h.dematAccount !== selectedDematAccount) return false;
+                      if (portfolioFavoritesOnly && !userFavorites.includes((h.symbol || '').toUpperCase())) return false;
                       const match = isHoldingActionable(h);
                       if (portfolioStrategyFilter === 'ACTIONABLE' && !match.isActionable) return false;
                       if (portfolioStrategyFilter === 'BUY_DIP' && !match.isDip) return false;
@@ -4416,17 +4488,31 @@ const EquityPage: React.FC = () => {
                              (h.sector || '').toLowerCase().includes(q) ||
                              (h.isin || '').toLowerCase().includes(q) ||
                              (h.notes || '').toLowerCase().includes(q);
+                    }).sort((a: any, b: any) => {
+                      const favA = userFavorites.includes((a.symbol || '').toUpperCase()) ? 1 : 0;
+                      const favB = userFavorites.includes((b.symbol || '').toUpperCase()) ? 1 : 0;
+                      return favB - favA;
                     });
 
-                    if (holdingsList.length === 0 && (searchQuery.trim() || portfolioStrategyFilter !== 'ALL')) {
+                    if (holdingsList.length === 0 && (searchQuery.trim() || portfolioStrategyFilter !== 'ALL' || portfolioFavoritesOnly)) {
                       return (
                         <tr>
                           <td colSpan={9} style={{ textAlign: 'center', padding: '32px 16px', color: '#64748b' }}>
                             <div style={{ fontSize: '20px', marginBottom: '6px' }}>🔍</div>
                             <div style={{ fontWeight: 600 }}>
-                              No holdings matched {portfolioStrategyFilter !== 'ALL' ? `strategy filter "${portfolioStrategyFilter}"` : ''} {searchQuery ? `& search "${searchQuery}"` : ''}
+                              No holdings matched {portfolioFavoritesOnly ? 'Favorites Only' : ''} {portfolioStrategyFilter !== 'ALL' ? `strategy filter "${portfolioStrategyFilter}"` : ''} {searchQuery ? `& search "${searchQuery}"` : ''}
                             </div>
                             <div style={{ display: 'flex', gap: '8px', justifyContent: 'center', marginTop: '8px' }}>
+                              {portfolioFavoritesOnly && (
+                                <button 
+                                  type="button" 
+                                  className="btn-outline" 
+                                  style={{ fontSize: '11px', padding: '3px 10px' }} 
+                                  onClick={() => setPortfolioFavoritesOnly(false)}
+                                >
+                                  Show All Holdings
+                                </button>
+                              )}
                               {portfolioStrategyFilter !== 'ALL' && (
                                 <button 
                                   type="button" 
@@ -4478,7 +4564,18 @@ const EquityPage: React.FC = () => {
                       return (
                         <tr key={h.id}>
                           <td>
-                            <div className="portfolio-stock-name">{h.symbol}</div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                              <button
+                                type="button"
+                                className={`star-favorite-btn ${userFavorites.includes((h.symbol || '').toUpperCase()) ? 'is-favorited' : ''}`}
+                                onClick={(e) => handleToggleFavorite(h.symbol, e)}
+                                title={userFavorites.includes((h.symbol || '').toUpperCase()) ? `Remove ${h.symbol} from ${currentUserId} Favorites` : `Star ${h.symbol} as Priority Favorite for ${currentUserId}`}
+                                style={{ fontSize: '15px', padding: '0 2px 0 0' }}
+                              >
+                                {userFavorites.includes((h.symbol || '').toUpperCase()) ? '★' : '☆'}
+                              </button>
+                              <div className="portfolio-stock-name">{h.symbol}</div>
+                            </div>
                             <div className="portfolio-stock-company">
                               {starRating > 0 ? `⭐ ${starRating}★ Conviction` : 'Unrated'}
                               {pos?.companyName ? ` • ${pos.companyName}` : ''}
@@ -5722,6 +5819,63 @@ const EquityPage: React.FC = () => {
                     />
                     <span style={{ fontSize: '11px', color: '#64748b' }}>Triggers profit-booking alert when stock gains <strong>+{strategyForm.rigorousProfitPercent}%</strong></span>
                   </div>
+                </div>
+              </div>
+
+              {/* User-Specific Notification Scope Selector (Priority Favorites vs All) */}
+              <div style={{ background: '#fffbeb', padding: '14px 16px', borderRadius: '10px', border: '1px solid #fde68a', marginBottom: '14px' }}>
+                <div style={{ fontWeight: 700, fontSize: '13px', color: '#92400e', marginBottom: '4px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
+                  <span>⭐ User-Specific Notification Scope ({currentUserId})</span>
+                  <span style={{ fontSize: '11px', fontWeight: 600, background: '#fef3c7', color: '#b45309', padding: '2px 8px', borderRadius: '999px', border: '1px solid #fcd34d' }}>
+                    {userFavorites.length} Favorite Stock(s)
+                  </span>
+                </div>
+                <div style={{ fontSize: '11px', color: '#78350f', marginBottom: '10px' }}>
+                  Choose whether personal Telegram &amp; WhatsApp alerts for <strong>{currentUserId}</strong> should fire ONLY for your ⭐ Favorited priority stocks, Holdings + Favorites, or All market notifications:
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '8px' }}>
+                  {[
+                    {
+                      value: 'ALL',
+                      title: '📢 All Notifications',
+                      desc: 'Holdings (Dips & Targets), ⭐ Favorites & Universal Advisory Exits.'
+                    },
+                    {
+                      value: 'FAVORITES_AND_HOLDINGS',
+                      title: '💼 Holdings + ⭐ Favorites',
+                      desc: 'Only stocks you hold or starred. Mutes unrelated market exit calls.'
+                    },
+                    {
+                      value: 'FAVORITES_ONLY',
+                      title: '⭐ Favorites Only (Priority)',
+                      desc: 'Strict focus: send alerts ONLY for your starred ⭐ Favorite stocks.'
+                    }
+                  ].map((opt) => {
+                    const selected = strategyForm.notificationScope === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setStrategyForm({ ...strategyForm, notificationScope: opt.value as 'ALL' | 'FAVORITES_AND_HOLDINGS' | 'FAVORITES_ONLY' })}
+                        style={{
+                          textAlign: 'left',
+                          padding: '10px 12px',
+                          borderRadius: '8px',
+                          border: selected ? '2px solid #d97706' : '1px solid #e2e8f0',
+                          background: selected ? '#fef3c7' : '#ffffff',
+                          cursor: 'pointer',
+                          transition: 'all 0.15s ease'
+                        }}
+                      >
+                        <div style={{ fontWeight: 700, fontSize: '12px', color: selected ? '#92400e' : '#0f172a', marginBottom: '3px' }}>
+                          {selected ? '✓ ' : ''}{opt.title}
+                        </div>
+                        <div style={{ fontSize: '11px', color: '#64748b', lineHeight: '1.35' }}>
+                          {opt.desc}
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 

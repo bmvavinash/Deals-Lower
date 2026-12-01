@@ -47,6 +47,7 @@ const DEFAULT_STRATEGY_SETTINGS = {
   buyDipThresholdPercent: 2.5,
   sellProfitThresholdPercent: 5.0,
   sellOnAdvisoryExit: true,     // Inviolable: Alert sell on WhatsApp/Advisory SELL / EXIT regardless of mode
+  notificationScope: 'ALL',     // 'ALL' | 'FAVORITES_AND_HOLDINGS' | 'FAVORITES_ONLY'
   enableTelegram: true,
   enableWhatsapp: true,
   whatsappPhone: '',            // User's WhatsApp phone number (e.g. 919951797149)
