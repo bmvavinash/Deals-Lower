@@ -1,13 +1,15 @@
+const net = require('net');
+const crypto = require('crypto');
 const TelegramBot = require('node-telegram-bot-api');
 const constants = require('../config/constants');
 const { parseStockMessage, generateSignalId } = require('./stockSignalParser');
-const { resolveSignalTickerAndQuote } = require('./marketQuoteService');
-const { 
-  saveRawMessage, 
-  saveSignals, 
-  getAllSignals, 
-  getPendingClarifications, 
-  resolveClarification 
+const { getLiveQuote, resolveSignalTickerAndQuote } = require('./marketQuoteService');
+const {
+  saveRawMessage,
+  saveSignals,
+  getAllSignals,
+  getPendingClarifications,
+  resolveClarification
 } = require('../database/stocksMultiDB');
 const { generateBestInsights } = require('./stockInsightsAggregator');
 const { dispatchToTopic, getTelegramConfig } = require('./genericTelegramDispatcher');
@@ -20,6 +22,9 @@ let isPolling = false;
 let processedMessageIds = new Set();
 let stats = {
   startedAt: null,
+  mode: 'idle',
+  reason: null,
+  lastError: null,
   messagesReceived: 0,
   signalsIngested: 0,
   clarificationsPending: 0,
@@ -29,15 +34,260 @@ let stats = {
 // Map to track clarification questions: botMsgId -> signalId
 const pendingQuestionMap = new Map();
 
+function isPortInUse(port, host = '127.0.0.1') {
+  return new Promise((resolve) => {
+    const tester = net.createConnection({ port, host });
+    tester.once('connect', () => {
+      tester.destroy();
+      resolve(true);
+    });
+    tester.once('error', () => {
+      tester.destroy();
+      resolve(false);
+    });
+    setTimeout(() => {
+      tester.destroy();
+      resolve(false);
+    }, 600);
+  });
+}
+
+function classifyForwardedWhatsAppMeta(msg, text) {
+  const config = getTelegramConfig();
+  const threadId = msg.message_thread_id || null;
+  const rawTopicName = msg.reply_to_message?.forum_topic_created?.name || '';
+  const forwardSource = msg.forward_from_chat?.title || msg.forward_origin?.chat?.title || msg.forward_from?.first_name || null;
+  const ingestionTopicId = Number(config?.stocks?.topics?.ingestion || 6);
+  const isStocksGroup = String(msg.chat?.id || '') === String(config?.stocks?.chatId || '-1004332585915') ||
+    String(msg.chat?.username || '').toLowerCase() === 'dealsequity';
+  const isForwardTopic = (threadId && Number(threadId) === ingestionTopicId) || /forward|ingest|whatsapp/i.test(rawTopicName);
+
+  const lower = (text || '').toLowerCase();
+  const inferredGroup = /\b(india watchlist|global watchlist|watchlist model|removed from watchlist|conviction\s*[-–:])\b/i.test(lower)
+    ? 'Watchlist model (Telegram Fwd)'
+    : /\b(soic|stock to sell|full exit|complete exit|partial exit|buy upto|re-?initiate)\b/i.test(lower) || isForwardTopic
+      ? 'SOIC 3yr Research (Telegram Fwd)'
+      : (forwardSource ? `Telegram Fwd: ${forwardSource}` : (rawTopicName ? `Telegram Forward: ${rawTopicName}` : `Telegram: ${msg.chat?.title || 'Direct'}`));
+
+  const sourceLabel = (isForwardTopic || isStocksGroup || forwardSource)
+    ? `WhatsApp: ${inferredGroup}`
+    : inferredGroup;
+
+  return {
+    threadId,
+    rawTopicName: rawTopicName || (isForwardTopic ? 'Forward / Ingestion' : ''),
+    forwardSource,
+    isStocksGroup,
+    isForwardTopic,
+    inferredGroup,
+    sourceLabel
+  };
+}
+
+/**
+ * Unified processor for incoming Telegram stock / forwarded WhatsApp messages.
+ * Called safely by:
+ *   1. telegramTradeIngestionService poller
+ *   2. dataSources/autoTelegramAll.js when shared Deals bot is running
+ *   3. POST /api/stocks/equity/telegram-ingest
+ */
+async function processIncomingTelegramMessage(msg, activeBot = null) {
+  if (!msg) return { processed: false, reason: 'EMPTY_MSG' };
+
+  const botClient = activeBot || botInstance;
+  const chatId = msg.chat?.id;
+  const messageId = msg.message_id || `${Date.now()}`;
+  const dedupMemKey = `${chatId || 'local'}:${messageId}`;
+  if (processedMessageIds.has(dedupMemKey)) {
+    return { processed: false, reason: 'DUPLICATE_MSG_ID' };
+  }
+  processedMessageIds.add(dedupMemKey);
+  if (processedMessageIds.size > 2000) {
+    const first = Array.from(processedMessageIds)[0];
+    processedMessageIds.delete(first);
+  }
+
+  const text = msg.text || msg.caption;
+  if (!text || text.startsWith('/')) {
+    return { processed: false, reason: 'EMPTY_OR_COMMAND' };
+  }
+
+  const senderName = msg.from ? `${msg.from.first_name || ''} ${msg.from.last_name || ''}`.trim() : (msg.chat?.title || 'Telegram User');
+  const meta = classifyForwardedWhatsAppMeta(msg, text);
+
+  // Hard guard: Never ingest shopping deals channels (except explicit @dealsequity or Forward topic)
+  const isShoppingChannel = [-1001888310864, -1001944640108, -1002251488682].includes(Number(chatId)) ||
+    (!meta.isStocksGroup && !meta.isForwardTopic && /deal|loot|coupon|discount|amazon|flipkart|fkrt|amzn/i.test(meta.sourceLabel));
+  if (isShoppingChannel || (!meta.isStocksGroup && !meta.isForwardTopic && /https?:\/\/(?:www\.)?(?:amazon\.in|amzn\.to|flipkart\.com|fkrt\.it)/i.test(text))) {
+    return { processed: false, reason: 'SHOPPING_DEALS_IGNORED' };
+  }
+
+  stats.messagesReceived++;
+
+  // 1. Check if user is replying to a bot doubt question
+  if (msg.reply_to_message && pendingQuestionMap.has(msg.reply_to_message.message_id)) {
+    const signalId = pendingQuestionMap.get(msg.reply_to_message.message_id);
+    const resolvedSymbol = text.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+    if (resolvedSymbol.length >= 2 && resolvedSymbol.length <= 15) {
+      const quote = await getLiveQuote(resolvedSymbol);
+      await resolveClarification(signalId, resolvedSymbol, `Resolved via Telegram reply from ${senderName}`);
+      pendingQuestionMap.delete(msg.reply_to_message.message_id);
+
+      const ltpText = quote ? `Live CMP: ₹${quote.ltp}` : 'Symbol confirmed';
+      if (botClient && chatId) {
+        const sendOpts = { parse_mode: 'Markdown' };
+        if (meta.threadId) sendOpts.message_thread_id = meta.threadId;
+        await botClient.sendMessage(chatId, `✅ Clarification recorded! Ticker confirmed as *${resolvedSymbol}* (${ltpText}). Signal active in Multi-DB.`, sendOpts).catch(() => {});
+      }
+      return { processed: true, resolvedClarification: resolvedSymbol };
+    }
+  }
+
+  // 2. Parse trade signals
+  const msgTimestamp = msg.date ? new Date(msg.date * 1000).toISOString() : new Date().toISOString();
+  const parseResult = parseStockMessage(text, {
+    source: meta.sourceLabel,
+    sender: senderName,
+    timestamp: msgTimestamp
+  });
+
+  const matchedSymbols = [...new Set((parseResult.signals || []).map(s => s.symbol).filter(Boolean))];
+  const deterministicId = 'TG_FWD_' + crypto
+    .createHash('sha1')
+    .update(`${meta.inferredGroup.toLowerCase()}|${senderName.toLowerCase()}|${msgTimestamp.slice(0, 16)}|${text.toLowerCase().replace(/\s+/g, ' ').trim()}`)
+    .digest('hex')
+    .slice(0, 16);
+
+  // 3. Audit log raw message (tagged as telegram_forward + searchable inside WhatsApp Feed)
+  await saveRawMessage({
+    id: deterministicId,
+    source: meta.sourceLabel,
+    sourceType: 'telegram_forward',
+    chatTitle: meta.inferredGroup,
+    topicName: meta.rawTopicName || null,
+    messageThreadId: meta.threadId || null,
+    text,
+    sender: senderName,
+    chatId,
+    messageId,
+    matchedSymbols,
+    isTradeSignal: Boolean(parseResult.isTradeSignal),
+    timestamp: msgTimestamp
+  });
+
+  if (!parseResult.isTradeSignal || parseResult.signals.length === 0) {
+    logger.debug(`Saved forwarded Telegram message (${meta.sourceLabel}), no structured trade call extracted.`);
+    return { processed: true, rawSaved: true, signalsIngested: 0 };
+  }
+
+  logger.info(`✨ Parsed ${parseResult.signals.length} trade signal(s) from Telegram message (${meta.sourceLabel}).`);
+
+  const enrichedSignals = [];
+  for (const sig of parseResult.signals) {
+    try {
+      const evaluated = await resolveSignalTickerAndQuote(sig);
+      if (evaluated?.symbol) {
+        evaluated.id = generateSignalId(evaluated.symbol, evaluated.action, evaluated.entryPrice, evaluated.timestamp, evaluated.source || meta.sourceLabel);
+      }
+      enrichedSignals.push(evaluated || sig);
+    } catch (e) {
+      enrichedSignals.push(sig);
+    }
+  }
+
+  // 4. Save to Multi-DB
+  await saveSignals(enrichedSignals);
+  stats.signalsIngested += enrichedSignals.length;
+  stats.lastSignalAt = new Date().toISOString();
+
+  // 5. Send acknowledgment (to same forum topic thread!) and route to dedicated topic
+  for (const sig of enrichedSignals) {
+    if (sig.requiresClarification) {
+      const questionText = `❓ *Ticker Clarification Needed*\n` +
+        `Unmapped Name: *"${sig.companyName}"*\n` +
+        `Call: *${sig.action}* @ ₹${sig.entryPrice || '-'}\n` +
+        `Reason: ${sig.clarificationReason}\n\n` +
+        `👉 *Please reply directly to this message* with the correct NSE ticker (e.g. \`TATAMOTORS\` or \`RELIANCE\`).\n` +
+        `\`ID: ${sig.id}\``;
+
+      if (botClient && chatId) {
+        const opts = { parse_mode: 'Markdown' };
+        if (meta.threadId) opts.message_thread_id = meta.threadId;
+        const sentMsg = await botClient.sendMessage(chatId, questionText, opts).catch(() => null);
+        if (sentMsg?.message_id) pendingQuestionMap.set(sentMsg.message_id, sig.id);
+      }
+    } else {
+      const cmpText = sig.currentCMP ? ` | Live CMP: *₹${sig.currentCMP}* (${sig.status})` : '';
+      const targetText = sig.target1 ? ` | Tgt: ₹${sig.target1}` : '';
+      const slText = sig.stopLoss ? ` | SL: ₹${sig.stopLoss}` : '';
+      const stars = sig.rating ? ` (${'⭐'.repeat(Math.round(sig.rating))})` : '';
+
+      const ack = `✅ *Trade Ingested via Telegram Forward*: [${sig.action}] *${sig.symbol}*${stars} @ ₹${sig.entryPrice || '-'}${cmpText}${targetText}${slText}\n` +
+        `_Saved to Multi-DB & live market tracking active._`;
+
+      if (botClient && chatId) {
+        const opts = { parse_mode: 'Markdown', reply_to_message_id: msg.message_id };
+        if (meta.threadId) opts.message_thread_id = meta.threadId;
+        botClient.sendMessage(chatId, ack, opts).catch(() => {
+          const fallbackOpts = { parse_mode: 'Markdown' };
+          if (meta.threadId) fallbackOpts.message_thread_id = meta.threadId;
+          botClient.sendMessage(chatId, ack, fallbackOpts).catch(() => {});
+        });
+      }
+
+      routeSignalToTopic(sig).catch(e => logger.debug('Topic dispatch note:', { error: e.message }));
+    }
+  }
+
+  // 6. Regenerate best insights in background
+  generateBestInsights().catch(e => logger.warn('Insight regeneration note:', { error: e.message }));
+
+  return {
+    processed: true,
+    rawSaved: true,
+    signalsIngested: enrichedSignals.length,
+    signals: enrichedSignals
+  };
+}
+
 /**
  * Initialize and start Telegram Ingestion Listener / Poller
  */
-function startTelegramIngestion(token = null) {
-  const botToken = token || process.env.STOCKS_TELEGRAM_BOT_TOKEN;
+async function startTelegramIngestion(token = null) {
+  const dedicatedToken = token || process.env.STOCKS_TELEGRAM_BOT_TOKEN;
+  const isCloud = Boolean(process.env.RENDER || process.env.RAILWAY_ENVIRONMENT || process.env.VERCEL);
+
+  let botToken = dedicatedToken;
+  let modeLabel = 'dedicated_stocks_bot';
 
   if (!botToken || botToken === constants.TelegramBotKey) {
-    logger.info('Telegram Trade Ingestion: Polling skipped on shared deals bot token to prevent 409 Conflict with Lowerdeal Live Deals.');
-    return { success: false, reason: 'SHARED_DEALS_BOT_TOKEN_SKIP_POLL' };
+    // Shared deals bot token fallback (local PC only when Deals bot 9233 lock is free, unless explicitly enabled in cloud)
+    const lockPort = parseInt(process.env.TELEGRAM_BOT_LOCK_PORT || '9233', 10);
+    const dealsBotBusy = await isPortInUse(lockPort);
+
+    if (dealsBotBusy) {
+      stats.mode = 'delegated_to_deals_bot';
+      stats.reason = 'DEALS_BOT_PORT_9233_ACTIVE';
+      logger.info('Telegram Trade Ingestion: Port 9233 Deals Bot is active; topic forwarding is delegated via autoTelegramAll.js.');
+      return { success: true, status: 'delegated_to_deals_bot', stats };
+    }
+
+    if (isCloud && process.env.ENABLE_CLOUD_TELEGRAM_POLL !== 'true') {
+      stats.mode = 'cloud_passive_firebase_sync';
+      stats.reason = 'SHARED_BOT_CLOUD_PASSIVE';
+      logger.info('Telegram Trade Ingestion: Running in cloud passive mode (synced via Local PC & webhook).');
+      return { success: false, reason: 'SHARED_BOT_CLOUD_PASSIVE', stats };
+    }
+
+    botToken = constants.TelegramBotKey;
+    modeLabel = 'shared_bot_local_fallback';
+  }
+
+  if (!botToken) {
+    stats.mode = 'disabled';
+    stats.reason = 'NO_TELEGRAM_TOKEN';
+    return { success: false, reason: 'NO_TELEGRAM_TOKEN' };
   }
 
   if (botInstance && isPolling) {
@@ -47,12 +297,29 @@ function startTelegramIngestion(token = null) {
 
   try {
     botInstance = new TelegramBot(botToken, { polling: true });
-    botInstance.on('polling_error', (err) => logger.warn('Telegram Poller error (handled):', { error: err.message, code: err.code }));
+    botInstance.on('polling_error', (err) => {
+      const msg = err?.message || '';
+      stats.lastError = msg;
+      if (msg.includes('409') || msg.includes('Conflict')) {
+        logger.warn('Telegram Poller encountered 409 Conflict (another Deals bot instance started). Yielding polling safely.');
+        stats.mode = 'yielded_409_conflict';
+        stats.reason = '409_CONFLICT_YIELDED';
+        isPolling = false;
+        if (botInstance) {
+          botInstance.stopPolling().catch(() => {});
+          botInstance = null;
+        }
+        return;
+      }
+      logger.warn('Telegram Poller error (handled):', { error: msg, code: err.code });
+    });
     botInstance.on('error', (err) => logger.warn('Telegram Bot error (handled):', { error: err.message }));
     isPolling = true;
     stats.startedAt = new Date().toISOString();
+    stats.mode = modeLabel;
+    stats.reason = null;
 
-    logger.info('🚀 Telegram Ingestion Poller active. Ready to ingest forwarded trades 24/7.');
+    logger.info(`🚀 Telegram Ingestion Poller active [${modeLabel}]. Ready to ingest forwarded trades 24/7.`);
 
     // Command: /start
     botInstance.onText(/\/start/, (msg) => {
@@ -141,146 +408,43 @@ function startTelegramIngestion(token = null) {
       }
     });
 
-    // Main Ingestion Listener: handles messages and channel posts
+    // Main Ingestion Listener: handles messages and channel posts via unified processor
     const handleIncomingMessage = async (msg) => {
-      if (!msg) return;
-
-      const messageId = msg.message_id;
-      if (processedMessageIds.has(messageId)) {
-        return; // Deduplicate
+      try {
+        await processIncomingTelegramMessage(msg, botInstance);
+      } catch (err) {
+        logger.warn('Telegram incoming message processing error:', { error: err.message });
       }
-      processedMessageIds.add(messageId);
-      if (processedMessageIds.size > 2000) {
-        // Keep memory bounded
-        const first = Array.from(processedMessageIds)[0];
-        processedMessageIds.delete(first);
-      }
-
-      const text = msg.text || msg.caption;
-      if (!text || text.startsWith('/')) {
-        return; // Skip commands or empty messages
-      }
-
-      stats.messagesReceived++;
-
-      const chatId = msg.chat.id;
-      const senderName = msg.from ? `${msg.from.first_name || ''} ${msg.from.last_name || ''}`.trim() : (msg.chat.title || 'Telegram User');
-      const forwardSource = msg.forward_from_chat?.title || msg.forward_from?.first_name || null;
-      const sourceLabel = forwardSource ? `Telegram Fwd: ${forwardSource}` : `Telegram: ${msg.chat.title || senderName}`;
-
-      // Hard guard: Reject shopping deals channels (Lowerdeal, Deals Global, Flipkart, Amazon, etc.)
-      if (chatId === -1001888310864 || chatId === -1001944640108 || /deal|loot|coupon|discount|amazon|flipkart|fkrt|amzn/i.test(sourceLabel)) {
-        logger.debug(`Ignored shopping deals message from ${sourceLabel}`);
-        return;
-      }
-
-      // 1. Check if user is replying to a bot doubt question
-      if (msg.reply_to_message && pendingQuestionMap.has(msg.reply_to_message.message_id)) {
-        const signalId = pendingQuestionMap.get(msg.reply_to_message.message_id);
-        const resolvedSymbol = text.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-
-        if (resolvedSymbol.length >= 2 && resolvedSymbol.length <= 15) {
-          const quote = await getLiveQuote(resolvedSymbol);
-          await resolveClarification(signalId, resolvedSymbol, `Resolved via Telegram reply from ${senderName}`);
-          pendingQuestionMap.delete(msg.reply_to_message.message_id);
-
-          const ltpText = quote ? `Live CMP: ₹${quote.ltp}` : 'Symbol confirmed';
-          return botInstance.sendMessage(chatId, `✅ Clarification recorded! Ticker confirmed as *${resolvedSymbol}* (${ltpText}). Signal active in Multi-DB.`, { parse_mode: 'Markdown' });
-        }
-      }
-
-      // 2. Audit log raw message
-      await saveRawMessage({
-        source: sourceLabel,
-        text,
-        sender: senderName,
-        chatId,
-        messageId,
-        timestamp: new Date().toISOString()
-      });
-
-      // 3. Parse trade signals
-      const parseResult = parseStockMessage(text, {
-        source: sourceLabel,
-        sender: senderName,
-        timestamp: new Date().toISOString()
-      });
-
-      if (!parseResult.isTradeSignal || parseResult.signals.length === 0) {
-        logger.debug(`Ignored non-trade Telegram message from ${senderName}`);
-        return;
-      }
-
-      logger.info(`✨ Parsed ${parseResult.signals.length} trade signal(s) from Telegram message (${sourceLabel}).`);
-
-      const enrichedSignals = [];
-      for (const sig of parseResult.signals) {
-        try {
-          const evaluated = await resolveSignalTickerAndQuote(sig);
-          if (evaluated?.symbol) {
-            evaluated.id = generateSignalId(evaluated.symbol, evaluated.action, evaluated.entryPrice, evaluated.timestamp, evaluated.source || 'Telegram');
-          }
-          enrichedSignals.push(evaluated || sig);
-        } catch (e) {
-          enrichedSignals.push(sig);
-        }
-      }
-
-      // 4. Save to Multi-DB
-      await saveSignals(enrichedSignals);
-      stats.signalsIngested += enrichedSignals.length;
-      stats.lastSignalAt = new Date().toISOString();
-
-      // 5. Send acknowledgment and route to dedicated topic if configured
-      for (const sig of enrichedSignals) {
-        if (sig.requiresClarification) {
-          const questionText = `❓ *Ticker Clarification Needed*\n` +
-            `Unmapped Name: *"${sig.companyName}"*\n` +
-            `Call: *${sig.action}* @ ₹${sig.entryPrice || '-'}\n` +
-            `Reason: ${sig.clarificationReason}\n\n` +
-            `👉 *Please reply directly to this message* with the correct NSE ticker (e.g. \`TATAMOTORS\` or \`RELIANCE\`).\n` +
-            `\`ID: ${sig.id}\``;
-
-          const sentMsg = await botInstance.sendMessage(chatId, questionText, { parse_mode: 'Markdown' });
-          pendingQuestionMap.set(sentMsg.message_id, sig.id);
-        } else {
-          // Acknowledge receipt
-          const cmpText = sig.currentCMP ? ` | Live CMP: *₹${sig.currentCMP}* (${sig.status})` : '';
-          const targetText = sig.target1 ? ` | Tgt: ₹${sig.target1}` : '';
-          const slText = sig.stopLoss ? ` | SL: ₹${sig.stopLoss}` : '';
-          const stars = sig.rating ? ` (${'⭐'.repeat(Math.round(sig.rating))})` : '';
-
-          const ack = `✅ *Trade Ingested*: [${sig.action}] *${sig.symbol}*${stars} @ ₹${sig.entryPrice || '-'}${cmpText}${targetText}${slText}\n` +
-            `_Saved to Multi-DB & live market tracking active._`;
-
-          botInstance.sendMessage(chatId, ack, { 
-            parse_mode: 'Markdown',
-            reply_to_message_id: messageId 
-          }).catch(() => {
-            botInstance.sendMessage(chatId, ack, { parse_mode: 'Markdown' }).catch(() => {});
-          });
-
-          // Route to appropriate topic
-          routeSignalToTopic(sig).catch(e => logger.debug('Topic dispatch note:', { error: e.message }));
-        }
-      }
-
-      // 6. Regenerate best insights in background
-      generateBestInsights().catch(e => logger.warn('Insight regeneration note:', { error: e.message }));
     };
 
     botInstance.on('message', handleIncomingMessage);
     botInstance.on('channel_post', handleIncomingMessage);
-
-    botInstance.on('polling_error', (error) => {
-      logger.warn(`Telegram Ingestion polling note: ${error.message}`);
-    });
+    botInstance.on('edited_message', handleIncomingMessage);
 
     return { success: true, status: 'running', stats };
   } catch (err) {
     logger.error('Failed to start Telegram Ingestion poller:', { error: err.message });
     return { success: false, error: err.message };
   }
+}
+
+/**
+ * Manual / Webhook fallback ingestion for WhatsApp or Telegram Forward text
+ */
+async function ingestTelegramTextPayload({ text, group = 'SOIC 3yr Research (Manual Fwd)', sender = 'Manual Forward', topicName = 'Forward' } = {}) {
+  if (!text || !String(text).trim()) {
+    throw new Error('Message text is required');
+  }
+  const fakeMsg = {
+    message_id: `WEB_${Date.now()}`,
+    date: Math.floor(Date.now() / 1000),
+    chat: { id: '-1004332585915', username: 'dealsequity', title: group },
+    from: { first_name: sender },
+    message_thread_id: 6,
+    reply_to_message: { forum_topic_created: { name: topicName } },
+    text: String(text).trim()
+  };
+  return processIncomingTelegramMessage(fakeMsg, null);
 }
 
 /**
@@ -343,6 +507,8 @@ function getTelegramIngestionStatus() {
 
 module.exports = {
   startTelegramIngestion,
+  processIncomingTelegramMessage,
+  ingestTelegramTextPayload,
   getTelegramIngestionStatus,
   routeSignalToTopic
 };

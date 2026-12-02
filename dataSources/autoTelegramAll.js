@@ -37,7 +37,26 @@ async function initializeBot() {
         let links = [];
         let text = "";
 
+        async function tryForwardToStocksIngestion(postObj) {
+            try {
+                const chatId = postObj?.chat?.id;
+                const username = (postObj?.chat?.username || '').toLowerCase();
+                const topicName = (postObj?.reply_to_message?.forum_topic_created?.name || '').toLowerCase();
+                const isStocksGroup = Number(chatId) === -1004332585915 || username === 'dealsequity';
+                const isForwardTopic = Number(postObj?.message_thread_id) === 6 || /forward|ingest|whatsapp|equity|stock/i.test(topicName);
+                if (isStocksGroup || isForwardTopic) {
+                    const { processIncomingTelegramMessage } = require('../services/telegramTradeIngestionService');
+                    await processIncomingTelegramMessage(postObj, bot);
+                    return true;
+                }
+            } catch (err) {
+                console.warn('[TELEGRAM] Stocks forward delegation note:', err?.message);
+            }
+            return false;
+        }
+
         bot.on('channel_post', async (post) => {
+            if (await tryForwardToStocksIngestion(post)) return;
             console.log(`[TELEGRAM] Received message from Channel: ${post.chat.title}`);
             console.log(`[TELEGRAM] Message content:`, post.caption || post.text || 'No content');
             console.log(`[TELEGRAM] Message ID:`, post.message_id);
@@ -45,6 +64,7 @@ async function initializeBot() {
         });
 
         bot.on('edited_channel_post', async (editedPost) => {
+            if (await tryForwardToStocksIngestion(editedPost)) return;
             console.log(`Edited message from Channel: ${editedPost.chat.title}`);
             await processBotMessage(editedPost.caption);
             // await processBotMessage(driver,editedPost.caption);
@@ -55,6 +75,7 @@ async function initializeBot() {
 
         // Listen for **Group Messages**
         bot.on('message', async (msg) => {
+            if (await tryForwardToStocksIngestion(msg)) return;
             if (msg.chat.type === 'group' || msg.chat.type === 'supergroup') {
                 console.log(`[TELEGRAM] Received message from Group: ${msg.chat.title}`);
                 console.log(`[TELEGRAM] Message content:`, msg.text || msg.caption || 'No content');
@@ -65,6 +86,7 @@ async function initializeBot() {
 
         // Listen for **Edited Messages** in Groups
         bot.on('edited_message', async (editedMsg) => {
+            if (await tryForwardToStocksIngestion(editedMsg)) return;
             if (editedMsg.chat.type === 'group' || editedMsg.chat.type === 'supergroup') {
                 console.log(`Edited message from Group: ${editedMsg.chat.title}`);
                 await processBotMessage(editedMsg);

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { stocksAPI } from '../services/api';
 import { equityCache, formatCacheTimestamp } from '../services/equityCache';
 import './EquityPage.css';
@@ -31,6 +31,7 @@ interface WhatsAppFeedItem {
   source: string;
   sourceType?: string;
   chatTitle?: string;
+  topicName?: string | null;
   header?: string | null;
   sender?: string;
   text: string;
@@ -39,6 +40,8 @@ interface WhatsAppFeedItem {
   domIndex?: number;
   matchedSymbols?: string[];
   isTradeSignal?: boolean;
+  action?: string | null;
+  fromSignalArchive?: boolean;
 }
 
 interface SheetSnapshotItem {
@@ -404,7 +407,18 @@ const EquityPage: React.FC = () => {
         }
   );
   const [showWhatsAppStatusModal, setShowWhatsAppStatusModal] = useState<boolean>(false);
-  const [whatsappGroupFilter, setWhatsappGroupFilter] = useState<'all' | 'soic' | 'watchlist_model'>('all');
+  const [whatsappGroupFilter, setWhatsappGroupFilter] = useState<string>('all');
+  const [whatsappTypeFilter, setWhatsappTypeFilter] = useState<'all' | 'signals' | 'buy' | 'exit' | 'watchlist' | 'chat'>('all');
+  const [whatsappSenderFilter, setWhatsappSenderFilter] = useState<string>('all');
+  const [whatsappSymbolFilter, setWhatsappSymbolFilter] = useState<string>('all');
+  const [whatsappTimeFilter, setWhatsappTimeFilter] = useState<'all' | '24h' | '7d' | '30d'>('all');
+  const [telegramIngestionInfo, setTelegramIngestionInfo] = useState<any>(null);
+  const [showManualForwardBox, setShowManualForwardBox] = useState<boolean>(false);
+  const [manualForwardText, setManualForwardText] = useState<string>('');
+  const [manualForwardGroup, setManualForwardGroup] = useState<string>('SOIC 3yr Research (Telegram Fwd)');
+  const [isSubmittingForward, setIsSubmittingForward] = useState<boolean>(false);
+  const [showImportMenu, setShowImportMenu] = useState<boolean>(false);
+  const excelFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Sub-filters & sorting state
   const [sortBy, setSortBy] = useState<string>('rating_desc');
@@ -709,15 +723,16 @@ const EquityPage: React.FC = () => {
   const fetchDashboardData = async (silent = false) => {
     if (!silent) setIsLoading(true);
     try {
-      const [signalsRes, insightsRes, doubtsRes, notifsRes, schedRes, waFeedRes, snapRes, waGroupsRes] = await Promise.allSettled([
+      const [signalsRes, insightsRes, doubtsRes, notifsRes, schedRes, waFeedRes, snapRes, waGroupsRes, tgStatusRes] = await Promise.allSettled([
         stocksAPI.getEquitySignals(),
         stocksAPI.getEquityInsights(),
         stocksAPI.getClarifications(),
         stocksAPI.getNotifications(100),
         stocksAPI.getSchedulerStatus(),
-        stocksAPI.getWhatsAppFeed(120),
+        stocksAPI.getWhatsAppFeed(300),
         stocksAPI.getSheetSnapshots(),
-        stocksAPI.getWhatsAppGroupsStatus()
+        stocksAPI.getWhatsAppGroupsStatus(),
+        stocksAPI.getTelegramStatus()
       ]);
 
       let loadedSignals: StockSignal[] = [];
@@ -747,6 +762,9 @@ const EquityPage: React.FC = () => {
       }
       if (waGroupsRes.status === 'fulfilled' && waGroupsRes.value.data?.success && waGroupsRes.value.data.data) {
         setWhatsappGroupsStatus(waGroupsRes.value.data.data);
+      }
+      if (tgStatusRes.status === 'fulfilled' && tgStatusRes.value.data?.success && tgStatusRes.value.data.data) {
+        setTelegramIngestionInfo(tgStatusRes.value.data.data);
       }
       if (schedRes.status === 'fulfilled' && schedRes.value.data?.success) {
         loadedScheduler = schedRes.value.data.data || null;
@@ -825,12 +843,58 @@ const EquityPage: React.FC = () => {
             const rawMsgs = await fbWaRes.json();
             if (rawMsgs && typeof rawMsgs === 'object') {
               const waOnly = (Object.values(rawMsgs) as WhatsAppFeedItem[]).filter(m =>
-                (m.source && m.source.toLowerCase().includes('whatsapp')) || m.sourceType === 'whatsapp'
+                (m.source && (m.source.toLowerCase().includes('whatsapp') || m.source.toLowerCase().includes('telegram'))) ||
+                m.sourceType === 'whatsapp' || m.sourceType === 'telegram_forward'
               );
-              loadedWaFeed = sortByTimestampDesc(waOnly);
+              const dedupMap = new Map<string, WhatsAppFeedItem>();
+              waOnly.forEach(m => {
+                if (!m?.text) return;
+                const grp = String(m.chatTitle || m.source || 'WhatsApp').replace(/^WhatsApp:\s*/i, '').trim();
+                const sender = String(m.sender || '').toLowerCase().trim();
+                const min = m.timestamp ? String(m.timestamp).slice(0, 16) : '';
+                const normTxt = m.text.toLowerCase().replace(/\s+/g, ' ').trim();
+                const key = `${grp.toLowerCase()}|${sender}|${min}|${normTxt}`;
+                if (!dedupMap.has(key)) dedupMap.set(key, { ...m, chatTitle: grp });
+              });
+              loadedWaFeed = sortByTimestampDesc(Array.from(dedupMap.values()));
             }
           }
         } catch (_) {}
+      }
+
+      // Ensure stored WhatsApp signal rawText entries are also available if 9223 hasn't updated raw_messages
+      if (loadedSignals.length > 0) {
+        const seenTexts = new Set(loadedWaFeed.map(m => (m.text || '').toLowerCase().replace(/\s+/g, ' ').trim()));
+        const extraFromSigs: WhatsAppFeedItem[] = [];
+        loadedSignals.forEach((sig: any) => {
+          const items = Array.isArray(sig.sourcesBreakdown) && sig.sourcesBreakdown.length > 0 ? sig.sourcesBreakdown : [sig];
+          items.forEach((item: any) => {
+            if (!(item.isSourceOfTruth || (item.source || '').toLowerCase().includes('whatsapp')) || !item.rawText) return;
+            const norm = String(item.rawText).toLowerCase().replace(/\s+/g, ' ').trim();
+            if (!norm || seenTexts.has(norm)) return;
+            seenTexts.add(norm);
+            const grp = String(item.source || '').toLowerCase().includes('watchlist')
+              ? 'Watchlist model'
+              : (String(item.source || '').toLowerCase().includes('soic') ? 'SOIC 3yr Research' : 'WhatsApp Archive');
+            extraFromSigs.push({
+              id: `SIG_ARCH_${item.id || sig.symbol}`,
+              source: `WhatsApp: ${grp}`,
+              sourceType: 'whatsapp',
+              chatTitle: grp,
+              header: item.rawHeader || null,
+              sender: item.sender || grp,
+              text: item.rawText,
+              timestamp: item.timestamp || new Date().toISOString(),
+              matchedSymbols: sig.symbol ? [sig.symbol] : [],
+              isTradeSignal: true,
+              action: item.action || sig.action || null,
+              fromSignalArchive: true
+            });
+          });
+        });
+        if (extraFromSigs.length > 0) {
+          loadedWaFeed = sortByTimestampDesc([...loadedWaFeed, ...extraFromSigs]);
+        }
       }
 
       if (Object.keys(loadedSnapshots).length === 0) {
@@ -2378,24 +2442,93 @@ const EquityPage: React.FC = () => {
 
   const sortedNotifications = sortByTimestampDesc(notifications);
 
-  const soicMessagesCount = whatsappFeed.filter(m => (m.chatTitle || m.source || '').toLowerCase().includes('soic')).length;
-  const watchlistModelMessagesCount = whatsappFeed.filter(m => (m.chatTitle || m.source || '').toLowerCase().includes('watchlist')).length;
+  const normalizeWaGroupName = (item: WhatsAppFeedItem) =>
+    String(item.chatTitle || item.source || 'WhatsApp')
+      .replace(/^WhatsApp:\s*/i, '')
+      .trim() || 'WhatsApp';
+
+  const waGroupCounts = new Map<string, number>();
+  const waSendersSet = new Set<string>();
+  const waSymbolsSet = new Set<string>();
+
+  whatsappFeed.forEach((m) => {
+    const grp = normalizeWaGroupName(m);
+    waGroupCounts.set(grp, (waGroupCounts.get(grp) || 0) + 1);
+    if (m.sender) waSendersSet.add(m.sender.trim());
+    (m.matchedSymbols || []).forEach(sym => sym && waSymbolsSet.add(sym.toUpperCase()));
+  });
+
+  const waDynamicGroups = Array.from(waGroupCounts.entries())
+    .sort((a, b) => {
+      const priority = (name: string) =>
+        name.toLowerCase().includes('soic') ? 3 : name.toLowerCase().includes('watchlist') ? 2 : 1;
+      const diff = priority(b[0]) - priority(a[0]);
+      return diff !== 0 ? diff : b[1] - a[1];
+    });
+
+  const waUniqueSenders = Array.from(waSendersSet).sort();
+  const waUniqueSymbols = Array.from(waSymbolsSet).sort();
+
+  const handleSubmitManualForward = async () => {
+    if (!manualForwardText.trim()) return;
+    setIsSubmittingForward(true);
+    try {
+      const res = await stocksAPI.ingestTelegramText({
+        text: manualForwardText.trim(),
+        group: manualForwardGroup,
+        sender: currentUserId || 'Manual Forward',
+        topicName: 'Forward'
+      });
+      if (res.data?.success) {
+        setManualForwardText('');
+        setShowManualForwardBox(false);
+        setBannerNotice({
+          type: 'success',
+          text: res.data.message || 'Forwarded message ingested & added to WhatsApp feed!'
+        });
+        await fetchDashboardData(true);
+      }
+    } catch (err: any) {
+      setBannerNotice({ type: 'error', text: `Ingest failed: ${err.response?.data?.error || err.message}` });
+    } finally {
+      setIsSubmittingForward(false);
+    }
+  };
 
   const filteredWhatsappFeed = whatsappFeed.filter((item) => {
-    if (whatsappGroupFilter === 'soic') {
-      const isSoic = (item.chatTitle || item.source || '').toLowerCase().includes('soic');
-      if (!isSoic) return false;
-    } else if (whatsappGroupFilter === 'watchlist_model') {
-      const isModel = (item.chatTitle || item.source || '').toLowerCase().includes('watchlist');
-      if (!isModel) return false;
+    const grp = normalizeWaGroupName(item);
+    if (whatsappGroupFilter !== 'all' && grp !== whatsappGroupFilter) return false;
+
+    const txtLower = (item.text || '').toLowerCase();
+    const actUpper = String(item.action || '').toUpperCase();
+    const isBuyCall = actUpper === 'BUY' || actUpper === 'REINITIATE' || /\b(buy upto|buy zone|fresh buy|re-?initiate)\b/i.test(txtLower);
+    const isExitCall = actUpper.includes('EXIT') || actUpper.includes('SELL') || /\b(stock to sell|full exit|complete exit|partial exit|removed from watchlist)\b/i.test(txtLower);
+    const isWatchlistMsg = grp.toLowerCase().includes('watchlist') || /\b(india watchlist|global watchlist|conviction\s*[-–:])\b/i.test(txtLower);
+
+    if (whatsappTypeFilter === 'signals' && !item.isTradeSignal) return false;
+    if (whatsappTypeFilter === 'buy' && !isBuyCall) return false;
+    if (whatsappTypeFilter === 'exit' && !isExitCall) return false;
+    if (whatsappTypeFilter === 'watchlist' && !isWatchlistMsg) return false;
+    if (whatsappTypeFilter === 'chat' && item.isTradeSignal) return false;
+
+    if (whatsappSenderFilter !== 'all' && (item.sender || '').trim() !== whatsappSenderFilter) return false;
+    if (whatsappSymbolFilter !== 'all' && !(item.matchedSymbols || []).map(s => s.toUpperCase()).includes(whatsappSymbolFilter)) return false;
+
+    if (whatsappTimeFilter !== 'all') {
+      const ts = new Date(item.timestamp || 0).getTime();
+      if (!ts) return false;
+      const ageHours = (Date.now() - ts) / (1000 * 60 * 60);
+      if (whatsappTimeFilter === '24h' && ageHours > 24) return false;
+      if (whatsappTimeFilter === '7d' && ageHours > 24 * 7) return false;
+      if (whatsappTimeFilter === '30d' && ageHours > 24 * 30) return false;
     }
 
     if (!searchQuery.trim()) return true;
     const q = searchQuery.toLowerCase();
     return (
-      (item.text || '').toLowerCase().includes(q) ||
+      txtLower.includes(q) ||
       (item.sender || '').toLowerCase().includes(q) ||
-      (item.chatTitle || '').toLowerCase().includes(q) ||
+      grp.toLowerCase().includes(q) ||
       (item.matchedSymbols || []).some(s => s.toLowerCase().includes(q))
     );
   });
@@ -3526,20 +3659,46 @@ const EquityPage: React.FC = () => {
           </div>
         </div>
       ) : activeTab === 'whatsapp' ? (
-        /* 12b. Dedicated WhatsApp Chronological Feed (Descending Timestamp - Latest First) */
+        /* 12b. Dedicated Multi-Group WhatsApp & Telegram Forward Feed (Descending Timestamp - Latest First) */
         <div className="signals-container" style={{ padding: '16px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '8px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
             <div>
-              <h3 style={{ margin: 0, fontSize: '16px' }}>💬 WhatsApp Messages &amp; Multi-Group Feed (Latest First)</h3>
+              <h3 style={{ margin: 0, fontSize: '16px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <span>💬 WhatsApp &amp; Forwarded Messages Hub</span>
+                <span style={{
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  padding: '2px 8px',
+                  borderRadius: '999px',
+                  background: telegramIngestionInfo?.isPolling || telegramIngestionInfo?.stats?.mode === 'delegated_to_deals_bot' ? '#dcfce7' : '#fef3c7',
+                  color: telegramIngestionInfo?.isPolling || telegramIngestionInfo?.stats?.mode === 'delegated_to_deals_bot' ? '#166534' : '#92400e',
+                  border: `1px solid ${telegramIngestionInfo?.isPolling || telegramIngestionInfo?.stats?.mode === 'delegated_to_deals_bot' ? '#86efac' : '#fcd34d'}`
+                }}>
+                  {telegramIngestionInfo?.isPolling
+                    ? '📨 Telegram Forward (Topic 6): Live'
+                    : telegramIngestionInfo?.stats?.mode === 'delegated_to_deals_bot'
+                      ? '📨 Telegram Forward (Deals Bot): Live'
+                      : '📨 Telegram Forward: Fallback Ready'}
+                </span>
+              </h3>
               <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>
-                All extracted WhatsApp messages across 2 monitored groups (SOIC 3yr Research &amp; Watchlist model) ordered strictly descending by timestamp.
+                Deduplicated archive across all monitored WhatsApp chats &amp; Telegram Forwarded messages ({whatsappFeed.length} unique message{whatsappFeed.length === 1 ? '' : 's'}).
               </div>
             </div>
-            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+            <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
               <button
                 type="button"
                 className="btn-outline"
-                style={{ fontSize: '12px', padding: '5px 12px' }}
+                style={{ fontSize: '12px', padding: '5px 10px' }}
+                onClick={() => setShowManualForwardBox(prev => !prev)}
+                title="Manually paste/forward a WhatsApp message when Chrome 9223 is unavailable"
+              >
+                {showManualForwardBox ? '✕ Close Forward Box' : '📨 Paste / Forward Msg'}
+              </button>
+              <button
+                type="button"
+                className="btn-outline"
+                style={{ fontSize: '12px', padding: '5px 10px' }}
                 onClick={() => setShowWhatsAppStatusModal(true)}
               >
                 📊 Scrape Status
@@ -3547,14 +3706,84 @@ const EquityPage: React.FC = () => {
               <button
                 type="button"
                 className="btn-success"
-                style={{ fontSize: '12px', padding: '5px 12px', backgroundColor: '#059669' }}
+                style={{ fontSize: '12px', padding: '5px 10px', backgroundColor: '#059669' }}
                 onClick={() => handleExtractWhatsApp()}
                 disabled={isExtractingWhatsApp}
               >
-                {isExtractingWhatsApp ? '⏳ Scraping Both Groups...' : '⚡ Sync Both Groups (Lists API)'}
+                {isExtractingWhatsApp ? '⏳ Syncing 9223...' : '⚡ Sync Chrome 9223'}
               </button>
             </div>
           </div>
+
+          {/* Port 9223 Offline / Stored Archive Fallback Notice */}
+          {Object.values(whatsappGroupsStatus).some(g => g.status === 'chat_not_found' || g.status === 'error') && (
+            <div style={{
+              background: '#fffbeb',
+              border: '1px solid #fcd34d',
+              borderRadius: '10px',
+              padding: '9px 12px',
+              marginBottom: '12px',
+              fontSize: '12px',
+              color: '#92400e',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '8px'
+            }}>
+              <span>
+                ⚠️ <strong>WhatsApp 9223 Session Disconnected:</strong> Displaying existing stored messages &amp; signals across groups ({whatsappFeed.length} messages loaded). Forward any new call to Telegram <strong>@dealsequity</strong> (Topic 6 / Forward) or use <strong>Paste / Forward Msg</strong>.
+              </span>
+            </div>
+          )}
+
+          {/* Optional Quick Forward / Manual Ingestion Box */}
+          {showManualForwardBox && (
+            <div style={{
+              background: '#f8fafc',
+              border: '1px solid #cbd5e1',
+              borderRadius: '10px',
+              padding: '12px',
+              marginBottom: '12px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '8px'
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                <strong style={{ fontSize: '12px', color: '#0f172a' }}>
+                  📨 Forward / Ingest WhatsApp Stock Message (Same pipeline as Telegram Forward Topic 6)
+                </strong>
+                <select
+                  className="filter-select"
+                  value={manualForwardGroup}
+                  onChange={(e) => setManualForwardGroup(e.target.value)}
+                  style={{ fontSize: '12px', padding: '4px 8px' }}
+                >
+                  <option value="SOIC 3yr Research (Telegram Fwd)">SOIC 3yr Research</option>
+                  <option value="Watchlist model (Telegram Fwd)">Watchlist model</option>
+                  <option value="Telegram Forward">General Forward</option>
+                </select>
+              </div>
+              <textarea
+                rows={3}
+                placeholder="Paste copied WhatsApp call here (e.g. Stock to sell: COFORGE Full exit, or India watchlist New addition: ...)"
+                value={manualForwardText}
+                onChange={(e) => setManualForwardText(e.target.value)}
+                style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '12px', boxSizing: 'border-box' }}
+              />
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  style={{ fontSize: '12px', padding: '6px 14px' }}
+                  disabled={isSubmittingForward || !manualForwardText.trim()}
+                  onClick={handleSubmitManualForward}
+                >
+                  {isSubmittingForward ? '⏳ Ingesting...' : '✓ Ingest & Parse Signal'}
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* 2-Group Last Scrape Status Banner */}
           <div className="wa-groups-status-banner">
@@ -3570,7 +3799,7 @@ const EquityPage: React.FC = () => {
               </div>
               <div className="wa-group-meta">
                 <span>🕒 Last Scraped: <strong>{whatsappGroupsStatus['SOIC 3yr Research']?.lastScrapedAt ? new Date(whatsappGroupsStatus['SOIC 3yr Research'].lastScrapedAt!).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true }) : 'Never'}</strong></span>
-                <span>• {whatsappGroupsStatus['SOIC 3yr Research']?.totalMessagesScanned || 0} msgs scanned</span>
+                <span>• {waGroupCounts.get('SOIC 3yr Research') || 0} stored msgs</span>
                 <span>• {whatsappGroupsStatus['SOIC 3yr Research']?.signalsFound || 0} signals</span>
               </div>
               {whatsappGroupsStatus['SOIC 3yr Research']?.latestMessage && (
@@ -3592,7 +3821,7 @@ const EquityPage: React.FC = () => {
               </div>
               <div className="wa-group-meta">
                 <span>🕒 Last Scraped: <strong>{whatsappGroupsStatus['Watchlist model']?.lastScrapedAt ? new Date(whatsappGroupsStatus['Watchlist model'].lastScrapedAt!).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true }) : 'Never'}</strong></span>
-                <span>• {whatsappGroupsStatus['Watchlist model']?.totalMessagesScanned || 0} msgs scanned</span>
+                <span>• {waGroupCounts.get('Watchlist model') || 0} stored msgs</span>
                 <span>• {whatsappGroupsStatus['Watchlist model']?.signalsFound || 0} signals</span>
               </div>
               {whatsappGroupsStatus['Watchlist model']?.latestMessage && (
@@ -3603,7 +3832,7 @@ const EquityPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Group Filter Chips */}
+          {/* Dynamic Multi-Group Filter Chips */}
           <div className="wa-filter-chips">
             <button
               type="button"
@@ -3612,27 +3841,108 @@ const EquityPage: React.FC = () => {
             >
               All Groups ({whatsappFeed.length})
             </button>
-            <button
-              type="button"
-              className={`wa-filter-chip ${whatsappGroupFilter === 'soic' ? 'active' : ''}`}
-              onClick={() => setWhatsappGroupFilter('soic')}
+            {waDynamicGroups.map(([grpName, count]) => (
+              <button
+                key={grpName}
+                type="button"
+                className={`wa-filter-chip ${whatsappGroupFilter === grpName ? 'active' : ''}`}
+                onClick={() => setWhatsappGroupFilter(grpName)}
+              >
+                {grpName.toLowerCase().includes('soic')
+                  ? '📈 '
+                  : grpName.toLowerCase().includes('watchlist')
+                    ? '📋 '
+                    : grpName.toLowerCase().includes('telegram')
+                      ? '📨 '
+                      : '💬 '}
+                {grpName} ({count})
+              </button>
+            ))}
+          </div>
+
+          {/* Rich Sub-Filters Bar: Message Type, Sender, Ticker & Timeframe */}
+          <div className="wa-subfilters-bar">
+            <select
+              className="filter-select"
+              value={whatsappTypeFilter}
+              onChange={(e) => setWhatsappTypeFilter(e.target.value as any)}
+              title="Filter by Message Type"
+              style={{ fontSize: '12px', padding: '5px 8px' }}
             >
-              📈 SOIC 3yr Research ({soicMessagesCount})
-            </button>
-            <button
-              type="button"
-              className={`wa-filter-chip ${whatsappGroupFilter === 'watchlist_model' ? 'active' : ''}`}
-              onClick={() => setWhatsappGroupFilter('watchlist_model')}
+              <option value="all">📋 All Types</option>
+              <option value="signals">📢 Trade Signals Only</option>
+              <option value="buy">🟢 Buy / Entry Calls</option>
+              <option value="exit">🎯 Exits / Sells</option>
+              <option value="watchlist">⭐ Watchlist Additions/Removals</option>
+              <option value="chat">💬 Non-Signal Discussion</option>
+            </select>
+
+            <select
+              className="filter-select"
+              value={whatsappSenderFilter}
+              onChange={(e) => setWhatsappSenderFilter(e.target.value)}
+              title="Filter by Sender"
+              style={{ fontSize: '12px', padding: '5px 8px' }}
             >
-              📋 Watchlist model ({watchlistModelMessagesCount})
-            </button>
+              <option value="all">👤 All Senders ({waUniqueSenders.length})</option>
+              {waUniqueSenders.map(sender => (
+                <option key={sender} value={sender}>{sender}</option>
+              ))}
+            </select>
+
+            <select
+              className="filter-select"
+              value={whatsappSymbolFilter}
+              onChange={(e) => setWhatsappSymbolFilter(e.target.value)}
+              title="Filter by Stock Symbol"
+              style={{ fontSize: '12px', padding: '5px 8px' }}
+            >
+              <option value="all">📈 All Tickers ({waUniqueSymbols.length})</option>
+              {waUniqueSymbols.map(sym => (
+                <option key={sym} value={sym}>{sym}</option>
+              ))}
+            </select>
+
+            <select
+              className="filter-select"
+              value={whatsappTimeFilter}
+              onChange={(e) => setWhatsappTimeFilter(e.target.value as any)}
+              title="Filter by Timeframe"
+              style={{ fontSize: '12px', padding: '5px 8px' }}
+            >
+              <option value="all">🕒 All Time</option>
+              <option value="24h">Last 24 Hours</option>
+              <option value="7d">Last 7 Days</option>
+              <option value="30d">Last 30 Days</option>
+            </select>
+
+            <span style={{ fontSize: '11px', color: '#475569', fontWeight: 600, marginLeft: 'auto' }}>
+              Showing <strong>{filteredWhatsappFeed.length}</strong> of {whatsappFeed.length}
+            </span>
+
+            {(whatsappGroupFilter !== 'all' || whatsappTypeFilter !== 'all' || whatsappSenderFilter !== 'all' || whatsappSymbolFilter !== 'all' || whatsappTimeFilter !== 'all') && (
+              <button
+                type="button"
+                className="btn-outline"
+                style={{ fontSize: '11px', padding: '4px 8px', color: '#dc2626', borderColor: '#fca5a5' }}
+                onClick={() => {
+                  setWhatsappGroupFilter('all');
+                  setWhatsappTypeFilter('all');
+                  setWhatsappSenderFilter('all');
+                  setWhatsappSymbolFilter('all');
+                  setWhatsappTimeFilter('all');
+                }}
+              >
+                ✕ Clear
+              </button>
+            )}
           </div>
 
           {filteredWhatsappFeed.length === 0 ? (
             <div style={{ padding: '40px 20px', textAlign: 'center', color: '#9ca3af' }}>
               <div style={{ fontSize: '26px', marginBottom: '8px' }}>💬</div>
-              <div>No WhatsApp messages found{whatsappGroupFilter !== 'all' ? ` for selected group` : ''}{searchQuery ? ` matching "${searchQuery}"` : ''}.</div>
-              <div style={{ fontSize: '12px', marginTop: '4px' }}>Click &quot;⚡ Sync Both Groups&quot; when Chrome 9223 has WhatsApp Web open.</div>
+              <div>No messages match the current group/filters{searchQuery ? ` for "${searchQuery}"` : ''}.</div>
+              <div style={{ fontSize: '12px', marginTop: '4px' }}>Clear filters, sync Chrome 9223, or paste/forward a message via Telegram Topic 6.</div>
             </div>
           ) : (
             <div className="wa-feed-list">
@@ -3641,8 +3951,18 @@ const EquityPage: React.FC = () => {
                   <div className="wa-feed-header">
                     <div className="wa-feed-sender-group">
                       <span className="wa-feed-sender-badge">
-                        💬 {msg.sender || msg.chatTitle || 'WhatsApp'}
+                        💬 {normalizeWaGroupName(msg)} · {msg.sender || 'Unknown'}
                       </span>
+                      {msg.sourceType === 'telegram_forward' && (
+                        <span style={{ background: '#e0e7ff', color: '#3730a3', border: '1px solid #c7d2fe', fontSize: '10px', fontWeight: 700, padding: '1px 6px', borderRadius: '999px' }}>
+                          📨 Telegram Forward
+                        </span>
+                      )}
+                      {msg.fromSignalArchive && (
+                        <span style={{ background: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1', fontSize: '10px', fontWeight: 600, padding: '1px 6px', borderRadius: '999px' }}>
+                          🗄️ Archive
+                        </span>
+                      )}
                       {msg.isTradeSignal && (
                         <span className="wa-feed-signal-tag">📢 Trade Signal</span>
                       )}
@@ -3681,208 +4001,255 @@ const EquityPage: React.FC = () => {
       ) : activeTab === 'portfolio' ? (
         /* 12c. User Portfolio & Personalized Strategy Alerts View */
         <div className="portfolio-container">
-          {/* Header Bar */}
+          {/* Compact Header Bar: Row 1 (Profile + Status Pills) | Row 2 (Grouped Actions + Single Import Menu) */}
           <div className="portfolio-header-bar">
-            <div className="portfolio-user-info">
-              <div className="portfolio-user-badge user-switcher-badge">
-                <span title="User Profile">👤</span>
-                <span style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>Profile:</span>
-                <select
-                  className="user-select-dropdown"
-                  value={currentUserId}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    if (val === '__add_new__') {
+            <div className="portfolio-header-top-row">
+              <div className="portfolio-user-info">
+                <div className="portfolio-user-badge user-switcher-badge">
+                  <span title="User Profile">👤</span>
+                  <select
+                    className="user-select-dropdown"
+                    value={currentUserId}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === '__add_new__') {
+                        const newName = window.prompt('Enter new User Profile ID / Name (e.g. rajesh, demo_user, family_portfolio):');
+                        if (newName && newName.trim()) {
+                          handleAddNewUser(newName);
+                        }
+                      } else {
+                        handleSwitchUser(val);
+                      }
+                    }}
+                    title="Switch user portfolio profile or create a new one"
+                  >
+                    {availableUsers.map((u) => {
+                      const summary = userSummaryList.find(s => s.userId === u);
+                      const count = summary ? summary.holdingsCount : (u === currentUserId ? (portfolioData?.holdings?.length ?? null) : null);
+                      const countStr = count !== null && count !== undefined ? ` (${count})` : '';
+                      return (
+                        <option key={u} value={u}>
+                          {u === 'default_user' ? `default_user (Main)${countStr}` : `${u}${countStr}`}
+                        </option>
+                      );
+                    })}
+                    <option value="__add_new__">➕ + Add New Profile...</option>
+                  </select>
+                  <button
+                    type="button"
+                    className="btn-add-user-quick"
+                    onClick={() => {
                       const newName = window.prompt('Enter new User Profile ID / Name (e.g. rajesh, demo_user, family_portfolio):');
                       if (newName && newName.trim()) {
                         handleAddNewUser(newName);
                       }
-                    } else {
-                      handleSwitchUser(val);
-                    }
-                  }}
-                  title="Switch user portfolio profile or create a new one"
-                >
-                  {availableUsers.map((u) => {
-                    const summary = userSummaryList.find(s => s.userId === u);
-                    const count = summary ? summary.holdingsCount : (u === currentUserId ? (portfolioData?.holdings?.length ?? null) : null);
-                    const countStr = count !== null && count !== undefined ? ` (${count} stocks)` : '';
-                    return (
-                      <option key={u} value={u}>
-                        {u === 'default_user' ? `default_user (Main)${countStr}` : `${u}${countStr}`}
-                      </option>
-                    );
-                  })}
-                  <option value="__add_new__">➕ + Add New Profile...</option>
-                </select>
+                    }}
+                    title="Create a new user portfolio and sync across devices"
+                  >
+                    + User
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-sync-users-quick"
+                    onClick={handleManualCloudDBSync}
+                    disabled={isSyncingDb}
+                    title="Sync latest holdings & users from Cloud Database"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                  >
+                    {isSyncingDb ? '⏳' : '🔄 Sync'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="portfolio-status-pills">
+                {portfolioData?.telegram?.username ? (
+                  <a
+                    href="https://t.me/dealsequity"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="portfolio-telegram-badge active"
+                    style={{ padding: '4px 10px', fontSize: '11px' }}
+                    title="Direct 1-to-1 and topic alerts active"
+                  >
+                    📱 @{portfolioData.telegram.username.replace(/^@/, '')}
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    className="portfolio-telegram-badge inactive"
+                    style={{ padding: '4px 10px', fontSize: '11px' }}
+                    onClick={() => setShowStrategyModal(true)}
+                    title="Configure Telegram username for alerts"
+                  >
+                    ⚠️ Link Telegram
+                  </button>
+                )}
+
                 <button
                   type="button"
-                  className="btn-add-user-quick"
-                  onClick={() => {
-                    const newName = window.prompt('Enter new User Profile ID / Name (e.g. rajesh, demo_user, family_portfolio):');
-                    if (newName && newName.trim()) {
-                      handleAddNewUser(newName);
-                    }
+                  className="portfolio-telegram-badge"
+                  style={{
+                    padding: '4px 10px',
+                    fontSize: '11px',
+                    background: strategyForm.notificationScope === 'FAVORITES_ONLY'
+                      ? '#fef3c7'
+                      : strategyForm.notificationScope === 'FAVORITES_AND_HOLDINGS'
+                        ? '#e0e7ff'
+                        : strategyForm.notificationScope === 'EXCLUDE_MUTED'
+                          ? '#fee2e2'
+                          : '#f1f5f9',
+                    color: strategyForm.notificationScope === 'FAVORITES_ONLY'
+                      ? '#b45309'
+                      : strategyForm.notificationScope === 'FAVORITES_AND_HOLDINGS'
+                        ? '#3730a3'
+                        : strategyForm.notificationScope === 'EXCLUDE_MUTED'
+                          ? '#991b1b'
+                          : '#334155',
+                    border: `1px solid ${
+                      strategyForm.notificationScope === 'FAVORITES_ONLY'
+                        ? '#fcd34d'
+                        : strategyForm.notificationScope === 'FAVORITES_AND_HOLDINGS'
+                          ? '#c7d2fe'
+                          : strategyForm.notificationScope === 'EXCLUDE_MUTED'
+                            ? '#fca5a5'
+                            : '#cbd5e1'
+                    }`,
+                    cursor: 'pointer'
                   }}
-                  title="Create a new user portfolio and sync across devices"
+                  onClick={() => setShowStrategyModal(true)}
+                  title="Customize per-user notification scope"
                 >
-                  + Add User
+                  {strategyForm.notificationScope === 'FAVORITES_ONLY'
+                    ? '⭐ Scope: Favorites Only'
+                    : strategyForm.notificationScope === 'FAVORITES_AND_HOLDINGS'
+                      ? '💼 Scope: Holdings+Favs'
+                      : strategyForm.notificationScope === 'EXCLUDE_MUTED'
+                        ? `🔕 Scope: Excl. ${userExcludedStocks.length} Muted`
+                        : '📢 Scope: All Alerts'}
                 </button>
+
                 <button
                   type="button"
-                  className="btn-sync-users-quick"
-                  onClick={handleManualCloudDBSync}
-                  disabled={isSyncingDb}
-                  title="Sync and pull latest holdings & users across all devices from Cloud Database"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                  className={`btn-mode-toggle ${strategyForm.portfolioMode === 'RIGOROUS' ? 'mode-rigorous' : 'mode-longterm'}`}
+                  style={{ padding: '4px 10px', fontSize: '11px' }}
+                  onClick={handleTogglePortfolioMode}
+                  title="Click to toggle ⚡ Rigorous (2-3% Dip / +5% Sell) vs 🛡️ Long-Term"
                 >
-                  {isSyncingDb ? '⏳ Syncing...' : '🔄 Cloud Sync'}
+                  <span>{strategyForm.portfolioMode === 'RIGOROUS' ? '⚡ Rigorous (2-3% / +5%)' : '🛡️ Long-Term'}</span>
                 </button>
               </div>
-              {portfolioData?.telegram?.username ? (
-                <a
-                  href="https://t.me/dealsequity"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="portfolio-telegram-badge active"
-                  title="Direct 1-to-1 and topic alerts active"
-                >
-                  📱 Telegram: @{portfolioData.telegram.username.replace(/^@/, '')} (Active)
-                </a>
-              ) : (
-                <button
-                  type="button"
-                  className="portfolio-telegram-badge inactive"
-                  onClick={() => setShowStrategyModal(true)}
-                  title="Click to configure Telegram username for automated trade alerts"
-                >
-                  ⚠️ Telegram Not Configured (Click to set @username)
-                </button>
-              )}
-              <button
-                type="button"
-                className="portfolio-telegram-badge"
-                style={{
-                  background: strategyForm.notificationScope === 'FAVORITES_ONLY'
-                    ? '#fef3c7'
-                    : strategyForm.notificationScope === 'FAVORITES_AND_HOLDINGS'
-                      ? '#e0e7ff'
-                      : strategyForm.notificationScope === 'EXCLUDE_MUTED'
-                        ? '#fee2e2'
-                        : '#f1f5f9',
-                  color: strategyForm.notificationScope === 'FAVORITES_ONLY'
-                    ? '#b45309'
-                    : strategyForm.notificationScope === 'FAVORITES_AND_HOLDINGS'
-                      ? '#3730a3'
-                      : strategyForm.notificationScope === 'EXCLUDE_MUTED'
-                        ? '#991b1b'
-                        : '#334155',
-                  border: `1px solid ${
-                    strategyForm.notificationScope === 'FAVORITES_ONLY'
-                      ? '#fcd34d'
-                      : strategyForm.notificationScope === 'FAVORITES_AND_HOLDINGS'
-                        ? '#c7d2fe'
-                        : strategyForm.notificationScope === 'EXCLUDE_MUTED'
-                          ? '#fca5a5'
-                          : '#cbd5e1'
-                  }`,
-                  cursor: 'pointer'
-                }}
-                onClick={() => setShowStrategyModal(true)}
-                title="Customize per-user notification scope (All vs All Except Muted vs Holdings+Favorites vs Priority Favorites Only)"
-              >
-                {strategyForm.notificationScope === 'FAVORITES_ONLY'
-                  ? `⭐ Scope (${currentUserId}): Favorites Only`
-                  : strategyForm.notificationScope === 'FAVORITES_AND_HOLDINGS'
-                    ? `💼 Scope (${currentUserId}): Holdings + ⭐ Favs`
-                    : strategyForm.notificationScope === 'EXCLUDE_MUTED'
-                      ? `🔕 Scope (${currentUserId}): All Except Muted (${userExcludedStocks.length})`
-                      : `📢 Scope (${currentUserId}): All Alerts`}
-              </button>
             </div>
 
             <div className="portfolio-action-btns">
               <button
                 type="button"
-                className={`btn-mode-toggle ${strategyForm.portfolioMode === 'RIGOROUS' ? 'mode-rigorous' : 'mode-longterm'}`}
-                onClick={handleTogglePortfolioMode}
-                title="Click to toggle between ⚡ Rigorous Mode and 🛡️ Long-Term Mode"
-              >
-                <span>{strategyForm.portfolioMode === 'RIGOROUS' ? '⚡ Rigorous Mode' : '🛡️ Long-Term Mode'}</span>
-                <span className="mode-toggle-sub">
-                  {strategyForm.portfolioMode === 'RIGOROUS' ? '2-3% Dip / +5% Sell' : 'Accumulate & Exit'}
-                </span>
-              </button>
-              <button
-                type="button"
                 className="btn-primary"
-                style={{
-                  background: isBulkDumpOpen ? '#1e293b' : 'linear-gradient(135deg, #2563eb 0%, #4f46e5 100%)',
-                  color: '#fff',
-                  fontWeight: 700,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  boxShadow: '0 2px 6px rgba(37, 99, 235, 0.3)'
-                }}
-                onClick={() => setIsBulkDumpOpen(!isBulkDumpOpen)}
-              >
-                <span>🚀 Fast Bulk Dump</span>
-                <span className="mobile-hide" style={{ fontSize: '11px', background: 'rgba(255,255,255,0.25)', padding: '1px 6px', borderRadius: '10px' }}>
-                  {isBulkDumpOpen ? 'Hide' : 'Multi-Broker'}
-                </span>
-              </button>
-              <label
-                className="btn-outline btn-excel-attach"
-                style={{
-                  borderColor: '#0284c7',
-                  color: '#0284c7',
-                  background: isExtractingExcel ? '#f0f9ff' : 'transparent',
-                  fontWeight: 600,
-                  cursor: isExtractingExcel ? 'wait' : 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px'
-                }}
-                title="Attach Zerodha/Broker Excel file (.xlsx, .xls, .csv) to automatically extract and preview all fields"
-              >
-                <span>{isExtractingExcel ? '⏳ Extracting...' : '📊 Attach Excel'}</span>
-                <input
-                  type="file"
-                  accept=".xlsx, .xls, .csv"
-                  style={{ display: 'none' }}
-                  onChange={handleExcelFileSelect}
-                  disabled={isExtractingExcel}
-                />
-              </label>
-              <button
-                type="button"
-                className="btn-outline"
-                style={{ borderColor: '#4f46e5', color: '#4f46e5', fontWeight: 600 }}
-                onClick={() => setShowStrategyModal(true)}
-              >
-                ⚙️ Strategy &amp; Caps
-              </button>
-              <button
-                type="button"
-                className="btn-outline"
-                style={{ borderColor: '#059669', color: '#059669', fontWeight: 600 }}
-                onClick={() => setShowBulkImportModal(true)}
-              >
-                📤 Import CSV
-              </button>
-              <button
-                type="button"
-                className="btn-primary"
-                style={{ background: '#4f46e5', color: '#fff', fontWeight: 600 }}
+                style={{ background: '#4f46e5', color: '#fff', fontWeight: 600, padding: '6px 12px', fontSize: '12px' }}
                 onClick={handleOpenAddHolding}
               >
                 ➕ Add Holding
               </button>
+
+              {/* Single Grouped Import Button (Fast Bulk Dump + Attach Excel + Import CSV) */}
+              <div className="import-dropdown-wrapper">
+                <button
+                  type="button"
+                  className="btn-primary"
+                  style={{
+                    background: 'linear-gradient(135deg, #2563eb 0%, #4f46e5 100%)',
+                    color: '#fff',
+                    fontWeight: 600,
+                    padding: '6px 12px',
+                    fontSize: '12px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px'
+                  }}
+                  onClick={() => setShowImportMenu(prev => !prev)}
+                  title="All portfolio import options (Bulk Dump, Broker Excel, CSV/Text)"
+                >
+                  <span>{isExtractingExcel ? '⏳ Extracting Excel...' : '📥 Import Holdings ▾'}</span>
+                </button>
+                <input
+                  ref={excelFileInputRef}
+                  type="file"
+                  accept=".xlsx, .xls, .csv"
+                  style={{ display: 'none' }}
+                  onChange={(e) => {
+                    setShowImportMenu(false);
+                    handleExcelFileSelect(e);
+                  }}
+                  disabled={isExtractingExcel}
+                />
+                {showImportMenu && (
+                  <div className="import-dropdown-menu">
+                    <button
+                      type="button"
+                      className="import-dropdown-item"
+                      onClick={() => {
+                        setIsBulkDumpOpen(prev => !prev);
+                        setShowImportMenu(false);
+                      }}
+                    >
+                      <span>🚀 Fast Bulk Dump (50–100+ Stocks)</span>
+                      <span className="import-dropdown-sub">Paste directly from Zerodha, Groww, Angel, Upstox</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="import-dropdown-item"
+                      onClick={() => {
+                        setShowImportMenu(false);
+                        excelFileInputRef.current?.click();
+                      }}
+                    >
+                      <span>📊 Upload Broker Excel (.xlsx / .xls / .csv)</span>
+                      <span className="import-dropdown-sub">Auto-extract &amp; preview broker holdings sheet</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="import-dropdown-item"
+                      onClick={() => {
+                        setShowImportMenu(false);
+                        setShowBulkImportModal(true);
+                      }}
+                    >
+                      <span>📝 Import CSV / Custom Text</span>
+                      <span className="import-dropdown-sub">Paste CSV or SYMBOL, QTY, PRICE lines</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
               <button
                 type="button"
                 className="btn-outline"
-                style={{ borderColor: '#dc2626', color: '#dc2626', fontWeight: 600 }}
+                style={{
+                  borderColor: showWatchlistManager ? '#d97706' : '#fcd34d',
+                  color: '#92400e',
+                  background: showWatchlistManager ? '#fef3c7' : '#fffbeb',
+                  fontWeight: 600,
+                  padding: '6px 11px',
+                  fontSize: '12px'
+                }}
+                onClick={() => setShowWatchlistManager(prev => !prev)}
+                title={`Choose ${currentUserId}'s Personal Watchlist & De-Starred/Muted Stocks`}
+              >
+                ⭐ Watchlist ({userFavorites.length}){userExcludedStocks.length > 0 ? ` · 🔕 ${userExcludedStocks.length}` : ''}
+              </button>
+
+              <button
+                type="button"
+                className="btn-outline"
+                style={{ borderColor: '#4f46e5', color: '#4f46e5', fontWeight: 600, padding: '6px 11px', fontSize: '12px' }}
+                onClick={() => setShowStrategyModal(true)}
+              >
+                ⚙️ Strategy &amp; Caps
+              </button>
+
+              <button
+                type="button"
+                className="btn-outline"
+                style={{ borderColor: '#dc2626', color: '#dc2626', fontWeight: 600, padding: '6px 11px', fontSize: '12px' }}
                 onClick={handleTriggerPersonalAlerts}
                 disabled={isEvaluatingAlerts}
               >
@@ -4247,14 +4614,15 @@ const EquityPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Per-User Personal Watchlist & De-Star / Mute Manager (Available for Every User) */}
+          {/* Per-User Personal Watchlist & De-Star / Mute Drawer (Toggled via ⭐ Watchlist button above) */}
+          {showWatchlistManager && (
           <div style={{
             background: '#ffffff',
-            border: '1px solid #e2e8f0',
+            border: '1px solid #fcd34d',
             borderRadius: '12px',
             padding: '12px 16px',
-            marginBottom: '14px',
-            boxShadow: '0 1px 3px rgba(15, 23, 42, 0.04)'
+            marginBottom: '6px',
+            boxShadow: '0 2px 6px rgba(15, 23, 42, 0.06)'
           }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
@@ -4287,10 +4655,10 @@ const EquityPage: React.FC = () => {
               <button
                 type="button"
                 className="btn-outline"
-                style={{ fontSize: '12px', padding: '5px 10px', fontWeight: 600, borderColor: showWatchlistManager ? '#d97706' : '#cbd5e1', color: showWatchlistManager ? '#b45309' : '#334155', background: showWatchlistManager ? '#fffbeb' : '#fff' }}
-                onClick={() => setShowWatchlistManager(prev => !prev)}
+                style={{ fontSize: '12px', padding: '4px 10px', fontWeight: 600 }}
+                onClick={() => setShowWatchlistManager(false)}
               >
-                {showWatchlistManager ? '▲ Hide Watchlist Picker' : '⚙️ Choose Watchlist & Muted Stocks'}
+                ✕ Close
               </button>
             </div>
 
@@ -4514,6 +4882,7 @@ const EquityPage: React.FC = () => {
               );
             })()}
           </div>
+          )}
 
           {/* Demat Account Filter Chips (Zero-related accounts excluded) & Right-Aligned View Mode Switcher */}
           <div className="portfolio-controls-bar">
