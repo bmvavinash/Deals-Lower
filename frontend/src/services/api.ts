@@ -283,6 +283,10 @@ export const stocksAPI = {
   getQuote: (symbol: string) => api.get(`/stocks/equity/quote/${symbol}`),
   getNotifications: (limit?: number) => api.get('/stocks/equity/notifications', { params: limit ? { limit } : undefined }),
   getWhatsAppFeed: (limit?: number) => api.get('/stocks/equity/whatsapp-feed', { params: limit ? { limit } : undefined }),
+  dedupWhatsApp: () => api.post('/stocks/equity/dedup-whatsapp'),
+  getTelegramStatus: () => api.get('/stocks/equity/telegram-status'),
+  ingestTelegramText: (data: { text: string; group?: string; sender?: string; topicName?: string }) =>
+    api.post('/stocks/equity/telegram-ingest', data),
   getSheetSnapshots: () => api.get('/stocks/equity/sheet-snapshots'),
   triggerCheck: () => api.post('/stocks/equity/trigger-check'),
   syncTrigger: () => api.post('/stocks/sync-trigger'),

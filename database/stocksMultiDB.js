@@ -127,21 +127,69 @@ function sortRawMessagesDesc(list) {
   });
 }
 
+function buildRawMessageDedupKey(m) {
+  const rawChat = String(m?.chatTitle || m?.source || '')
+    .toLowerCase()
+    .replace(/\(telegram fwd\)/gi, '')
+    .replace(/^(whatsapp|telegram fwd|telegram):\s*/i, '')
+    .trim();
+  const sender = String(m?.sender || '').toLowerCase().trim();
+  const normText = String(m?.text || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const ms = new Date(m?.timestamp || m?.storedAt || 0).getTime();
+  const minuteBucket = Number.isFinite(ms) && ms > 0 ? Math.floor(ms / 60000) : 'nodate';
+  return `${rawChat}|${sender}|${minuteBucket}|${normText}`;
+}
+
+function buildRawMessageLooseKey(m) {
+  const rawChat = String(m?.chatTitle || m?.source || '')
+    .toLowerCase()
+    .replace(/\(telegram fwd\)/gi, '')
+    .replace(/^(whatsapp|telegram fwd|telegram):\s*/i, '')
+    .trim();
+  const normText = String(m?.text || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  if (!normText || normText.length < 25) return null;
+  return `${rawChat}|${normText}`;
+}
+
+function pickRicherRawMessage(existing, candidate) {
+  const score = (item) => {
+    let s = 0;
+    if (String(item?.id || '').startsWith('WA_MSG_')) s += 4;
+    if (item?.isTradeSignal) s += 3;
+    if (Array.isArray(item?.matchedSymbols) && item.matchedSymbols.length > 0) s += 2;
+    if (item?.header) s += 1;
+    return s;
+  };
+  return score(candidate) > score(existing) ? candidate : existing;
+}
+
 /**
  * Save raw inbound message for permanent audit trail (deduplicated to avoid redundant writes)
  */
 async function saveRawMessage(msgData) {
-  const id = msgData.id || `MSG_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
-  const existing = memoryDB.rawMessages ? memoryDB.rawMessages[id] : null;
-  const nextTimestamp = msgData.timestamp || existing?.timestamp || new Date().toISOString();
+  if (!memoryDB.rawMessages) memoryDB.rawMessages = {};
+  const nextTimestamp = msgData.timestamp || new Date().toISOString();
+  const candidate = { ...msgData, timestamp: nextTimestamp };
+  const dedupKey = buildRawMessageDedupKey(candidate);
+
+  // Check by exact ID OR by canonical dedup key so locale variations never create duplicate records
+  let id = msgData.id || `MSG_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
+  let existing = memoryDB.rawMessages[id] || null;
+
+  if (!existing) {
+    const matchedEntry = Object.values(memoryDB.rawMessages).find(item => item && buildRawMessageDedupKey(item) === dedupKey);
+    if (matchedEntry) {
+      id = matchedEntry.id;
+      existing = matchedEntry;
+    }
+  }
 
   // Skip redundant disk/Firebase writes when deterministic message payload hasn't changed
   if (
     existing &&
     existing.text === msgData.text &&
-    existing.header === msgData.header &&
-    existing.timestamp === nextTimestamp &&
-    JSON.stringify(existing.matchedSymbols || []) === JSON.stringify(msgData.matchedSymbols || [])
+    (existing.matchedSymbols || []).join(',') === (msgData.matchedSymbols || []).join(',') &&
+    Boolean(existing.isTradeSignal) === Boolean(msgData.isTradeSignal)
   ) {
     return existing;
   }
@@ -150,18 +198,17 @@ async function saveRawMessage(msgData) {
     ...(existing || {}),
     ...msgData,
     id,
-    timestamp: nextTimestamp,
+    timestamp: existing?.timestamp || nextTimestamp,
     storedAt: existing?.storedAt || new Date().toISOString(),
     updatedAt: new Date().toISOString()
   };
 
-  if (!memoryDB.rawMessages) memoryDB.rawMessages = {};
   memoryDB.rawMessages[id] = record;
 
-  // Prune memory cache to latest 200 raw messages
+  // Prune memory cache to latest 500 unique raw messages
   const allRaw = Object.values(memoryDB.rawMessages);
-  if (allRaw.length > 200) {
-    const kept = sortRawMessagesDesc(allRaw).slice(0, 200);
+  if (allRaw.length > 500) {
+    const kept = sortRawMessagesDesc(allRaw).slice(0, 500);
     memoryDB.rawMessages = {};
     for (const item of kept) {
       memoryDB.rawMessages[item.id] = item;
@@ -184,14 +231,14 @@ async function saveRawMessage(msgData) {
 
 /**
  * Fetch raw inbound messages sorted strictly descending by timestamp (latest first).
- * Filters out legacy random MSG_* duplicates when deterministic WA_MSG_* records exist.
+ * Strictly deduplicates locale/header variants & re-scrapes using canonical normalized keys.
  */
-async function getRawMessages(limit = 60, sourceFilter = null) {
+async function getRawMessages(limit = 300, sourceFilter = null) {
   const fb = getFirebaseDB();
   if (fb) {
     try {
       const snap = await safeFirebaseRead(
-        fb.ref('stocks/raw_messages').orderByChild('timestamp').limitToLast(Math.max(limit * 2, 160)).once('value'),
+        fb.ref('stocks/raw_messages').orderByChild('timestamp').limitToLast(Math.max(limit * 2, 400)).once('value'),
         2500
       );
       const val = snap ? snap.val() : null;
@@ -203,25 +250,101 @@ async function getRawMessages(limit = 60, sourceFilter = null) {
     }
   }
 
-  let list = Object.values(memoryDB.rawMessages || {});
-  // Deduplicate messages with identical text and timestamp
-  const seenMsgKeys = new Set();
-  list = list.filter(m => {
-    if (!m || !m.text) return false;
-    const key = `${m.timestamp || ''}_${m.text.trim().slice(0, 50)}`;
-    if (seenMsgKeys.has(key)) return false;
-    seenMsgKeys.add(key);
-    return true;
-  });
+  const dedupedByKey = new Map();
+  for (const m of Object.values(memoryDB.rawMessages || {})) {
+    if (!m || !m.text) continue;
+    const key = buildRawMessageDedupKey(m);
+    const prev = dedupedByKey.get(key);
+    dedupedByKey.set(key, prev ? pickRicherRawMessage(prev, m) : m);
+  }
+
+  let list = Array.from(dedupedByKey.values());
 
   if (sourceFilter) {
     const q = sourceFilter.toLowerCase();
     list = list.filter(m =>
       (m.source && m.source.toLowerCase().includes(q)) ||
-      (m.sourceType && m.sourceType.toLowerCase().includes(q))
+      (m.sourceType && m.sourceType.toLowerCase().includes(q)) ||
+      (q === 'whatsapp' && (m.sourceType === 'telegram_forward' || (m.source || '').toLowerCase().includes('telegram fwd') || (m.source || '').toLowerCase().includes('via telegram')))
     );
   }
   return sortRawMessagesDesc(list).slice(0, limit);
+}
+
+/**
+ * Purge duplicate WhatsApp / rawMessages permanently from memoryDB, local JSON backup & Firebase RTDB.
+ */
+async function purgeDuplicateRawMessages() {
+  if (!memoryDB.rawMessages) memoryDB.rawMessages = {};
+  const allEntries = Object.values(memoryDB.rawMessages);
+  const keptByKey = new Map();
+  const keptByLooseDay = new Map();
+  const duplicateIds = [];
+
+  // Process newest/richest first
+  const sorted = sortRawMessagesDesc([...allEntries]);
+  for (const m of sorted) {
+    if (!m || !m.text) {
+      if (m?.id) duplicateIds.push(m.id);
+      continue;
+    }
+    const key = buildRawMessageDedupKey(m);
+    const loose = buildRawMessageLooseKey(m);
+    const dayBucket = String(m.timestamp || '').slice(0, 10);
+    const looseDayKey = loose && dayBucket ? `${loose}|${dayBucket}` : null;
+
+    if (keptByKey.has(key)) {
+      const prev = keptByKey.get(key);
+      const winner = pickRicherRawMessage(prev, m);
+      const loser = winner === prev ? m : prev;
+      keptByKey.set(key, winner);
+      if (loser?.id) duplicateIds.push(loser.id);
+      continue;
+    }
+
+    if (looseDayKey && keptByLooseDay.has(looseDayKey)) {
+      const prev = keptByLooseDay.get(looseDayKey);
+      const winner = pickRicherRawMessage(prev, m);
+      const loser = winner === prev ? m : prev;
+      if (winner !== prev) {
+        keptByKey.set(buildRawMessageDedupKey(winner), winner);
+        keptByLooseDay.set(looseDayKey, winner);
+      }
+      if (loser?.id) duplicateIds.push(loser.id);
+      continue;
+    }
+
+    keptByKey.set(key, m);
+    if (looseDayKey) keptByLooseDay.set(looseDayKey, m);
+  }
+
+  const nextMap = {};
+  for (const winner of keptByKey.values()) {
+    nextMap[winner.id] = winner;
+  }
+  memoryDB.rawMessages = nextMap;
+  persistLocalDB();
+
+  const fb = getFirebaseDB();
+  if (fb && duplicateIds.length > 0) {
+    try {
+      const updates = {};
+      duplicateIds.forEach(dupId => {
+        if (!nextMap[dupId]) updates[`stocks/raw_messages/${dupId}`] = null;
+      });
+      if (Object.keys(updates).length > 0) {
+        await safeFirebaseWrite(fb.ref().update(updates), 6000);
+      }
+    } catch (fbErr) {
+      logger.warn('Firebase duplicate raw_messages purge warning:', { error: fbErr.message });
+    }
+  }
+
+  return {
+    beforeCount: allEntries.length,
+    afterCount: Object.keys(nextMap).length,
+    removedCount: allEntries.length - Object.keys(nextMap).length
+  };
 }
 
 /**
@@ -1305,6 +1428,7 @@ module.exports = {
   getSourcePriority,
   saveRawMessage,
   getRawMessages,
+  purgeDuplicateRawMessages,
   saveSheetSnapshots,
   getSheetSnapshots,
   saveWhatsAppScrapeStatus,
