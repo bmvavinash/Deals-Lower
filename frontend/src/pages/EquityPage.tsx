@@ -190,12 +190,12 @@ const EquityPage: React.FC = () => {
   // Mobile actions collapsible drawer
   const [showMoreActions, setShowMoreActions] = useState(false);
 
-  // Responsive view mode: 'cards' on mobile/tablets by default (<= 1024px), 'table' on desktop, persisted in localStorage
+  // Responsive view mode: 'cards' on mobile/tablets by default (<= 1024px), 'table' on desktop
   const [viewMode, setViewMode] = useState<'cards' | 'table'>(() => {
     try {
-      const saved = localStorage.getItem('equity_signals_view_mode');
-      if (saved === 'cards' || saved === 'table') return saved;
-      return typeof window !== 'undefined' && window.innerWidth <= 1024 ? 'cards' : 'table';
+      if (typeof window !== 'undefined' && window.innerWidth <= 1024) return 'cards';
+      const saved = localStorage.getItem('equity_signals_view_mode_desktop') || localStorage.getItem('equity_signals_view_mode');
+      return saved === 'cards' || saved === 'table' ? saved : 'table';
     } catch {
       return 'cards';
     }
@@ -204,7 +204,9 @@ const EquityPage: React.FC = () => {
   const handleSetViewMode = (mode: 'cards' | 'table') => {
     setViewMode(mode);
     try {
-      localStorage.setItem('equity_signals_view_mode', mode);
+      if (typeof window !== 'undefined' && window.innerWidth > 1024) {
+        localStorage.setItem('equity_signals_view_mode_desktop', mode);
+      }
     } catch {}
   };
 
@@ -247,12 +249,12 @@ const EquityPage: React.FC = () => {
   const [portfolioData, setPortfolioData] = useState<any>(() => initialPortfolioCached.portfolioData);
   const [portfolioInsights, setPortfolioInsights] = useState<any>(() => initialPortfolioCached.portfolioInsights);
   const [selectedDematAccount, setSelectedDematAccount] = useState<string>('ALL');
-  // Portfolio view mode: 'cards' on mobile by default (<= 768px), 'table' on desktop
+  // Portfolio view mode: always 'cards' on mobile by default (<= 768px), 'table' on desktop
   const [portfolioViewMode, setPortfolioViewMode] = useState<'cards' | 'table'>(() => {
     try {
-      const saved = localStorage.getItem('stocks_portfolio_view_mode');
-      if (saved === 'cards' || saved === 'table') return saved;
-      return typeof window !== 'undefined' && window.innerWidth <= 768 ? 'cards' : 'table';
+      if (typeof window !== 'undefined' && window.innerWidth <= 768) return 'cards';
+      const saved = localStorage.getItem('stocks_portfolio_view_mode_desktop') || localStorage.getItem('stocks_portfolio_view_mode');
+      return saved === 'cards' || saved === 'table' ? saved : 'table';
     } catch {
       return 'cards';
     }
@@ -261,7 +263,9 @@ const EquityPage: React.FC = () => {
   const handleSetPortfolioViewMode = (mode: 'cards' | 'table') => {
     setPortfolioViewMode(mode);
     try {
-      localStorage.setItem('stocks_portfolio_view_mode', mode);
+      if (typeof window !== 'undefined' && window.innerWidth > 768) {
+        localStorage.setItem('stocks_portfolio_view_mode_desktop', mode);
+      }
     } catch {}
   };
   const [isPortfolioLoading, setIsPortfolioLoading] = useState<boolean>(false);
@@ -320,7 +324,7 @@ const EquityPage: React.FC = () => {
     buyDipThresholdPercent: initSettings.buyDipThresholdPercent ?? 2.5,
     sellProfitThresholdPercent: initSettings.sellProfitThresholdPercent ?? 5.0,
     sellOnAdvisoryExit: initSettings.sellOnAdvisoryExit ?? true,
-    notificationScope: (initSettings.notificationScope || 'ALL') as 'ALL' | 'FAVORITES_AND_HOLDINGS' | 'FAVORITES_ONLY',
+    notificationScope: (initSettings.notificationScope || 'ALL') as 'ALL' | 'EXCLUDE_MUTED' | 'FAVORITES_AND_HOLDINGS' | 'FAVORITES_ONLY',
     enableTelegram: initSettings.enableTelegram ?? true,
     enableWhatsapp: initSettings.enableWhatsapp ?? true,
     cooldownHours: initSettings.cooldownHours ?? 6,
@@ -410,11 +414,24 @@ const EquityPage: React.FC = () => {
   const [cmpStatusFilter, setCmpStatusFilter] = useState<'all' | 'buy_range' | 'target_met' | 'near_target' | 'near_buy' | 'near' | 'expired'>('all');
   const [safeZoneFilter, setSafeZoneFilter] = useState<'all' | '1h' | '3h' | '5h' | '24h' | '7d' | 'near_target' | 'safe_all'>('all');
 
-  // User Favorites / Watchlist State
+  // User Favorites / Watchlist & Excluded (De-Starred / Muted) State
   const [favoritesOnly, setFavoritesOnly] = useState<boolean>(false);
+  const [showWatchlistManager, setShowWatchlistManager] = useState<boolean>(false);
+  const [watchlistSearchQuery, setWatchlistSearchQuery] = useState<string>('');
+  const [customWatchlistSymbol, setCustomWatchlistSymbol] = useState<string>('');
   const [userFavorites, setUserFavorites] = useState<string[]>(() => {
     try {
       const saved = localStorage.getItem(`stocks_user_favorites_${currentUserId}`);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed.map((s: string) => s.toUpperCase());
+      }
+    } catch {}
+    return [];
+  });
+  const [userExcludedStocks, setUserExcludedStocks] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem(`stocks_user_excluded_${currentUserId}`);
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) return parsed.map((s: string) => s.toUpperCase());
@@ -431,8 +448,10 @@ const EquityPage: React.FC = () => {
     const cleanSym = symbol.toUpperCase().trim();
     if (!cleanSym) return;
 
+    let willAdd = false;
     setUserFavorites(prev => {
       const exists = prev.includes(cleanSym);
+      willAdd = !exists;
       const updated = exists ? prev.filter(s => s !== cleanSym) : [...prev, cleanSym];
       try {
         localStorage.setItem(`stocks_user_favorites_${currentUserId}`, JSON.stringify(updated));
@@ -440,10 +459,72 @@ const EquityPage: React.FC = () => {
       return updated;
     });
 
+    if (willAdd) {
+      setUserExcludedStocks(prev => {
+        const updated = prev.filter(s => s !== cleanSym);
+        try {
+          localStorage.setItem(`stocks_user_excluded_${currentUserId}`, JSON.stringify(updated));
+        } catch {}
+        return updated;
+      });
+    }
+
     try {
-      await stocksAPI.toggleFavorite(cleanSym, currentUserId);
+      const res = await stocksAPI.toggleFavorite(cleanSym, currentUserId);
+      if (res.data?.data) {
+        if (Array.isArray(res.data.data.favorites)) {
+          setUserFavorites(res.data.data.favorites);
+        }
+        if (Array.isArray(res.data.data.excludedStocks)) {
+          setUserExcludedStocks(res.data.data.excludedStocks);
+        }
+      }
     } catch (err) {
       console.warn('Backend favorite sync notice:', err);
+    }
+  };
+
+  const handleToggleExcludedStock = async (symbol: string, e?: React.MouseEvent) => {
+    if (e) {
+      e.stopPropagation();
+      e.preventDefault();
+    }
+    const cleanSym = symbol.toUpperCase().trim();
+    if (!cleanSym) return;
+
+    let willExclude = false;
+    setUserExcludedStocks(prev => {
+      const exists = prev.includes(cleanSym);
+      willExclude = !exists;
+      const updated = exists ? prev.filter(s => s !== cleanSym) : [...prev, cleanSym];
+      try {
+        localStorage.setItem(`stocks_user_excluded_${currentUserId}`, JSON.stringify(updated));
+      } catch {}
+      return updated;
+    });
+
+    if (willExclude) {
+      setUserFavorites(prev => {
+        const updated = prev.filter(s => s !== cleanSym);
+        try {
+          localStorage.setItem(`stocks_user_favorites_${currentUserId}`, JSON.stringify(updated));
+        } catch {}
+        return updated;
+      });
+    }
+
+    try {
+      const res = await stocksAPI.toggleExcludedStock(cleanSym, currentUserId);
+      if (res.data?.data) {
+        if (Array.isArray(res.data.data.excludedStocks)) {
+          setUserExcludedStocks(res.data.data.excludedStocks);
+        }
+        if (Array.isArray(res.data.data.favorites)) {
+          setUserFavorites(res.data.data.favorites);
+        }
+      }
+    } catch (err) {
+      console.warn('Backend excluded stock sync notice:', err);
     }
   };
 
@@ -455,6 +536,12 @@ const EquityPage: React.FC = () => {
     } catch {
       setUserFavorites([]);
     }
+    try {
+      const savedExc = localStorage.getItem(`stocks_user_excluded_${currentUserId}`);
+      setUserExcludedStocks(savedExc ? JSON.parse(savedExc).map((s: string) => String(s).toUpperCase()) : []);
+    } catch {
+      setUserExcludedStocks([]);
+    }
     stocksAPI.getFavorites(currentUserId).then(res => {
       if (isMounted && res.data?.data && Array.isArray(res.data.data)) {
         const favs = res.data.data.map((s: string) => String(s).toUpperCase());
@@ -465,6 +552,17 @@ const EquityPage: React.FC = () => {
       }
     }).catch(err => {
       console.warn('Could not load favorites from backend:', err);
+    });
+    stocksAPI.getExcludedStocks(currentUserId).then(res => {
+      if (isMounted && res.data?.data && Array.isArray(res.data.data)) {
+        const exc = res.data.data.map((s: string) => String(s).toUpperCase());
+        setUserExcludedStocks(exc);
+        try {
+          localStorage.setItem(`stocks_user_excluded_${currentUserId}`, JSON.stringify(exc));
+        } catch {}
+      }
+    }).catch(err => {
+      console.warn('Could not load excluded stocks from backend:', err);
     });
     return () => { isMounted = false; };
   }, [currentUserId]);
@@ -889,7 +987,7 @@ const EquityPage: React.FC = () => {
           buyDipThresholdPercent: settings.buyDipThresholdPercent ?? 2.5,
           sellProfitThresholdPercent: settings.sellProfitThresholdPercent ?? 5.0,
           sellOnAdvisoryExit: settings.sellOnAdvisoryExit ?? true,
-          notificationScope: (settings.notificationScope || 'ALL') as 'ALL' | 'FAVORITES_AND_HOLDINGS' | 'FAVORITES_ONLY',
+          notificationScope: (settings.notificationScope || 'ALL') as 'ALL' | 'EXCLUDE_MUTED' | 'FAVORITES_AND_HOLDINGS' | 'FAVORITES_ONLY',
           enableTelegram: settings.enableTelegram ?? true,
           enableWhatsapp: settings.enableWhatsapp ?? true,
           cooldownHours: settings.cooldownHours ?? 6,
@@ -1617,7 +1715,9 @@ const EquityPage: React.FC = () => {
           ? '⭐ Favorites Only'
           : strategyForm.notificationScope === 'FAVORITES_AND_HOLDINGS'
             ? '💼 Holdings + ⭐ Favorites'
-            : '📢 All Alerts';
+            : strategyForm.notificationScope === 'EXCLUDE_MUTED'
+              ? `🔕 All Except Muted (${userExcludedStocks.length})`
+              : '📢 All Alerts';
       setBannerNotice({ 
         type: 'success', 
         text: `Strategy & Alerts saved for ${currentUserId}! Scope: ${scopeLabel} | Telegram: ${strategyForm.telegramChatId ? 'Connected' : 'Pending'} | WhatsApp: ${strategyForm.whatsappPhone ? 'Configured' : 'Off'}` 
@@ -1680,7 +1780,14 @@ const EquityPage: React.FC = () => {
         const count = res.data.data?.triggeredAlerts?.length || 0;
         const suppressed = res.data.data?.suppressedByScopeCount || 0;
         const scope = res.data.data?.notificationScope || strategyForm.notificationScope || 'ALL';
-        const scopeTxt = scope === 'FAVORITES_ONLY' ? ' (⭐ Favorites Only)' : scope === 'FAVORITES_AND_HOLDINGS' ? ' (Holdings + ⭐ Favorites)' : '';
+        const scopeTxt =
+          scope === 'FAVORITES_ONLY'
+            ? ' (⭐ Favorites Only)'
+            : scope === 'FAVORITES_AND_HOLDINGS'
+              ? ' (Holdings + ⭐ Favorites)'
+              : scope === 'EXCLUDE_MUTED'
+                ? ' (🔕 All Except Muted)'
+                : '';
         const suppressedNote = suppressed > 0 ? ` • ${suppressed} non-priority alerts filtered out` : '';
         setBannerNotice({
           type: 'success',
@@ -3656,19 +3763,41 @@ const EquityPage: React.FC = () => {
                 type="button"
                 className="portfolio-telegram-badge"
                 style={{
-                  background: strategyForm.notificationScope === 'FAVORITES_ONLY' ? '#fef3c7' : strategyForm.notificationScope === 'FAVORITES_AND_HOLDINGS' ? '#e0e7ff' : '#f1f5f9',
-                  color: strategyForm.notificationScope === 'FAVORITES_ONLY' ? '#b45309' : strategyForm.notificationScope === 'FAVORITES_AND_HOLDINGS' ? '#3730a3' : '#334155',
-                  border: `1px solid ${strategyForm.notificationScope === 'FAVORITES_ONLY' ? '#fcd34d' : strategyForm.notificationScope === 'FAVORITES_AND_HOLDINGS' ? '#c7d2fe' : '#cbd5e1'}`,
+                  background: strategyForm.notificationScope === 'FAVORITES_ONLY'
+                    ? '#fef3c7'
+                    : strategyForm.notificationScope === 'FAVORITES_AND_HOLDINGS'
+                      ? '#e0e7ff'
+                      : strategyForm.notificationScope === 'EXCLUDE_MUTED'
+                        ? '#fee2e2'
+                        : '#f1f5f9',
+                  color: strategyForm.notificationScope === 'FAVORITES_ONLY'
+                    ? '#b45309'
+                    : strategyForm.notificationScope === 'FAVORITES_AND_HOLDINGS'
+                      ? '#3730a3'
+                      : strategyForm.notificationScope === 'EXCLUDE_MUTED'
+                        ? '#991b1b'
+                        : '#334155',
+                  border: `1px solid ${
+                    strategyForm.notificationScope === 'FAVORITES_ONLY'
+                      ? '#fcd34d'
+                      : strategyForm.notificationScope === 'FAVORITES_AND_HOLDINGS'
+                        ? '#c7d2fe'
+                        : strategyForm.notificationScope === 'EXCLUDE_MUTED'
+                          ? '#fca5a5'
+                          : '#cbd5e1'
+                  }`,
                   cursor: 'pointer'
                 }}
                 onClick={() => setShowStrategyModal(true)}
-                title="Customize per-user notification scope (All vs Holdings+Favorites vs Priority Favorites Only)"
+                title="Customize per-user notification scope (All vs All Except Muted vs Holdings+Favorites vs Priority Favorites Only)"
               >
                 {strategyForm.notificationScope === 'FAVORITES_ONLY'
                   ? `⭐ Scope (${currentUserId}): Favorites Only`
                   : strategyForm.notificationScope === 'FAVORITES_AND_HOLDINGS'
                     ? `💼 Scope (${currentUserId}): Holdings + ⭐ Favs`
-                    : `📢 Scope (${currentUserId}): All Alerts`}
+                    : strategyForm.notificationScope === 'EXCLUDE_MUTED'
+                      ? `🔕 Scope (${currentUserId}): All Except Muted (${userExcludedStocks.length})`
+                      : `📢 Scope (${currentUserId}): All Alerts`}
               </button>
             </div>
 
@@ -4118,6 +4247,274 @@ const EquityPage: React.FC = () => {
             </div>
           </div>
 
+          {/* Per-User Personal Watchlist & De-Star / Mute Manager (Available for Every User) */}
+          <div style={{
+            background: '#ffffff',
+            border: '1px solid #e2e8f0',
+            borderRadius: '12px',
+            padding: '12px 16px',
+            marginBottom: '14px',
+            boxShadow: '0 1px 3px rgba(15, 23, 42, 0.04)'
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <span style={{ fontWeight: 700, fontSize: '13px', color: '#0f172a' }}>
+                  ⭐ {currentUserId}&apos;s Personal Watchlist ({userFavorites.length})
+                </span>
+                <span style={{
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  padding: '2px 8px',
+                  borderRadius: '999px',
+                  background: '#fef3c7',
+                  color: '#92400e',
+                  border: '1px solid #fcd34d'
+                }}>
+                  ★ {userFavorites.length} Starred
+                </span>
+                <span style={{
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  padding: '2px 8px',
+                  borderRadius: '999px',
+                  background: userExcludedStocks.length > 0 ? '#fee2e2' : '#f1f5f9',
+                  color: userExcludedStocks.length > 0 ? '#991b1b' : '#64748b',
+                  border: `1px solid ${userExcludedStocks.length > 0 ? '#fca5a5' : '#cbd5e1'}`
+                }}>
+                  🔕 {userExcludedStocks.length} De-Starred / Muted
+                </span>
+              </div>
+              <button
+                type="button"
+                className="btn-outline"
+                style={{ fontSize: '12px', padding: '5px 10px', fontWeight: 600, borderColor: showWatchlistManager ? '#d97706' : '#cbd5e1', color: showWatchlistManager ? '#b45309' : '#334155', background: showWatchlistManager ? '#fffbeb' : '#fff' }}
+                onClick={() => setShowWatchlistManager(prev => !prev)}
+              >
+                {showWatchlistManager ? '▲ Hide Watchlist Picker' : '⚙️ Choose Watchlist & Muted Stocks'}
+              </button>
+            </div>
+
+            {/* Active Watchlist & Muted Quick Pills */}
+            {(userFavorites.length > 0 || userExcludedStocks.length > 0) && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '10px', alignItems: 'center' }}>
+                {userFavorites.map(sym => {
+                  const sigMatch = signals.find((s: any) => (s.symbol || '').toUpperCase() === sym);
+                  const cmpVal = sigMatch?.currentCMP ? `₹${Number(sigMatch.currentCMP).toLocaleString('en-IN')}` : '';
+                  return (
+                    <span
+                      key={`fav-${sym}`}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        background: '#fffbeb',
+                        border: '1px solid #fcd34d',
+                        color: '#92400e',
+                        padding: '3px 8px',
+                        borderRadius: '999px',
+                        fontSize: '11px',
+                        fontWeight: 700
+                      }}
+                    >
+                      <span>★ {sym}{cmpVal ? ` · ${cmpVal}` : ''}{sigMatch?.rating ? ` · ${sigMatch.rating}★` : ''}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleFavorite(sym)}
+                        title={`Remove ${sym} from Watchlist`}
+                        style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#b45309', fontWeight: 700, padding: '0 2px', fontSize: '12px', lineHeight: 1 }}
+                      >
+                        ✕
+                      </button>
+                    </span>
+                  );
+                })}
+                {userExcludedStocks.map(sym => (
+                  <span
+                    key={`mute-${sym}`}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      background: '#fef2f2',
+                      border: '1px solid #fca5a5',
+                      color: '#991b1b',
+                      padding: '3px 8px',
+                      borderRadius: '999px',
+                      fontSize: '11px',
+                      fontWeight: 700
+                    }}
+                  >
+                    <span>🔕 {sym} (Muted)</span>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleExcludedStock(sym)}
+                      title={`Unmute ${sym} notifications`}
+                      style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#b91c1c', fontWeight: 700, padding: '0 2px', fontSize: '12px', lineHeight: 1 }}
+                    >
+                      ✕
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {/* Expandable Stock Chooser for Every User */}
+            {showWatchlistManager && (() => {
+              const allKnownSymbolsMap = new Map<string, { symbol: string; companyName: string; cmp: number; rating: number; action: string }>();
+              signals.forEach((s: any) => {
+                const sym = (s.symbol || '').toUpperCase().trim();
+                if (!sym || allKnownSymbolsMap.has(sym)) return;
+                allKnownSymbolsMap.set(sym, {
+                  symbol: sym,
+                  companyName: s.companyName || sym,
+                  cmp: Number(s.currentCMP || 0),
+                  rating: Number(s.rating || 0),
+                  action: s.action || 'WATCH'
+                });
+              });
+              (portfolioData?.holdings || []).forEach((h: any) => {
+                const sym = (h.symbol || '').toUpperCase().trim();
+                if (!sym || allKnownSymbolsMap.has(sym)) return;
+                allKnownSymbolsMap.set(sym, {
+                  symbol: sym,
+                  companyName: h.companyName || sym,
+                  cmp: Number(h.currentCMP || 0),
+                  rating: 0,
+                  action: 'HOLD'
+                });
+              });
+              [...userFavorites, ...userExcludedStocks].forEach(sym => {
+                if (!allKnownSymbolsMap.has(sym)) {
+                  allKnownSymbolsMap.set(sym, { symbol: sym, companyName: sym, cmp: 0, rating: 0, action: 'CUSTOM' });
+                }
+              });
+
+              const q = watchlistSearchQuery.trim().toLowerCase();
+              const chooserList = Array.from(allKnownSymbolsMap.values())
+                .filter(item => !q || item.symbol.toLowerCase().includes(q) || item.companyName.toLowerCase().includes(q))
+                .sort((a, b) => {
+                  const favDiff = (userFavorites.includes(b.symbol) ? 1 : 0) - (userFavorites.includes(a.symbol) ? 1 : 0);
+                  if (favDiff !== 0) return favDiff;
+                  return b.rating - a.rating || a.symbol.localeCompare(b.symbol);
+                });
+
+              const handleAddCustomSymbol = (target: 'favorite' | 'mute') => {
+                const sym = customWatchlistSymbol.toUpperCase().trim().replace(/[^A-Z0-9._-]/g, '');
+                if (!sym) return;
+                if (target === 'favorite' && !userFavorites.includes(sym)) {
+                  handleToggleFavorite(sym);
+                } else if (target === 'mute' && !userExcludedStocks.includes(sym)) {
+                  handleToggleExcludedStock(sym);
+                }
+                setCustomWatchlistSymbol('');
+              };
+
+              return (
+                <div style={{ marginTop: '12px', paddingTop: '12px', borderTop: '1px dashed #e2e8f0' }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '10px', alignItems: 'center' }}>
+                    <input
+                      type="text"
+                      placeholder="🔍 Search advisory or holding stocks..."
+                      value={watchlistSearchQuery}
+                      onChange={(e) => setWatchlistSearchQuery(e.target.value)}
+                      className="portfolio-form-input"
+                      style={{ flex: '1 1 200px', maxWidth: '300px', padding: '6px 10px', fontSize: '12px' }}
+                    />
+                    <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
+                      <input
+                        type="text"
+                        placeholder="Custom NSE ticker (e.g. TRENT)"
+                        value={customWatchlistSymbol}
+                        onChange={(e) => setCustomWatchlistSymbol(e.target.value.toUpperCase())}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddCustomSymbol('favorite');
+                          }
+                        }}
+                        className="portfolio-form-input"
+                        style={{ width: '175px', padding: '6px 10px', fontSize: '12px' }}
+                      />
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        style={{ padding: '6px 10px', fontSize: '11px', background: '#d97706' }}
+                        onClick={() => handleAddCustomSymbol('favorite')}
+                      >
+                        ★ Add Watchlist
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-outline"
+                        style={{ padding: '6px 10px', fontSize: '11px', borderColor: '#fca5a5', color: '#991b1b' }}
+                        onClick={() => handleAddCustomSymbol('mute')}
+                      >
+                        🔕 Mute Stock
+                      </button>
+                    </div>
+                  </div>
+                  <div style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))',
+                    gap: '8px',
+                    maxHeight: '240px',
+                    overflowY: 'auto',
+                    paddingRight: '4px'
+                  }}>
+                    {chooserList.slice(0, 60).map(item => {
+                      const isStarred = userFavorites.includes(item.symbol);
+                      const isMuted = userExcludedStocks.includes(item.symbol);
+                      return (
+                        <div
+                          key={`pick-${item.symbol}`}
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: '8px',
+                            padding: '7px 10px',
+                            borderRadius: '8px',
+                            border: isStarred ? '1px solid #fcd34d' : isMuted ? '1px solid #fca5a5' : '1px solid #e2e8f0',
+                            background: isStarred ? '#fffbeb' : isMuted ? '#fef2f2' : '#f8fafc'
+                          }}
+                        >
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontWeight: 700, fontSize: '12px', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                              <span>{item.symbol}</span>
+                              {item.rating > 0 && <span style={{ fontSize: '10px', color: '#d97706' }}>{item.rating}★</span>}
+                            </div>
+                            <div style={{ fontSize: '10px', color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {item.cmp > 0 ? `₹${item.cmp.toLocaleString('en-IN')} · ` : ''}{item.companyName}
+                            </div>
+                          </div>
+                          <div style={{ display: 'flex', gap: '4px', flexShrink: 0 }}>
+                            <button
+                              type="button"
+                              className={`star-favorite-btn ${isStarred ? 'is-favorited' : ''}`}
+                              onClick={(e) => handleToggleFavorite(item.symbol, e)}
+                              title={isStarred ? `Remove ${item.symbol} from Watchlist` : `Add ${item.symbol} to Watchlist`}
+                              style={{ fontSize: '15px' }}
+                            >
+                              {isStarred ? '★' : '☆'}
+                            </button>
+                            <button
+                              type="button"
+                              className={`mute-stock-btn ${isMuted ? 'is-muted' : ''}`}
+                              onClick={(e) => handleToggleExcludedStock(item.symbol, e)}
+                              title={isMuted ? `Unmute ${item.symbol}` : `De-star / Mute ${item.symbol} alerts`}
+                            >
+                              {isMuted ? '🔕' : '🔔'}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+
           {/* Demat Account Filter Chips (Zero-related accounts excluded) & Right-Aligned View Mode Switcher */}
           <div className="portfolio-controls-bar">
             <div className="portfolio-demat-bar">
@@ -4314,19 +4711,10 @@ const EquityPage: React.FC = () => {
 
                     return (
                       <div className="portfolio-stock-card" key={h.id}>
-                        {/* Card Header: Symbol, Demat, Stars, CMP, Day Change */}
+                        {/* Card Header: Symbol, Demat, Rating Left | Star, Mute & CMP Right */}
                         <div className="portfolio-card-header">
                           <div className="portfolio-card-title-group">
                             <div className="portfolio-card-symbol-row">
-                              <button
-                                type="button"
-                                className={`star-favorite-btn ${userFavorites.includes((h.symbol || '').toUpperCase()) ? 'is-favorited' : ''}`}
-                                onClick={(e) => handleToggleFavorite(h.symbol, e)}
-                                title={userFavorites.includes((h.symbol || '').toUpperCase()) ? `Remove ${h.symbol} from ${currentUserId} Favorites` : `Star ${h.symbol} as Priority Favorite for ${currentUserId}`}
-                                style={{ fontSize: '15px', padding: '0 2px 0 0' }}
-                              >
-                                {userFavorites.includes((h.symbol || '').toUpperCase()) ? '★' : '☆'}
-                              </button>
                               <span className="portfolio-card-symbol">{h.symbol}</span>
                               <span className="portfolio-card-demat">{h.dematAccount}</span>
                               {starRating > 0 ? (
@@ -4334,12 +4722,36 @@ const EquityPage: React.FC = () => {
                               ) : (
                                 <span className="portfolio-card-unrated">Unrated</span>
                               )}
+                              {userExcludedStocks.includes((h.symbol || '').toUpperCase()) && (
+                                <span style={{ fontSize: '10px', background: '#fee2e2', color: '#991b1b', border: '1px solid #fca5a5', borderRadius: '4px', padding: '1px 5px', fontWeight: 700 }}>
+                                  🔕 Muted
+                                </span>
+                              )}
                             </div>
                             <div className="portfolio-card-company-name" title={pos?.companyName || h.companyName || ''}>
                               {pos?.companyName || h.companyName || h.symbol}
                             </div>
                           </div>
                           <div className="portfolio-card-price-group">
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '4px', marginBottom: '2px' }}>
+                              <button
+                                type="button"
+                                className={`mute-stock-btn ${userExcludedStocks.includes((h.symbol || '').toUpperCase()) ? 'is-muted' : ''}`}
+                                onClick={(e) => handleToggleExcludedStock(h.symbol, e)}
+                                title={userExcludedStocks.includes((h.symbol || '').toUpperCase()) ? `Unmute ${h.symbol} notifications` : `De-star / Mute ${h.symbol} notifications for ${currentUserId}`}
+                              >
+                                {userExcludedStocks.includes((h.symbol || '').toUpperCase()) ? '🔕' : '🔔'}
+                              </button>
+                              <button
+                                type="button"
+                                className={`star-favorite-btn ${userFavorites.includes((h.symbol || '').toUpperCase()) ? 'is-favorited' : ''}`}
+                                onClick={(e) => handleToggleFavorite(h.symbol, e)}
+                                title={userFavorites.includes((h.symbol || '').toUpperCase()) ? `Remove ${h.symbol} from ${currentUserId} Watchlist` : `Star ${h.symbol} as Priority Favorite for ${currentUserId}`}
+                                style={{ fontSize: '16px', padding: '0 2px' }}
+                              >
+                                {userFavorites.includes((h.symbol || '').toUpperCase()) ? '★' : '☆'}
+                              </button>
+                            </div>
                             <div className="portfolio-card-cmp">
                               {cmp > 0 ? (
                                 <>
@@ -4564,17 +4976,18 @@ const EquityPage: React.FC = () => {
                       return (
                         <tr key={h.id}>
                           <td>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                              <button
-                                type="button"
-                                className={`star-favorite-btn ${userFavorites.includes((h.symbol || '').toUpperCase()) ? 'is-favorited' : ''}`}
-                                onClick={(e) => handleToggleFavorite(h.symbol, e)}
-                                title={userFavorites.includes((h.symbol || '').toUpperCase()) ? `Remove ${h.symbol} from ${currentUserId} Favorites` : `Star ${h.symbol} as Priority Favorite for ${currentUserId}`}
-                                style={{ fontSize: '15px', padding: '0 2px 0 0' }}
-                              >
-                                {userFavorites.includes((h.symbol || '').toUpperCase()) ? '★' : '☆'}
-                              </button>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
                               <div className="portfolio-stock-name">{h.symbol}</div>
+                              {userFavorites.includes((h.symbol || '').toUpperCase()) && (
+                                <span style={{ fontSize: '9px', background: '#fef3c7', color: '#92400e', border: '1px solid #f59e0b', borderRadius: '3px', padding: '0 4px', fontWeight: 700 }}>
+                                  Fav
+                                </span>
+                              )}
+                              {userExcludedStocks.includes((h.symbol || '').toUpperCase()) && (
+                                <span style={{ fontSize: '9px', background: '#fee2e2', color: '#991b1b', border: '1px solid #fca5a5', borderRadius: '3px', padding: '0 4px', fontWeight: 700 }}>
+                                  Muted
+                                </span>
+                              )}
                             </div>
                             <div className="portfolio-stock-company">
                               {starRating > 0 ? `⭐ ${starRating}★ Conviction` : 'Unrated'}
@@ -4682,7 +5095,24 @@ const EquityPage: React.FC = () => {
                             )}
                           </td>
                           <td style={{ textAlign: 'center' }}>
-                            <div style={{ display: 'inline-flex', gap: '4px' }}>
+                            <div style={{ display: 'inline-flex', gap: '4px', alignItems: 'center' }}>
+                              <button
+                                type="button"
+                                className={`star-favorite-btn ${userFavorites.includes((h.symbol || '').toUpperCase()) ? 'is-favorited' : ''}`}
+                                onClick={(e) => handleToggleFavorite(h.symbol, e)}
+                                title={userFavorites.includes((h.symbol || '').toUpperCase()) ? `Remove ${h.symbol} from ${currentUserId} Watchlist` : `Star ${h.symbol} as Priority Favorite for ${currentUserId}`}
+                                style={{ fontSize: '15px', padding: '2px 4px' }}
+                              >
+                                {userFavorites.includes((h.symbol || '').toUpperCase()) ? '★' : '☆'}
+                              </button>
+                              <button
+                                type="button"
+                                className={`mute-stock-btn ${userExcludedStocks.includes((h.symbol || '').toUpperCase()) ? 'is-muted' : ''}`}
+                                onClick={(e) => handleToggleExcludedStock(h.symbol, e)}
+                                title={userExcludedStocks.includes((h.symbol || '').toUpperCase()) ? `Unmute ${h.symbol} notifications` : `De-star / Mute ${h.symbol} notifications`}
+                              >
+                                {userExcludedStocks.includes((h.symbol || '').toUpperCase()) ? '🔕' : '🔔'}
+                              </button>
                               <button
                                 type="button"
                                 className="btn-outline"
@@ -4770,6 +5200,7 @@ const EquityPage: React.FC = () => {
                   const isTooltipOpen = activeTooltipId === sig.id;
                   const safeZoneBadge = getSafeZoneCrossBadge(sig);
                   const isFav = userFavorites.includes(sig.symbol?.toUpperCase());
+                  const isMuted = userExcludedStocks.includes(sig.symbol?.toUpperCase());
 
                   const shortStatusText = sig.isExpired 
                     ? '⛔ EXPIRED' 
@@ -4785,18 +5216,15 @@ const EquityPage: React.FC = () => {
                       {/* Compact Header Line */}
                       <div className="mobile-card-compact-header">
                         <div className="mobile-card-primary-info">
-                          <button
-                            type="button"
-                            className={`star-favorite-btn ${isFav ? 'is-favorited' : ''}`}
-                            onClick={(e) => handleToggleFavorite(sig.symbol, e)}
-                            title={isFav ? 'Remove from My Favorites Watchlist' : 'Add to My Favorites Watchlist'}
-                          >
-                            {isFav ? '★' : '☆'}
-                          </button>
                           <span className="mobile-card-symbol">{sig.symbol}</span>
                           {isFav && (
                             <span className="favorite-badge-pill" style={{ background: '#fef3c7', color: '#92400e', border: '1px solid #f59e0b', padding: '1px 5px', borderRadius: '4px', fontWeight: 700, fontSize: '9px' }}>
                               ⭐ Fav
+                            </span>
+                          )}
+                          {isMuted && (
+                            <span style={{ background: '#fee2e2', color: '#991b1b', border: '1px solid #fca5a5', padding: '1px 5px', borderRadius: '4px', fontWeight: 700, fontSize: '9px' }}>
+                              🔕 Muted
                             </span>
                           )}
                           {star > 0 && !(sig.isExitCall || ['SELL', 'EXIT', 'COMPLETE_EXIT', 'PARTIAL_EXIT', 'REMOVED_FROM_WATCHLIST'].includes(sig.action) || sig.isExpired) && (
@@ -4823,7 +5251,7 @@ const EquityPage: React.FC = () => {
                           )}
                         </div>
 
-                        {/* Right: Compact Status Pill & Action Buttons */}
+                        {/* Right: Favorite Star, Mute, Compact Status Pill & Action Buttons */}
                         <div className="mobile-card-action-cluster">
                           <div className="status-with-info-cluster">
                             <span className={`badge-status-compact ${sig.isExpired ? 'expired' : (sig.status?.toLowerCase() || 'active')}`}>
@@ -4838,6 +5266,22 @@ const EquityPage: React.FC = () => {
                               ⓘ
                             </button>
                           </div>
+                          <button
+                            type="button"
+                            className={`star-favorite-btn ${isFav ? 'is-favorited' : ''}`}
+                            onClick={(e) => handleToggleFavorite(sig.symbol, e)}
+                            title={isFav ? `Remove ${sig.symbol} from ${currentUserId} Watchlist` : `Add ${sig.symbol} to ${currentUserId} Watchlist`}
+                          >
+                            {isFav ? '★' : '☆'}
+                          </button>
+                          <button
+                            type="button"
+                            className={`mute-stock-btn ${isMuted ? 'is-muted' : ''}`}
+                            onClick={(e) => handleToggleExcludedStock(sig.symbol, e)}
+                            title={isMuted ? `Unmute ${sig.symbol} alerts` : `De-star / Mute ${sig.symbol} alerts`}
+                          >
+                            {isMuted ? '🔕' : '🔔'}
+                          </button>
                           <button
                             type="button"
                             className="btn-toggle-show-more"
@@ -4993,9 +5437,10 @@ const EquityPage: React.FC = () => {
                       const isResolvingThis = resolvingId === sig.id;
                       const star = Number(sig.rating || 0);
                       const isFav = userFavorites.includes(sig.symbol?.toUpperCase());
+                      const isMuted = userExcludedStocks.includes(sig.symbol?.toUpperCase());
 
                       return (
-                        <tr key={sig.id} style={sig.isExpired ? { background: '#fff5f5' } : (isFav ? { background: '#fffbeb' } : {})}>
+                        <tr key={sig.id} style={sig.isExpired ? { background: '#fff5f5' } : (isMuted ? { background: '#fef2f2' } : (isFav ? { background: '#fffbeb' } : {}))}>
                           <td>
                             <span className={`badge-action ${sig.isExpired ? 'expired' : actionClass}`}>
                               {sig.action}
@@ -5008,19 +5453,16 @@ const EquityPage: React.FC = () => {
                           </td>
                           <td>
                             <div className="symbol-name-col">
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                <button
-                                  type="button"
-                                  className={`star-favorite-btn ${isFav ? 'is-favorited' : ''}`}
-                                  onClick={(e) => handleToggleFavorite(sig.symbol, e)}
-                                  title={isFav ? 'Remove from My Favorites Watchlist' : 'Add to My Favorites Watchlist'}
-                                >
-                                  {isFav ? '★' : '☆'}
-                                </button>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
                                 <span className="symbol-code">{sig.symbol}</span>
                                 {isFav && (
                                   <span style={{ fontSize: '9px', background: '#fef3c7', color: '#92400e', border: '1px solid #f59e0b', borderRadius: '3px', padding: '0 3px', fontWeight: 700 }}>
                                     Fav
+                                  </span>
+                                )}
+                                {isMuted && (
+                                  <span style={{ fontSize: '9px', background: '#fee2e2', color: '#991b1b', border: '1px solid #fca5a5', borderRadius: '3px', padding: '0 3px', fontWeight: 700 }}>
+                                    Muted
                                   </span>
                                 )}
                               </div>
@@ -5132,46 +5574,66 @@ const EquityPage: React.FC = () => {
                             </div>
                           </td>
                           <td>
-                            {sig.requiresClarification ? (
-                              isResolvingThis ? (
-                                <div style={{ display: 'flex', gap: '6px' }}>
-                                  <input 
-                                    type="text" 
-                                    placeholder="NSE Symbol"
-                                    value={resolvedTickerInput}
-                                    onChange={(e) => setResolvedTickerInput(e.target.value)}
-                                    style={{ width: '90px', padding: '4px', fontSize: '12px' }}
-                                  />
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                              {sig.requiresClarification ? (
+                                isResolvingThis ? (
+                                  <div style={{ display: 'flex', gap: '6px' }}>
+                                    <input 
+                                      type="text" 
+                                      placeholder="NSE Symbol"
+                                      value={resolvedTickerInput}
+                                      onChange={(e) => setResolvedTickerInput(e.target.value)}
+                                      style={{ width: '90px', padding: '4px', fontSize: '12px' }}
+                                    />
+                                    <button 
+                                      className="btn-primary" 
+                                      style={{ padding: '4px 8px', fontSize: '12px' }}
+                                      onClick={() => handleResolveClarification(sig.id)}
+                                    >
+                                      Save
+                                    </button>
+                                    <button 
+                                      className="btn-outline" 
+                                      style={{ padding: '4px 8px', fontSize: '12px' }}
+                                      onClick={() => setResolvingId(null)}
+                                    >
+                                      ✕
+                                    </button>
+                                  </div>
+                                ) : (
                                   <button 
-                                    className="btn-primary" 
-                                    style={{ padding: '4px 8px', fontSize: '12px' }}
-                                    onClick={() => handleResolveClarification(sig.id)}
+                                    className="btn-outline"
+                                    style={{ borderColor: '#d97706', color: '#b45309', fontSize: '12px', padding: '4px 10px' }}
+                                    onClick={() => {
+                                      setResolvingId(sig.id);
+                                      setResolvedTickerInput(sig.symbol);
+                                    }}
                                   >
-                                    Save
+                                    Resolve Ticker
                                   </button>
-                                  <button 
-                                    className="btn-outline" 
-                                    style={{ padding: '4px 8px', fontSize: '12px' }}
-                                    onClick={() => setResolvingId(null)}
-                                  >
-                                    ✕
-                                  </button>
-                                </div>
+                                )
                               ) : (
-                                <button 
-                                  className="btn-outline"
-                                  style={{ borderColor: '#d97706', color: '#b45309', fontSize: '12px', padding: '4px 10px' }}
-                                  onClick={() => {
-                                    setResolvingId(sig.id);
-                                    setResolvedTickerInput(sig.symbol);
-                                  }}
+                                <span style={{ color: '#10b981', fontSize: '13px' }}>✓ Synced</span>
+                              )}
+                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+                                <button
+                                  type="button"
+                                  className={`star-favorite-btn ${isFav ? 'is-favorited' : ''}`}
+                                  onClick={(e) => handleToggleFavorite(sig.symbol, e)}
+                                  title={isFav ? `Remove ${sig.symbol} from ${currentUserId} Watchlist` : `Add ${sig.symbol} to ${currentUserId} Watchlist`}
                                 >
-                                  Resolve Ticker
+                                  {isFav ? '★' : '☆'}
                                 </button>
-                              )
-                            ) : (
-                              <span style={{ color: '#10b981', fontSize: '13px' }}>✓ Synced</span>
-                            )}
+                                <button
+                                  type="button"
+                                  className={`mute-stock-btn ${isMuted ? 'is-muted' : ''}`}
+                                  onClick={(e) => handleToggleExcludedStock(sig.symbol, e)}
+                                  title={isMuted ? `Unmute ${sig.symbol} notifications` : `De-star / Mute ${sig.symbol} notifications`}
+                                >
+                                  {isMuted ? '🔕' : '🔔'}
+                                </button>
+                              </div>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -5822,16 +6284,21 @@ const EquityPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* User-Specific Notification Scope Selector (Priority Favorites vs All) */}
+              {/* User-Specific Notification Scope Selector (Priority Favorites vs All Except Muted vs All) */}
               <div style={{ background: '#fffbeb', padding: '14px 16px', borderRadius: '10px', border: '1px solid #fde68a', marginBottom: '14px' }}>
                 <div style={{ fontWeight: 700, fontSize: '13px', color: '#92400e', marginBottom: '4px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
                   <span>⭐ User-Specific Notification Scope ({currentUserId})</span>
-                  <span style={{ fontSize: '11px', fontWeight: 600, background: '#fef3c7', color: '#b45309', padding: '2px 8px', borderRadius: '999px', border: '1px solid #fcd34d' }}>
-                    {userFavorites.length} Favorite Stock(s)
-                  </span>
+                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '11px', fontWeight: 600, background: '#fef3c7', color: '#b45309', padding: '2px 8px', borderRadius: '999px', border: '1px solid #fcd34d' }}>
+                      {userFavorites.length} Favorite Stock(s)
+                    </span>
+                    <span style={{ fontSize: '11px', fontWeight: 600, background: '#fee2e2', color: '#991b1b', padding: '2px 8px', borderRadius: '999px', border: '1px solid #fca5a5' }}>
+                      {userExcludedStocks.length} De-Starred / Muted
+                    </span>
+                  </div>
                 </div>
                 <div style={{ fontSize: '11px', color: '#78350f', marginBottom: '10px' }}>
-                  Choose whether personal Telegram &amp; WhatsApp strategy alerts (Dips &amp; Profit Targets) for <strong>{currentUserId}</strong> apply to All holdings, Holdings + ⭐ Favorites, or ONLY ⭐ Favorited stocks. <strong>WhatsApp Entries &amp; Exits</strong> always notify across all scopes.
+                  Customize personal Telegram &amp; WhatsApp alerts for <strong>{currentUserId}</strong>: trigger all alerts, silence a few muted stocks (<strong>All Except Muted</strong>), focus on Holdings + ⭐ Favorites, or strictly ⭐ Favorites. <strong>WhatsApp Entries &amp; Exits</strong> always notify across scopes (except stocks you explicitly Mute).
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '8px' }}>
                   {[
@@ -5839,6 +6306,11 @@ const EquityPage: React.FC = () => {
                       value: 'ALL',
                       title: '📢 All Notifications',
                       desc: 'All Holdings (Dips & Targets), ⭐ Favorites & WhatsApp Entries/Exits.'
+                    },
+                    {
+                      value: 'EXCLUDE_MUTED',
+                      title: '🔕 All Except Muted / De-Starred',
+                      desc: `Notify for ALL remaining stocks except your ${userExcludedStocks.length} De-Starred/Muted stock(s).`
                     },
                     {
                       value: 'FAVORITES_AND_HOLDINGS',
@@ -5856,7 +6328,7 @@ const EquityPage: React.FC = () => {
                       <button
                         key={opt.value}
                         type="button"
-                        onClick={() => setStrategyForm({ ...strategyForm, notificationScope: opt.value as 'ALL' | 'FAVORITES_AND_HOLDINGS' | 'FAVORITES_ONLY' })}
+                        onClick={() => setStrategyForm({ ...strategyForm, notificationScope: opt.value as 'ALL' | 'EXCLUDE_MUTED' | 'FAVORITES_AND_HOLDINGS' | 'FAVORITES_ONLY' })}
                         style={{
                           textAlign: 'left',
                           padding: '10px 12px',
@@ -5876,6 +6348,74 @@ const EquityPage: React.FC = () => {
                       </button>
                     );
                   })}
+                </div>
+
+                {/* Inline De-Starred / Muted Stock Chips inside Scope Config */}
+                <div style={{ marginTop: '10px', paddingTop: '10px', borderTop: '1px dashed #fcd34d' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '6px' }}>
+                    <span style={{ fontSize: '11px', fontWeight: 700, color: '#991b1b' }}>
+                      🔕 De-Starred / Muted Stocks ({userExcludedStocks.length}):
+                    </span>
+                    <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                      <input
+                        type="text"
+                        placeholder="Mute NSE ticker (e.g. XYZ)"
+                        value={customWatchlistSymbol}
+                        onChange={(e) => setCustomWatchlistSymbol(e.target.value.toUpperCase())}
+                        className="portfolio-form-input"
+                        style={{ width: '160px', padding: '4px 8px', fontSize: '11px' }}
+                      />
+                      <button
+                        type="button"
+                        className="btn-outline"
+                        style={{ padding: '4px 8px', fontSize: '11px', borderColor: '#fca5a5', color: '#991b1b', fontWeight: 600 }}
+                        onClick={() => {
+                          const sym = customWatchlistSymbol.toUpperCase().trim().replace(/[^A-Z0-9._-]/g, '');
+                          if (sym && !userExcludedStocks.includes(sym)) {
+                            handleToggleExcludedStock(sym);
+                            setCustomWatchlistSymbol('');
+                          }
+                        }}
+                      >
+                        🔕 Mute
+                      </button>
+                    </div>
+                  </div>
+                  {userExcludedStocks.length === 0 ? (
+                    <div style={{ fontSize: '11px', color: '#78350f' }}>
+                      No stocks muted yet. Tap 🔔 on any stock card/row or type a ticker above to silence notifications for specific stocks.
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                      {userExcludedStocks.map(sym => (
+                        <span
+                          key={`modal-mute-${sym}`}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                            background: '#fef2f2',
+                            border: '1px solid #fca5a5',
+                            color: '#991b1b',
+                            padding: '2px 8px',
+                            borderRadius: '999px',
+                            fontSize: '11px',
+                            fontWeight: 700
+                          }}
+                        >
+                          <span>🔕 {sym}</span>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleExcludedStock(sym)}
+                            title={`Unmute ${sym}`}
+                            style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#b91c1c', fontWeight: 700, padding: '0 2px', fontSize: '12px', lineHeight: 1 }}
+                          >
+                            ✕
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
 

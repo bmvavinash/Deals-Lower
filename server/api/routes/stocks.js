@@ -774,6 +774,9 @@ const {
   getUserFavorites,
   toggleUserFavorite,
   setUserFavorites,
+  getUserExcludedStocks,
+  toggleUserExcludedStock,
+  setUserExcludedStocks,
   setStockSaturation
 } = require('../../../database/userPortfolioDB');
 const { evaluateUserPortfolio } = require('../../../services/userPortfolioAlertService');
@@ -793,6 +796,9 @@ router.get('/portfolio/users', async (req, res) => {
       telegramUsername: p.strategySettings?.telegramUsername || p.telegram?.username || '',
       holdingsCount: (p.holdings || []).length,
       favoritesCount: (p.favorites || []).length,
+      excludedCount: (p.excludedStocks || []).length,
+      favorites: Array.isArray(p.favorites) ? p.favorites : [],
+      excludedStocks: Array.isArray(p.excludedStocks) ? p.excludedStocks : [],
       mode: p.strategySettings?.portfolioMode || 'RIGOROUS',
       notificationScope: p.strategySettings?.notificationScope || 'ALL',
       saturationAmount: p.strategySettings?.defaultStockSaturation || 30000,
@@ -1200,10 +1206,73 @@ router.post('/favorites', async (req, res) => {
     res.json({
       success: true,
       data: result.favorites,
+      favorites: result.favorites,
+      excludedStocks: result.excludedStocks,
       message: 'Favorites updated successfully.'
     });
   } catch (error) {
     logger.error('Error setting favorites:', { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * GET /api/stocks/excluded
+ * Get muted / de-starred stock symbols for a user
+ */
+router.get('/excluded', async (req, res) => {
+  try {
+    const userId = req.query.userId || req.query.user || req.headers['x-user-id'] || 'default_user';
+    const excludedStocks = await getUserExcludedStocks(userId);
+    res.json({
+      success: true,
+      data: excludedStocks
+    });
+  } catch (error) {
+    logger.error('Error fetching excluded stocks:', { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/stocks/excluded/toggle
+ * Toggle de-starred / muted (excluded) status for a stock symbol
+ */
+router.post('/excluded/toggle', async (req, res) => {
+  try {
+    const { userId = 'default_user', symbol } = req.body;
+    if (!symbol) {
+      return res.status(400).json({ success: false, error: 'Stock symbol is required.' });
+    }
+    const result = await toggleUserExcludedStock(userId, symbol);
+    res.json({
+      success: true,
+      data: result,
+      message: result.isExcluded ? `Muted ${result.symbol} notifications.` : `Unmuted ${result.symbol} notifications.`
+    });
+  } catch (error) {
+    logger.error('Error toggling excluded stock:', { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/stocks/excluded
+ * Set complete excluded (de-starred / muted) stocks list for a user
+ */
+router.post('/excluded', async (req, res) => {
+  try {
+    const { userId = 'default_user', excludedStocks = [] } = req.body;
+    const result = await setUserExcludedStocks(userId, excludedStocks);
+    res.json({
+      success: true,
+      data: result.excludedStocks,
+      excludedStocks: result.excludedStocks,
+      favorites: result.favorites,
+      message: 'Excluded stocks updated successfully.'
+    });
+  } catch (error) {
+    logger.error('Error setting excluded stocks:', { error: error.message });
     res.status(500).json({ success: false, error: error.message });
   }
 });

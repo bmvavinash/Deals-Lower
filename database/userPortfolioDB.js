@@ -308,6 +308,8 @@ async function getUserPortfolio(userId = 'default_user', options = {}) {
       dematAccounts: [...DEFAULT_DEMAT_ACCOUNTS],
       strategySettings: { ...DEFAULT_STRATEGY_SETTINGS },
       holdings: [],
+      favorites: [],
+      excludedStocks: [],
       alertsHistory: [],
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString()
@@ -359,6 +361,10 @@ async function getUserPortfolio(userId = 'default_user', options = {}) {
 
   if (!Array.isArray(portfolio.favorites)) {
     portfolio.favorites = [];
+  }
+
+  if (!Array.isArray(portfolio.excludedStocks)) {
+    portfolio.excludedStocks = [];
   }
 
   return portfolio;
@@ -779,13 +785,18 @@ async function toggleUserFavorite(userId = 'default_user', symbol) {
   } else {
     portfolio.favorites.push(cleanSymbol);
     added = true;
+    // Keep favorites and excluded (de-starred/muted) mutually exclusive
+    if (Array.isArray(portfolio.excludedStocks)) {
+      portfolio.excludedStocks = portfolio.excludedStocks.filter(s => s !== cleanSymbol);
+    }
   }
 
   await saveUserPortfolio(userId, portfolio);
   return {
     symbol: cleanSymbol,
     isFavorite: added,
-    favorites: portfolio.favorites
+    favorites: portfolio.favorites,
+    excludedStocks: Array.isArray(portfolio.excludedStocks) ? portfolio.excludedStocks : []
   };
 }
 
@@ -803,9 +814,84 @@ async function setUserFavorites(userId = 'default_user', favorites = []) {
 
   const portfolio = await getUserPortfolio(userId);
   portfolio.favorites = uniqueFavorites;
+  if (Array.isArray(portfolio.excludedStocks) && uniqueFavorites.length > 0) {
+    const favSet = new Set(uniqueFavorites);
+    portfolio.excludedStocks = portfolio.excludedStocks.filter(s => !favSet.has(s));
+  }
   await saveUserPortfolio(userId, portfolio);
   return {
+    favorites: portfolio.favorites,
+    excludedStocks: Array.isArray(portfolio.excludedStocks) ? portfolio.excludedStocks : []
+  };
+}
+
+/**
+ * Get user de-starred / muted (excluded) stock symbols
+ */
+async function getUserExcludedStocks(userId = 'default_user') {
+  const portfolio = await getUserPortfolio(userId);
+  return Array.isArray(portfolio.excludedStocks) ? portfolio.excludedStocks : [];
+}
+
+/**
+ * Toggle de-starred / muted (excluded) status for a stock symbol
+ */
+async function toggleUserExcludedStock(userId = 'default_user', symbol) {
+  if (!symbol || typeof symbol !== 'string') {
+    throw new Error('Stock symbol is required');
+  }
+  const cleanSymbol = symbol.toUpperCase().trim();
+  const portfolio = await getUserPortfolio(userId);
+  if (!Array.isArray(portfolio.excludedStocks)) {
+    portfolio.excludedStocks = [];
+  }
+  if (!Array.isArray(portfolio.favorites)) {
+    portfolio.favorites = [];
+  }
+
+  const index = portfolio.excludedStocks.indexOf(cleanSymbol);
+  let excluded = false;
+  if (index > -1) {
+    portfolio.excludedStocks.splice(index, 1);
+    excluded = false;
+  } else {
+    portfolio.excludedStocks.push(cleanSymbol);
+    excluded = true;
+    // De-starring / muting automatically removes from starred favorites
+    portfolio.favorites = portfolio.favorites.filter(s => s !== cleanSymbol);
+  }
+
+  await saveUserPortfolio(userId, portfolio);
+  return {
+    symbol: cleanSymbol,
+    isExcluded: excluded,
+    excludedStocks: portfolio.excludedStocks,
     favorites: portfolio.favorites
+  };
+}
+
+/**
+ * Set full user excluded (de-starred / muted) stocks list
+ */
+async function setUserExcludedStocks(userId = 'default_user', excludedStocks = []) {
+  if (!Array.isArray(excludedStocks)) {
+    throw new Error('Excluded stocks must be an array of symbols');
+  }
+  const cleanExcluded = excludedStocks
+    .map(s => String(s || '').toUpperCase().trim())
+    .filter(Boolean);
+  const uniqueExcluded = Array.from(new Set(cleanExcluded));
+
+  const portfolio = await getUserPortfolio(userId);
+  portfolio.excludedStocks = uniqueExcluded;
+  if (Array.isArray(portfolio.favorites) && uniqueExcluded.length > 0) {
+    const excSet = new Set(uniqueExcluded);
+    portfolio.favorites = portfolio.favorites.filter(s => !excSet.has(s));
+  }
+  await saveUserPortfolio(userId, portfolio);
+  return {
+    excludedStocks: portfolio.excludedStocks,
+    favorites: Array.isArray(portfolio.favorites) ? portfolio.favorites : []
   };
 }
 
@@ -825,6 +911,9 @@ module.exports = {
   getUserFavorites,
   toggleUserFavorite,
   setUserFavorites,
+  getUserExcludedStocks,
+  toggleUserExcludedStock,
+  setUserExcludedStocks,
   setStockSaturation,
   ensureFirebaseInitialized,
   initRealtimeSync,
