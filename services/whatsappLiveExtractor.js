@@ -390,26 +390,29 @@ async function extractChatMessagesFromCdp(waCdp, defaultChatTitle = 'WhatsApp Ch
 
   for (let i = 0; i < totalMsgs; i++) {
     const msg = chatData.messages[i];
+    const { timestamp: realTimestamp, sender } = parseWhatsAppHeader(
+      msg.header,
+      msg.domIndex ?? i,
+      null,
+      totalMsgs
+    );
+    const effectiveSender = sender || msg.authorHint || effectiveChatTitle;
+    const minuteIso = realTimestamp ? realTimestamp.slice(0, 16) : '';
+    const normText = (msg.text || '').toLowerCase().replace(/\s+/g, ' ').trim();
     const msgHashId = 'WA_MSG_' + crypto
       .createHash('sha1')
-      .update(`${effectiveChatTitle}|${msg.header || ''}|${msg.text.trim()}`)
+      .update(`${effectiveChatTitle.toLowerCase()}|${effectiveSender.toLowerCase()}|${minuteIso}|${normText}`)
       .digest('hex')
       .slice(0, 16);
 
     const prevRaw = memoryDB.rawMessages ? memoryDB.rawMessages[msgHashId] : null;
-    const { timestamp: realTimestamp, sender } = parseWhatsAppHeader(
-      msg.header,
-      msg.domIndex ?? i,
-      prevRaw?.timestamp,
-      totalMsgs
-    );
-    const effectiveSender = sender || msg.authorHint || effectiveChatTitle;
+    const canonicalTimestamp = prevRaw?.timestamp || realTimestamp;
 
     const parseResult = parseStockMessage(msg.text, {
       source: `WhatsApp: ${effectiveChatTitle}`,
       sender: effectiveSender,
       rawHeader: msg.header,
-      timestamp: realTimestamp
+      timestamp: canonicalTimestamp
     });
 
     const matchedSymbols = [...new Set(
@@ -424,7 +427,7 @@ async function extractChatMessagesFromCdp(waCdp, defaultChatTitle = 'WhatsApp Ch
       header: msg.header,
       sender: effectiveSender,
       text: msg.text,
-      timestamp: realTimestamp,
+      timestamp: canonicalTimestamp,
       domIndex: msg.domIndex ?? i,
       matchedSymbols,
       isTradeSignal: Boolean(parseResult.isTradeSignal)
@@ -440,7 +443,7 @@ async function extractChatMessagesFromCdp(waCdp, defaultChatTitle = 'WhatsApp Ch
           ...resolvedSig,
           sender: effectiveSender,
           rawHeader: msg.header || resolvedSig.rawHeader || null,
-          timestamp: realTimestamp
+          timestamp: canonicalTimestamp
         });
       }
     }
