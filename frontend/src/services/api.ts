@@ -284,6 +284,11 @@ export const stocksAPI = {
   getNotifications: (limit?: number) => api.get('/stocks/equity/notifications', { params: limit ? { limit } : undefined }),
   getWhatsAppFeed: (limit?: number) => api.get('/stocks/equity/whatsapp-feed', { params: limit ? { limit } : undefined }),
   dedupWhatsApp: () => api.post('/stocks/equity/dedup-whatsapp'),
+  getWhatsAppDuplicates: () => api.get('/stocks/equity/whatsapp-duplicates'),
+  deleteWhatsAppMessage: (id: string, meta?: { text?: string; chatTitle?: string; timestamp?: string }) =>
+    api.delete(`/stocks/equity/whatsapp-feed/${encodeURIComponent(id)}`, { data: meta || {} }),
+  deleteWhatsAppMessagesBulk: (items: Array<string | { id: string; chatTitle?: string; timestamp?: string }>) =>
+    api.post('/stocks/equity/whatsapp-feed/delete-bulk', { items }),
   getTelegramStatus: () => api.get('/stocks/equity/telegram-status'),
   ingestTelegramText: (data: { text: string; group?: string; sender?: string; topicName?: string }) =>
     api.post('/stocks/equity/telegram-ingest', data),

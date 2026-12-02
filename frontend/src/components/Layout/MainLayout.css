@@ -12,7 +12,12 @@
   flex-direction: column;
   margin-left: 250px;
   min-width: 0; /* Prevents flexbox child from overflowing parent */
-  transition: margin-left 0.3s ease;
+  transition: margin-left 0.25s ease;
+}
+
+.main-layout.sidebar-collapsed .main-content {
+  margin-left: 0;
+  width: 100%;
 }
 
 .content-area {
