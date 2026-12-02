@@ -327,10 +327,13 @@ export const stocksAPI = {
     api.post('/stocks/portfolio/test-telegram', data),
   testWhatsappAlert: (data: { userId?: string; phone?: string }) =>
     api.post('/stocks/portfolio/test-whatsapp', data),
-  // User Favorites / Watchlist
+  // User Favorites / Watchlist & Excluded (De-Starred / Muted)
   getFavorites: (userId?: string) => api.get('/stocks/favorites', { params: userId ? { userId } : undefined }),
   toggleFavorite: (symbol: string, userId?: string) => api.post('/stocks/favorites/toggle', { symbol, userId }),
-  setFavorites: (favorites: string[], userId?: string) => api.post('/stocks/favorites', { favorites, userId })
+  setFavorites: (favorites: string[], userId?: string) => api.post('/stocks/favorites', { favorites, userId }),
+  getExcludedStocks: (userId?: string) => api.get('/stocks/excluded', { params: userId ? { userId } : undefined }),
+  toggleExcludedStock: (symbol: string, userId?: string) => api.post('/stocks/excluded/toggle', { symbol, userId }),
+  setExcludedStocks: (excludedStocks: string[], userId?: string) => api.post('/stocks/excluded', { excludedStocks, userId })
 };
 
 // IPO API
