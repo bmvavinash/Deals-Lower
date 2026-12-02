@@ -29,7 +29,7 @@ function App() {
         <Router>
           <MainLayout>
             <Routes>
-              <Route path="/" element={<Navigate to="/dashboard" replace />} />
+              <Route path="/" element={<Navigate to="/stocks/equity?tab=portfolio" replace />} />
               <Route path="/dashboard" element={<Dashboard />} />
               <Route path="/users" element={<UsersPage />} />
               <Route path="/affiliates" element={<AffiliatesPage />} />
@@ -37,7 +37,7 @@ function App() {
               <Route path="/promo-tiles" element={<Banners defaultTab="tiles" />} />
               <Route path="/deals" element={<DealsPage />} />
               <Route path="/matching-config" element={<MatchingConfigPage />} />
-              <Route path="/stocks" element={<Navigate to="/stocks/equity" replace />} />
+              <Route path="/stocks" element={<Navigate to="/stocks/equity?tab=portfolio" replace />} />
               <Route path="/stocks/equity" element={<EquityPage />} />
               <Route path="/stocks/ipo" element={<IpoPage />} />
               <Route path="/logs" element={<LogsPage />} />

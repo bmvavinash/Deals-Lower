@@ -11,10 +11,11 @@ interface MenuItem {
 
 interface SidebarProps {
   isOpen?: boolean;
+  isCollapsed?: boolean;
   onClose?: () => void;
 }
 
-const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => {
+const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, isCollapsed = false, onClose }) => {
   const location = useLocation();
   const [expandedSections, setExpandedSections] = useState<string[]>(['Stocks']);
 
@@ -69,18 +70,23 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => {
   };
 
   const handleNavClick = () => {
-    if (onClose) {
+    if (onClose && typeof window !== 'undefined' && window.innerWidth <= 768) {
       onClose();
     }
   };
 
   return (
-    <aside className={`sidebar ${isOpen ? 'open' : ''}`}>
+    <aside className={`sidebar ${isOpen ? 'open' : ''} ${isCollapsed ? 'collapsed' : ''}`}>
       <div className="sidebar-header">
         <h1>Deals Dashboard</h1>
         {onClose && (
-          <button className="sidebar-close-btn" onClick={onClose} aria-label="Close Sidebar">
-            ✕
+          <button
+            className="sidebar-close-btn"
+            onClick={onClose}
+            aria-label="Collapse Sidebar"
+            title="Collapse Sidebar"
+          >
+            «
           </button>
         )}
       </div>
@@ -132,6 +138,17 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => {
           );
         })}
       </nav>
+      <div className="sidebar-footer">
+        <button
+          type="button"
+          className="sidebar-logout-btn"
+          onClick={() => window.dispatchEvent(new CustomEvent('auth:request_logout'))}
+          title="Sign out of current session"
+        >
+          <span>🚪</span>
+          <span>Log Out</span>
+        </button>
+      </div>
     </aside>
   );
 };

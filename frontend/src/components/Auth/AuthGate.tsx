@@ -167,10 +167,15 @@ const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
 
     window.addEventListener('auth:session_expired', handleSessionExpired);
     window.addEventListener('auth:session_updated', handleSessionUpdated);
+    const handleLogoutEvent = () => {
+      handleLogout();
+    };
+    window.addEventListener('auth:request_logout', handleLogoutEvent);
 
     return () => {
       window.removeEventListener('auth:session_expired', handleSessionExpired);
       window.removeEventListener('auth:session_updated', handleSessionUpdated);
+      window.removeEventListener('auth:request_logout', handleLogoutEvent);
     };
   }, []);
 
@@ -441,6 +446,7 @@ const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
       setAdminSession(null);
       localStorage.removeItem('auth_bypass_user');
       setBypassUser(null);
+      localStorage.removeItem('auth_current_email');
       try {
         sessionStorage.removeItem("fb_redirect_initiated");
         localStorage.removeItem("fb_redirect_initiated");
@@ -481,21 +487,12 @@ const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
 
   if (isAuthenticated) {
     const currentAdminEmail = adminSession?.email || user?.email || bypassUser || ALLOWED_ADMIN_EMAILS[0];
-    return (
-      <>
-        <div className="admin-floating-pill" style={styles.floatingHeader}>
-          <span style={styles.userEmail} className="admin-email-text">
-            Admin: {currentAdminEmail}
-            {adminSession && <span style={styles.sessionTag}>(Verified Session)</span>}
-            {!isConfigured && isLocalhost() && !adminSession && <span style={styles.bypassTag}>(Local Bypass)</span>}
-          </span>
-          <button onClick={handleLogout} style={styles.logoutButton}>
-            Log Out
-          </button>
-        </div>
-        {children}
-      </>
-    );
+    try {
+      if (localStorage.getItem('auth_current_email') !== currentAdminEmail) {
+        localStorage.setItem('auth_current_email', currentAdminEmail);
+      }
+    } catch {}
+    return <>{children}</>;
   }
 
   // Render Login Card
