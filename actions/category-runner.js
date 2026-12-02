@@ -15,6 +15,10 @@ const { runBatch } = require('../dataSources/batchProductExtractor');
 const { executionTracker } = require('../services/executionTracker');
 const { githubActionLogger } = require('../services/githubActionLogger');
 const { categorySeedManager } = require('../services/categorySeedManager');
+const {
+  checkShouldSkipRecentRun,
+  isLocalDaemonOnline
+} = require('../services/executionFreshnessGuard');
 
 /**
  * Runner script to scrape products for a specific category across all platforms
@@ -26,6 +30,15 @@ async function main() {
   const actionName = `category-${CATEGORY.toLowerCase()}`;
   
   console.log(`[${new Date().toISOString()}] Starting category-runner for action: ${actionName} (isDryRun: ${isDryRun}, targetQuery: "${targetQuery || 'none'}")`);
+
+  // Skip GitHub Actions run cleanly if Local Daemon / Oracle already ran this category within the last hour
+  if (!isDryRun && !targetQuery) {
+    const skipCheck = await checkShouldSkipRecentRun({ actionName });
+    if (skipCheck.shouldSkip) {
+      console.log(`[${new Date().toISOString()}] ⏭️ SKIPPED: "${actionName}" already ran ${skipCheck.ageMinutes}m ago via [${skipCheck.runnerType}] (${skipCheck.hostname}) within the ${skipCheck.windowMinutes}m window (${skipCheck.reason}).`);
+      process.exit(0);
+    }
+  }
 
   // Resolve dynamic rotating seeds (or target query override) using auto store-count calibrated batch sizing
   const seedData = await categorySeedManager.getSeedsForCategory(CATEGORY, targetQuery);
@@ -79,35 +92,42 @@ async function main() {
     process.exit(0);
   }, timeoutMinutes * 60 * 1000);
 
-  // Automatically delegate protected stores (Flipkart & Ajio) to Oracle Cloud VM / commandsQueue
+  // Delegate protected stores (Flipkart & Ajio) to Oracle VM ONLY when Local Daemon is offline
+  // (Prevents recalling Local Daemon redundantly when it already sweeps all categories locally)
   if (seedData.excludedStores && seedData.excludedStores.length > 0) {
     try {
-      const admin = require('firebase-admin');
-      if (admin.apps.length > 0) {
-        const db = admin.database();
-        const queueRef = db.ref('commandsQueue');
-        const { selectPriorityTarget } = require('../services/executionPriorityService');
-        const sel = await selectPriorityTarget({ timeoutMs: 1500, notifyIfDaytimeLocalDown: true });
-        const chosenTarget = sel.target === 'local' ? 'local' : (sel.target === 'oracle' ? 'oracle' : 'all');
+      const localOnline = await isLocalDaemonOnline();
+      if (localOnline && process.env.ALLOW_GHA_LOCAL_RECALL !== 'true') {
+        console.log(`[${new Date().toISOString()}] ⏭️ Local Daemon is active; skipping commandsQueue delegation for ${CATEGORY} (${seedData.excludedStores.join(', ')}) to avoid recalling Local Daemon.`);
+      } else {
+        const admin = require('firebase-admin');
+        if (admin.apps.length > 0) {
+          const db = admin.database();
+          const queueRef = db.ref('commandsQueue');
+          const { selectPriorityTarget } = require('../services/executionPriorityService');
+          const sel = await selectPriorityTarget({ timeoutMs: 1500, notifyIfDaytimeLocalDown: true });
+          const chosenTarget = sel.target === 'oracle' ? 'oracle' : 'all';
 
-        const newCmdRef = queueRef.push();
-        const queuePayload = {
-          id: newCmdRef.key,
-          name: `Protected Store Scrape: ${CATEGORY} (${seedData.excludedStores.join(', ')})`,
-          command: `node scripts/runBatchProducts.js "website" "${CATEGORY}"`,
-          target: chosenTarget,
-          targetDaemon: chosenTarget,
-          status: 'pending',
-          role: 'bulk',
-          source: 'github-actions-delegation',
-          category: CATEGORY,
-          selectedQueries,
-          excludedStores: seedData.excludedStores,
-          createdAt: new Date().toISOString(),
-          notes: `GitHub Actions delegated Flipkart/Ajio -> priority target: ${chosenTarget} (${sel.reason}).`
-        };
-        await newCmdRef.set(queuePayload);
-        console.log(`[${new Date().toISOString()}] Delegated protected stores (${seedData.excludedStores.join(', ')}) to [${chosenTarget.toUpperCase()}] (commandsQueue ID: ${newCmdRef.key})`);
+          const newCmdRef = queueRef.push();
+          const oraclePayload = {
+            id: newCmdRef.key,
+            name: `Protected Store Scrape: ${CATEGORY} (${seedData.excludedStores.join(', ')})`,
+            command: `node scripts/runBatchProducts.js "website" "${CATEGORY}"`,
+            target: chosenTarget,
+            targetDaemon: chosenTarget,
+            suppressLocalRecall: true,
+            status: 'pending',
+            role: 'bulk',
+            source: 'github-actions-delegation',
+            category: CATEGORY,
+            selectedQueries,
+            excludedStores: seedData.excludedStores,
+            createdAt: new Date().toISOString(),
+            notes: `GitHub Actions delegated Flipkart/Ajio -> Oracle/fallback target: ${chosenTarget} (${sel.reason}).`
+          };
+          await newCmdRef.set(oraclePayload);
+          console.log(`[${new Date().toISOString()}] Delegated protected stores (${seedData.excludedStores.join(', ')}) to [${chosenTarget.toUpperCase()}] (commandsQueue ID: ${newCmdRef.key})`);
+        }
       }
     } catch (delErr) {
       console.warn('Failed to enqueue protected store delegation to commandsQueue:', delErr.message);

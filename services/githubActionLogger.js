@@ -2,6 +2,10 @@
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
 const admin = require('firebase-admin');
 const { getModuleLogger } = require('../logger/logger');
+const {
+  markExecutionFresh,
+  isLocalDaemonOnline
+} = require('./executionFreshnessGuard');
 
 const logger = getModuleLogger('githubActionLogger');
 
@@ -108,43 +112,57 @@ class GithubActionLogger {
           id: `gha_${actionName}_${Date.now()}`
         });
 
-        // 3. Fallback: Enqueue missed items with Priority: Local Daemon (Day) -> Oracle (Night/Overdue/Issue)
+        // 3. Fallback: Enqueue missed items to Oracle only when Local Daemon is offline (avoid recalling Local Daemon)
         if (failedItems.length > 0) {
           const missedUrls = failedItems.map(item => typeof item === 'string' ? item : (item.url || item.productUrl)).filter(Boolean);
           if (missedUrls.length > 0) {
-            let targetDaemon = 'local';
-            try {
-              const { selectPriorityTarget } = require('./executionPriorityService');
-              const sel = await selectPriorityTarget({ timeoutMs: 1500, notifyIfDaytimeLocalDown: true });
-              targetDaemon = sel.target === 'oracle' ? 'oracle' : (sel.target === 'local' ? 'local' : 'all');
-            } catch (_) {}
+            const localOnline = await isLocalDaemonOnline({ db });
+            if (localOnline && process.env.ALLOW_GHA_LOCAL_RECALL !== 'true') {
+              logger.info(`[LOCAL DAEMON ACTIVE] Skipping GHA commandsQueue recovery enqueue for ${actionName} (${missedUrls.length} items) to avoid recalling Local Daemon.`);
+            } else {
+              let targetDaemon = 'oracle';
+              try {
+                const { selectPriorityTarget } = require('./executionPriorityService');
+                const sel = await selectPriorityTarget({ timeoutMs: 1500, notifyIfDaytimeLocalDown: true });
+                targetDaemon = sel.target === 'oracle' ? 'oracle' : 'all';
+              } catch (_) {}
 
-            const queueRef = db.ref('commandsQueue');
-            const newCmdRef = queueRef.push();
-            const cmdPayload = {
-              id: newCmdRef.key,
-              name: `Recover Missed Products: ${actionName}`,
-              command: `node scripts/processMissedProducts.js "${actionName}" "${newCmdRef.key}"`,
-              status: 'pending',
-              role: 'bulk',
-              targetDaemon,
-              source: 'github-actions-fallback',
-              actionName,
-              createdAt: completedAt,
-              missedUrls: missedUrls.slice(0, 50),
-              count: missedUrls.length,
-              notes: `Enqueued by GitHub Actions ${actionName} -> priority target: ${targetDaemon} (${missedUrls.length} missed items).`
-            };
-            await newCmdRef.set(cmdPayload);
-            logger.info(`[DAEMON FALLBACK] Enqueued ${missedUrls.length} missed items to commandsQueue (targetDaemon=${targetDaemon})`, {
-              commandId: newCmdRef.key
-            });
+              const queueRef = db.ref('commandsQueue');
+              const newCmdRef = queueRef.push();
+              const cmdPayload = {
+                id: newCmdRef.key,
+                name: `Recover Missed Products: ${actionName}`,
+                command: `node scripts/processMissedProducts.js "${actionName}" "${newCmdRef.key}"`,
+                status: 'pending',
+                role: 'bulk',
+                targetDaemon,
+                suppressLocalRecall: true,
+                source: 'github-actions-fallback',
+                actionName,
+                createdAt: completedAt,
+                missedUrls: missedUrls.slice(0, 50),
+                count: missedUrls.length,
+                notes: `Enqueued by GitHub Actions ${actionName} -> Oracle/fallback (${targetDaemon}, ${missedUrls.length} missed items).`
+              };
+              await newCmdRef.set(cmdPayload);
+              logger.info(`[ORACLE FALLBACK] Enqueued ${missedUrls.length} missed items to commandsQueue (targetDaemon=${targetDaemon})`, {
+                commandId: newCmdRef.key
+              });
+            }
           }
         }
       } catch (dbErr) {
         logger.warn(`Failed to record action completion in Firebase: ${actionName}`, { error: dbErr.message });
       }
     }
+
+    await markExecutionFresh({
+      db,
+      actionName,
+      runnerType: 'github-actions',
+      success: true,
+      meta: { extracted: summary.extracted || summary.count || 0 }
+    });
 
     return actionData;
   }
@@ -178,39 +196,53 @@ class GithubActionLogger {
           id: `gha_fail_${actionName}_${Date.now()}`
         });
 
-        // Enqueue fallback if items available (Daytime Local -> Nighttime/Failover Oracle)
+        // Enqueue fallback to Oracle only when Local Daemon is offline
         if (failedItems.length > 0) {
           const missedUrls = failedItems.map(item => typeof item === 'string' ? item : (item.url || item.productUrl)).filter(Boolean);
           if (missedUrls.length > 0) {
-            let targetDaemon = 'local';
-            try {
-              const { selectPriorityTarget } = require('./executionPriorityService');
-              const sel = await selectPriorityTarget({ timeoutMs: 1500, notifyIfDaytimeLocalDown: true });
-              targetDaemon = sel.target === 'oracle' ? 'oracle' : (sel.target === 'local' ? 'local' : 'all');
-            } catch (_) {}
+            const localOnline = await isLocalDaemonOnline({ db });
+            if (localOnline && process.env.ALLOW_GHA_LOCAL_RECALL !== 'true') {
+              logger.info(`[LOCAL DAEMON ACTIVE] Skipping failure recovery enqueue for ${actionName} to avoid recalling Local Daemon.`);
+            } else {
+              let targetDaemon = 'oracle';
+              try {
+                const { selectPriorityTarget } = require('./executionPriorityService');
+                const sel = await selectPriorityTarget({ timeoutMs: 1500, notifyIfDaytimeLocalDown: true });
+                targetDaemon = sel.target === 'oracle' ? 'oracle' : 'all';
+              } catch (_) {}
 
-            const queueRef = db.ref('commandsQueue');
-            const newCmdRef = queueRef.push();
-            await newCmdRef.set({
-              id: newCmdRef.key,
-              name: `Recover Failed Action: ${actionName}`,
-              command: `node scripts/processMissedProducts.js "${actionName}" "${newCmdRef.key}"`,
-              status: 'pending',
-              role: 'bulk',
-              targetDaemon,
-              source: 'github-actions-fallback',
-              actionName,
-              createdAt: completedAt,
-              missedUrls: missedUrls.slice(0, 50),
-              count: missedUrls.length,
-              notes: `Enqueued after action failure (${error.message || error}) -> targetDaemon=${targetDaemon}`
-            });
+              const queueRef = db.ref('commandsQueue');
+              const newCmdRef = queueRef.push();
+              await newCmdRef.set({
+                id: newCmdRef.key,
+                name: `Recover Failed Action: ${actionName}`,
+                command: `node scripts/processMissedProducts.js "${actionName}" "${newCmdRef.key}"`,
+                status: 'pending',
+                role: 'bulk',
+                targetDaemon,
+                suppressLocalRecall: true,
+                source: 'github-actions-fallback',
+                actionName,
+                createdAt: completedAt,
+                missedUrls: missedUrls.slice(0, 50),
+                count: missedUrls.length,
+                notes: `Enqueued after action failure (${error.message || error}) -> Oracle/fallback (${targetDaemon})`
+              });
+            }
           }
         }
       } catch (dbErr) {
         logger.warn(`Failed to record failure in Firebase for ${actionName}`, { error: dbErr.message });
       }
     }
+
+    await markExecutionFresh({
+      db,
+      actionName,
+      runnerType: 'github-actions',
+      success: false,
+      meta: { error: error.message || String(error) }
+    });
 
     return actionData;
   }

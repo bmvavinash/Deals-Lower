@@ -512,7 +512,8 @@ async function tryDelegateGhaTask({
   role = 'all',
   timeoutMinutes = 30,
   claimOverdueMs = 45000,
-  allowDelegation = true
+  allowDelegation = true,
+  allowLocalRecall = false
 } = {}) {
   const isCI = process.env.CI === 'true' || process.env.GITHUB_ACTIONS === 'true';
   const skipDelegation = process.env.SKIP_DELEGATION === 'true' || process.argv.includes('--direct') || !allowDelegation;
@@ -537,6 +538,19 @@ async function tryDelegateGhaTask({
     return { delegated: false, fallbackReason: selection.reason, selection };
   }
 
+  // Never recall Local Daemon from scheduled GHA workflows when Local runs independently
+  let resolvedTarget = selection.target;
+  let suppressLocalRecall = !allowLocalRecall && process.env.ALLOW_GHA_LOCAL_RECALL !== 'true';
+  if (suppressLocalRecall && resolvedTarget === 'local') {
+    if (selection.health?.oracle?.alive) {
+      logger.info(`[GHA PRIORITY] Local Daemon runs independently; routing "${actionName}" to [ORACLE] instead of recalling Local.`);
+      resolvedTarget = 'oracle';
+    } else {
+      logger.info(`[GHA PRIORITY] Local Daemon is active and runs independently; executing "${actionName}" directly in GHA instead of recalling Local.`);
+      return { delegated: false, fallbackReason: 'suppress_local_recall_direct_gha', selection };
+    }
+  }
+
   const queueRef = db.ref('commandsQueue');
   const cmdRef = queueRef.push();
   const cmdKey = cmdRef.key;
@@ -551,7 +565,8 @@ async function tryDelegateGhaTask({
       SKIP_DELEGATION: 'true'
     },
     role,
-    targetDaemon: selection.target,
+    targetDaemon: resolvedTarget,
+    suppressLocalRecall,
     priorityPolicy: selection.schedule.isDaytimeIST ? 'local->oracle->render' : 'oracle->render',
     source: 'github-actions-priority',
     triggeredBy: 'github-actions',
@@ -564,7 +579,7 @@ async function tryDelegateGhaTask({
 
   try {
     await cmdRef.set(cmdPayload);
-    logger.info(`[GHA PRIORITY] Enqueued "${actionName}" (${cmdKey}) -> Priority Target: [${selection.target.toUpperCase()}] (${selection.reason})`);
+    logger.info(`[GHA PRIORITY] Enqueued "${actionName}" (${cmdKey}) -> Target: [${resolvedTarget.toUpperCase()}] (${selection.reason})`);
   } catch (pushErr) {
     logger.warn(`[GHA PRIORITY] Failed to enqueue ${actionName}, running directly in GHA:`, { error: pushErr.message });
     return { delegated: false, fallbackReason: `enqueue_error: ${pushErr.message}` };
@@ -573,7 +588,7 @@ async function tryDelegateGhaTask({
   const pollIntervalMs = 5000;
   const maxExecutionWaitMs = Math.max(5, timeoutMinutes - 3) * 60 * 1000;
   const startTime = Date.now();
-  let currentTarget = selection.target;
+  let currentTarget = resolvedTarget;
   let phaseAssignedAt = Date.now();
   let oracleTried = currentTarget === 'oracle';
 

@@ -13,21 +13,33 @@ const fs = require('fs');
 const path = require('path');
 const { scrapeAmazonPromoCards } = require('../scripts/scrapeAmazonPromoCards');
 const { executionTracker } = require('../services/executionTracker');
+const {
+  checkShouldSkipRecentRun,
+  markExecutionFresh
+} = require('../services/executionFreshnessGuard');
 
 /**
  * GitHub Actions Runner to scrape Amazon promotional cards and store in Firebase & JSON
  */
 async function main() {
+  const actionName = 'amazon-promo-cards-fetch';
   console.log(`[${new Date().toISOString()}] 🎯 Starting amazon-promo-cards-runner...`);
+
+  const skipCheck = await checkShouldSkipRecentRun({ actionName });
+  if (skipCheck.shouldSkip) {
+    console.log(`[${new Date().toISOString()}] ⏭️ SKIPPED: "${actionName}" already ran ${skipCheck.ageMinutes}m ago via [${skipCheck.runnerType}] (${skipCheck.hostname}) within the ${skipCheck.windowMinutes}m window (${skipCheck.reason}).`);
+    process.exit(0);
+  }
 
   try {
     const { tryDelegateGhaTask } = require('../services/executionPriorityService');
     const delegation = await tryDelegateGhaTask({
-      actionName: 'amazon-promo-cards-fetch',
+      actionName,
       command: 'node actions/amazon-promo-cards-runner.js --direct',
       role: 'promoCards',
       timeoutMinutes: 15,
-      claimOverdueMs: 45000
+      claimOverdueMs: 45000,
+      allowLocalRecall: false
     });
     if (delegation.delegated) {
       console.log(`[${new Date().toISOString()}] ✅ Promo cards runner completed via priority daemon [${delegation.target}].`);
@@ -110,11 +122,13 @@ async function main() {
       }
     } catch (e) {}
 
+    await markExecutionFresh({ actionName, success: true, meta: { count: cards?.length || 0 } });
     console.log(`[${new Date().toISOString()}] 🎉 Amazon promo cards runner completed successfully.`);
     clearTimeout(timeoutId);
     process.exit(0);
   } catch (error) {
     console.error(`[${new Date().toISOString()}] ❌ ERROR in amazon-promo-cards-runner:`, error);
+    await markExecutionFresh({ actionName, success: false, meta: { error: error.message } });
     try {
       const { notifyNotificationFailure } = require('../services/notificationFailureAlertService');
       await notifyNotificationFailure({

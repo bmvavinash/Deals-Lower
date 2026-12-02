@@ -1,6 +1,7 @@
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
 const { runBatch } = require('../dataSources/batchProductExtractor');
 const { getModuleLogger } = require('../logger/logger');
+const { markExecutionFresh } = require('../services/executionFreshnessGuard');
 const fs = require('fs');
 const path = require('path');
 
@@ -161,6 +162,7 @@ async function main() {
 			for (const job of pageJobs) {
 				if (!jobsByCategory[job.categoryKey]) {
 					jobsByCategory[job.categoryKey] = {
+						categoryId: job.categoryId,
 						categoryKey: job.categoryKey,
 						categoryName: job.categoryName,
 						subcategoryName: job.subcategoryName,
@@ -173,6 +175,17 @@ async function main() {
 					if (url) {
 						jobsByCategory[job.categoryKey].seeds.push(url);
 					}
+				}
+			}
+
+			// Track subcategories per top-level category so we only mark category-${id} fresh once all its Page 1 jobs complete
+			const catStats = {};
+			for (const batch of Object.values(jobsByCategory)) {
+				if (batch.seeds.length === 0) continue;
+				const cid = batch.categoryId;
+				if (cid) {
+					if (!catStats[cid]) catStats[cid] = { total: 0, succeeded: 0 };
+					catStats[cid].total++;
 				}
 			}
 
@@ -192,12 +205,26 @@ async function main() {
 					totalStored += result.totalStored || 0;
 
 					logger.info(`✅ [Page ${page}] Completed ${catKey}: ${result.totalExtracted || 0} extracted, ${result.totalStored || 0} stored`);
+					if (batch.categoryId && catStats[batch.categoryId]) {
+						catStats[batch.categoryId].succeeded++;
+						if (page === 1 && catStats[batch.categoryId].succeeded === catStats[batch.categoryId].total) {
+							await markExecutionFresh({
+								keys: [`category-${batch.categoryId}`],
+								success: true,
+								meta: { category: batch.categoryId, page }
+							});
+						}
+					}
 				} catch (batchErr) {
 					logger.error(`❌ [Page ${page}] Failed ${catKey}`, { error: batchErr.message });
 				}
 			}
 
 			logger.info(`=================== FINISHED PAGE ${page} SWEEP ===================`);
+		}
+
+		if (!categoryKey) {
+			await markExecutionFresh({ keys: ['bulk_updates'], success: true, meta: { totalExtracted, totalStored } });
 		}
 
 		console.log('\n✅ Category-First Breadth-First Batch Extraction Complete');

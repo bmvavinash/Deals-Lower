@@ -71,7 +71,8 @@ async function main() {
       env: { DEAL_URL, CHAT_ID: CHAT_ID || '', MESSAGE_ID: MESSAGE_ID || '' },
       role: 'bot',
       timeoutMinutes: 10,
-      claimOverdueMs: 25000
+      claimOverdueMs: 25000,
+      allowLocalRecall: true
     });
     if (delegation.delegated) {
       console.log(`[${new Date().toISOString()}] ✅ Hot deals runner completed via priority daemon [${delegation.target}].`);

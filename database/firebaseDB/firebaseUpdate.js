@@ -322,14 +322,14 @@ async function updateProduct(productCode, updatedData, access_token="", env="sta
           diff.productNumber = await getOrCreateProductNumber(productCode, existingProductData);
         } catch (_) {}
       }
-      if(diff.date == existingProductData.date){
-        if(!constants.updateTodayDeals) {
-          logger.info("DB Found : Updated Product today hence not posting !" , { functionName: 'updateProduct' });
-          return { status: 301, message: productStatus.PRODUCT_POSTED_TODAY };
-
-        }
-        // return { status: 301, message: productStatus.PRODUCT_POSTED_TODAY };
-      }
+      // Disabled same-day skip logic so products can be updated/retriggered multiple times per day
+      // if(diff.date == existingProductData.date){
+      //   if(!constants.updateTodayDeals) {
+      //     logger.info("DB Found : Updated Product today hence not posting !" , { functionName: 'updateProduct' });
+      //     return { status: 301, message: productStatus.PRODUCT_POSTED_TODAY };
+      //   }
+      //   // return { status: 301, message: productStatus.PRODUCT_POSTED_TODAY };
+      // }
 
       // If items exist in updatedData, merge the arrays
       if (updatedData.items) {

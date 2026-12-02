@@ -64,13 +64,13 @@ async function getProductDetails(driver, link, text = "", len = 0, access_token 
     const { getCode, storeType } = storeMap[storeKey];
     productCode = getCode(link);
 
-    // Check if product was updated today or exists in all deals
-    if (todayData.hasOwnProperty(productCode)) {
-      if(!constants.updateTodayDeals) {
-        logger.info("Updated Product today hence skipping the flow !" , { functionName: 'getProductDetails' });
-        return productStatus.PRODUCT_POSTED_TODAY;
-      }
-    }
+    // Disabled same-day skip logic so products stay updated across multiple runs per day
+    // if (todayData.hasOwnProperty(productCode)) {
+    //   if(!constants.updateTodayDeals) {
+    //     logger.info("Updated Product today hence skipping the flow !" , { functionName: 'getProductDetails' });
+    //     return productStatus.PRODUCT_POSTED_TODAY;
+    //   }
+    // }
     if (data.hasOwnProperty(productCode)) {
       logger.info("Product Key exists!" , { functionName: 'getProductDetails' });
       keyExist = true;
@@ -283,12 +283,8 @@ async function getProductDetails(driver, link, text = "", len = 0, access_token 
           }
         }
       } else if (postflag.status == 301) {
-        if(!constants.updateTodayDeals) {
-          postflag = false;
-          postStatus = productStatus.PRODUCT_POSTED_TODAY;
-        } else {
-          postStatus = productStatus.PRODUCT_UPDATED_TODAY;
-        }
+        // Same-day skip disabled: keep postStatus as updated today without suppressing updates
+        postStatus = productStatus.PRODUCT_UPDATED_TODAY;
       } else {
         access_token = await getAccessToken(env);
         console.log("Regenerating access token");

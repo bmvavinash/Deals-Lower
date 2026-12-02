@@ -8,6 +8,7 @@ const bannerDB = require('../database/firebaseDB/bannerDB');
 const { executionTracker } = require('../services/executionTracker');
 const { githubActionLogger } = require('../services/githubActionLogger');
 const { notifyNotificationFailure } = require('../services/notificationFailureAlertService');
+const { checkShouldSkipRecentRun } = require('../services/executionFreshnessGuard');
 
 /**
  * Runner script to extract banners from all platform homepages and store in Firebase,
@@ -17,6 +18,12 @@ async function main() {
   const actionName = 'banners-fetch';
   console.log(`[${new Date().toISOString()}] Starting banners-runner...`);
 
+  const skipCheck = await checkShouldSkipRecentRun({ actionName });
+  if (skipCheck.shouldSkip) {
+    console.log(`[${new Date().toISOString()}] ⏭️ SKIPPED: "${actionName}" already ran ${skipCheck.ageMinutes}m ago via [${skipCheck.runnerType}] (${skipCheck.hostname}) within the ${skipCheck.windowMinutes}m window (${skipCheck.reason}).`);
+    process.exit(0);
+  }
+
   try {
     const { tryDelegateGhaTask } = require('../services/executionPriorityService');
     const delegation = await tryDelegateGhaTask({
@@ -24,7 +31,8 @@ async function main() {
       command: 'node actions/banners-runner.js --direct',
       role: 'banners',
       timeoutMinutes: 15,
-      claimOverdueMs: 45000
+      claimOverdueMs: 45000,
+      allowLocalRecall: false
     });
     if (delegation.delegated) {
       console.log(`[${new Date().toISOString()}] ✅ Banners runner completed via priority daemon [${delegation.target}].`);

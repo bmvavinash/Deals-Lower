@@ -17,6 +17,7 @@ const path = require('path');
 const { exec } = require('child_process');
 const constants = require('../config/constants');
 const { getModuleLogger } = require('../logger/logger');
+const { markExecutionFresh } = require('./executionFreshnessGuard');
 
 const logger = getModuleLogger('distributed-scheduler');
 
@@ -361,7 +362,7 @@ async function completeScheduledTask({ db, taskId, instanceId, daemonType, succe
       logger.warn('Failed to record scheduledTaskHistory entry:', hErr.message);
     }
 
-    // Also update legacy cron lock for backward compatibility
+    // Also update legacy cron lock & 1-hour freshness guard for GitHub Actions deduplication
     const legacyKey = taskId.toLowerCase().replace(/[^a-z0-9_-]/g, '_');
     await db.ref(`cron_locks/${legacyKey}`).set({
       lockedBy: instanceId,
@@ -369,6 +370,14 @@ async function completeScheduledTask({ db, taskId, instanceId, daemonType, succe
       lockedAt: new Date().toISOString(),
       lockedUntil: nextRunAt
     }).catch(() => {});
+
+    await markExecutionFresh({
+      db,
+      keys: [taskId, legacyKey],
+      runnerType: daemonType,
+      success,
+      meta: { durationMs, instanceId }
+    });
 
     logger.info(`✅ [TASK COMPLETED] "${task.name || taskId}" finished on [${daemonType.toUpperCase()}] (${durationMs}ms). Next run scheduled at: ${new Date(nextRunAt).toISOString()}`);
   } catch (err) {

@@ -19,6 +19,10 @@ const {
 } = require('../services/slotDealsNotificationService');
 const { notifyNotificationFailure } = require('../services/notificationFailureAlertService');
 const {
+  checkShouldSkipRecentRun,
+  markExecutionFresh
+} = require('../services/executionFreshnessGuard');
+const {
   getISTDateString,
   getISTHour,
   normalizeSlotName,
@@ -66,6 +70,7 @@ async function recordScheduledTaskCompletion() {
         nextRunAt: now + (15 * 60 * 1000)
       });
     }
+    await markExecutionFresh({ actionName: 'slot-deals-notifier', success: true });
   } catch (_) {}
 }
 
@@ -73,6 +78,14 @@ async function main() {
   const options = parseArgs();
   const todayIST = options.date || getISTDateString();
   const requestedSlot = (options.slot || 'all').trim();
+
+  if (requestedSlot.toLowerCase() === 'all' && !options.force) {
+    const skipCheck = await checkShouldSkipRecentRun({ actionName: 'slot-deals-notifier' });
+    if (skipCheck.shouldSkip) {
+      console.log(`[${new Date().toISOString()}] ⏭️ SKIPPED: "slot-deals-notifier" already ran ${skipCheck.ageMinutes}m ago via [${skipCheck.runnerType}] (${skipCheck.hostname}) within the ${skipCheck.windowMinutes}m window (${skipCheck.reason}).`);
+      process.exit(0);
+    }
+  }
 
   try {
     const { tryDelegateGhaTask } = require('../services/executionPriorityService');
@@ -86,7 +99,8 @@ async function main() {
       },
       role: 'bot',
       timeoutMinutes: 12,
-      claimOverdueMs: 30000
+      claimOverdueMs: 30000,
+      allowLocalRecall: false
     });
     if (delegation.delegated) {
       console.log(`[${new Date().toISOString()}] ✅ Slot deals notifier completed via priority daemon [${delegation.target}].`);

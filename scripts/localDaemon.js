@@ -31,6 +31,7 @@ const {
   checkAndClaimScheduledTask,
   executeTask
 } = require('../services/distributedSchedulerService');
+const { markExecutionFresh } = require('../services/executionFreshnessGuard');
 
 const logger = getModuleLogger('local-daemon');
 
@@ -269,6 +270,10 @@ function startCommandListener() {
         logger.info(`Command ${key} strictly requires local Chrome (9222), skipping for ${daemonType}.`);
         return resolve();
       }
+      if (freshVal.suppressLocalRecall === true && daemonType === 'local') {
+        logger.info(`⏭️ Command ${key} has suppressLocalRecall=true (GHA fallback); skipping on Local Daemon to prevent duplicate recall.`);
+        return resolve();
+      }
       if (currentTarget !== 'all' && currentTarget !== daemonType && !isOverduePending) {
         logger.info(`Command ${key} is prioritized for ${currentTarget} (grace ${Math.round(claimGraceMs / 1000)}s), skipping for ${daemonType}.`);
         return resolve();
@@ -484,6 +489,10 @@ function startCommandListener() {
     }
 
     // 3. Filter command by targetDaemon with priority claim-grace & overdue auto-adoption
+    if (commandData.suppressLocalRecall === true && daemonType === 'local') {
+      logger.debug(`Skipping command ${commandData.id || key} (suppressLocalRecall=true on Local Daemon).`);
+      return;
+    }
     const target = commandData.targetDaemon || 'all';
     const claimGraceMs = Number(commandData.claimOverdueMs) || (isInteractive ? 20000 : 45000);
     const isOverduePending = commandData.status === 'pending' && ((now - createdAt) > claimGraceMs);
@@ -657,6 +666,14 @@ function rescheduleJobs(schedulerConfig) {
         lastSuccess: !error,
         lastError: error ? error.message : null,
         nextRunAt: Date.now() + lockTtlMs
+      }).catch(() => {});
+
+      markExecutionFresh({
+        db,
+        keys: [lockKey],
+        runnerType: daemonType,
+        success: !error,
+        meta: { durationMs, instanceId }
       }).catch(() => {});
 
       if (error) {

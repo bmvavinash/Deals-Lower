@@ -8,6 +8,7 @@ require('./setup-firebase');
 const { favoritesNotificationService } = require('../services/favoritesNotificationService');
 const { executionTracker } = require('../services/executionTracker');
 const { githubActionLogger } = require('../services/githubActionLogger');
+const { checkShouldSkipRecentRun } = require('../services/executionFreshnessGuard');
 
 /**
  * Runner script to check user favorites against current deals and send notifications
@@ -16,6 +17,12 @@ async function main() {
   const actionName = 'favorites-check';
   console.log(`[${new Date().toISOString()}] Starting favorites-runner...`);
 
+  const skipCheck = await checkShouldSkipRecentRun({ actionName });
+  if (skipCheck.shouldSkip) {
+    console.log(`[${new Date().toISOString()}] ⏭️ SKIPPED: "${actionName}" already ran ${skipCheck.ageMinutes}m ago via [${skipCheck.runnerType}] (${skipCheck.hostname}) within the ${skipCheck.windowMinutes}m window (${skipCheck.reason}).`);
+    process.exit(0);
+  }
+
   try {
     const { tryDelegateGhaTask } = require('../services/executionPriorityService');
     const delegation = await tryDelegateGhaTask({
@@ -23,7 +30,8 @@ async function main() {
       command: 'node actions/favorites-runner.js --direct',
       role: 'favorites',
       timeoutMinutes: 10,
-      claimOverdueMs: 45000
+      claimOverdueMs: 45000,
+      allowLocalRecall: false
     });
     if (delegation.delegated) {
       console.log(`[${new Date().toISOString()}] ✅ Favorites runner completed via priority daemon [${delegation.target}].`);
