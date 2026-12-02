@@ -217,8 +217,17 @@ const EquityPage: React.FC = () => {
   const [autoRefreshIntervalSec, setAutoRefreshIntervalSec] = useState<number>(15);
   const [lastRefreshedAt, setLastRefreshedAt] = useState<Date>(new Date());
 
-  // Navigation tab & search
-  const [activeTab, setActiveTab] = useState<'all' | 'buy' | 'sell' | 'actionable' | 'alerts' | 'whatsapp' | 'clarifications' | 'portfolio'>('all');
+  // Navigation tab & search (defaults to 'portfolio' unless explicit ?tab=... is passed)
+  const [activeTab, setActiveTab] = useState<'all' | 'buy' | 'sell' | 'actionable' | 'alerts' | 'whatsapp' | 'clarifications' | 'portfolio'>(() => {
+    try {
+      const tabParam = new URLSearchParams(window.location.search).get('tab');
+      const valid = ['all', 'buy', 'sell', 'actionable', 'alerts', 'whatsapp', 'clarifications', 'portfolio'];
+      if (tabParam && valid.includes(tabParam)) {
+        return tabParam as any;
+      }
+    } catch {}
+    return 'portfolio';
+  });
   const [searchQuery, setSearchQuery] = useState('');
 
   // User Portfolio & Strategy Alerts state (initialized with offline cache / static snapshot)
@@ -417,6 +426,12 @@ const EquityPage: React.FC = () => {
   const [manualForwardText, setManualForwardText] = useState<string>('');
   const [manualForwardGroup, setManualForwardGroup] = useState<string>('SOIC 3yr Research (Telegram Fwd)');
   const [isSubmittingForward, setIsSubmittingForward] = useState<boolean>(false);
+  const [deletingWaId, setDeletingWaId] = useState<string | null>(null);
+  const [showDuplicatesReview, setShowDuplicatesReview] = useState<boolean>(false);
+  const [dupReport, setDupReport] = useState<any>(null);
+  const [isLoadingDups, setIsLoadingDups] = useState<boolean>(false);
+  const [selectedDupIds, setSelectedDupIds] = useState<Record<string, boolean>>({});
+  const [isDeletingBulkDups, setIsDeletingBulkDups] = useState<boolean>(false);
   const [showImportMenu, setShowImportMenu] = useState<boolean>(false);
   const excelFileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -2495,6 +2510,73 @@ const EquityPage: React.FC = () => {
     }
   };
 
+  const handleDeleteWhatsAppMessage = async (msg: WhatsAppFeedItem) => {
+    setDeletingWaId(msg.id);
+    try {
+      await stocksAPI.deleteWhatsAppMessage(msg.id, {
+        text: msg.text,
+        chatTitle: msg.chatTitle || msg.source,
+        timestamp: msg.timestamp
+      });
+      setWhatsappFeed(prev => prev.filter(m => m.id !== msg.id));
+      setBannerNotice({
+        type: 'success',
+        text: `🗑️ Deleted message from ${normalizeWaGroupName(msg)}.`
+      });
+    } catch (err: any) {
+      setBannerNotice({ type: 'error', text: `Failed to delete message: ${err.response?.data?.error || err.message}` });
+    } finally {
+      setDeletingWaId(null);
+    }
+  };
+
+  const handleScanWhatsAppDuplicates = async () => {
+    setShowDuplicatesReview(true);
+    setIsLoadingDups(true);
+    try {
+      const res = await stocksAPI.getWhatsAppDuplicates();
+      if (res.data?.success && res.data.data) {
+        const rep = res.data.data;
+        setDupReport(rep);
+        const preChecked: Record<string, boolean> = {};
+        (rep.duplicateGroups || []).forEach((g: any) => {
+          (g.duplicates || []).forEach((d: any) => {
+            if (d?.id) preChecked[d.id] = true;
+          });
+        });
+        setSelectedDupIds(preChecked);
+      }
+    } catch (err: any) {
+      setBannerNotice({ type: 'error', text: `Duplicate scan failed: ${err.response?.data?.error || err.message}` });
+    } finally {
+      setIsLoadingDups(false);
+    }
+  };
+
+  const handleDeleteSelectedDuplicates = async () => {
+    const idsToDelete = Object.keys(selectedDupIds).filter(id => selectedDupIds[id]);
+    if (idsToDelete.length === 0) {
+      alert('Select at least one duplicate or wrong message to delete.');
+      return;
+    }
+    setIsDeletingBulkDups(true);
+    try {
+      const res = await stocksAPI.deleteWhatsAppMessagesBulk(idsToDelete);
+      const count = res.data?.data?.deletedCount ?? idsToDelete.length;
+      const deletedSet = new Set(idsToDelete);
+      setWhatsappFeed(prev => prev.filter(m => !deletedSet.has(m.id)));
+      setBannerNotice({
+        type: 'success',
+        text: `🧹 Deleted ${count} selected duplicate / wrong WhatsApp message(s).`
+      });
+      await handleScanWhatsAppDuplicates();
+    } catch (err: any) {
+      setBannerNotice({ type: 'error', text: `Bulk delete failed: ${err.response?.data?.error || err.message}` });
+    } finally {
+      setIsDeletingBulkDups(false);
+    }
+  };
+
   const filteredWhatsappFeed = whatsappFeed.filter((item) => {
     const grp = normalizeWaGroupName(item);
     if (whatsappGroupFilter !== 'all' && grp !== whatsappGroupFilter) return false;
@@ -3689,6 +3771,15 @@ const EquityPage: React.FC = () => {
               <button
                 type="button"
                 className="btn-outline"
+                style={{ fontSize: '12px', padding: '5px 10px', borderColor: showDuplicatesReview ? '#d97706' : '#f59e0b', color: '#92400e', background: showDuplicatesReview ? '#fef3c7' : '#fffbeb', fontWeight: 600 }}
+                onClick={() => showDuplicatesReview ? setShowDuplicatesReview(false) : handleScanWhatsAppDuplicates()}
+                title="Scan for duplicate, cross-posted, and wrong/personal chat messages to review and delete"
+              >
+                {isLoadingDups ? '⏳ Scanning...' : (showDuplicatesReview ? '✕ Close Duplicate Review' : '🔍 Suggest Duplicates')}
+              </button>
+              <button
+                type="button"
+                className="btn-outline"
                 style={{ fontSize: '12px', padding: '5px 10px' }}
                 onClick={() => setShowManualForwardBox(prev => !prev)}
                 title="Manually paste/forward a WhatsApp message when Chrome 9223 is unavailable"
@@ -3734,6 +3825,128 @@ const EquityPage: React.FC = () => {
               <span>
                 ⚠️ <strong>WhatsApp 9223 Session Disconnected:</strong> Displaying existing stored messages &amp; signals across groups ({whatsappFeed.length} messages loaded). Forward any new call to Telegram <strong>@dealsequity</strong> (Topic 6 / Forward) or use <strong>Paste / Forward Msg</strong>.
               </span>
+            </div>
+          )}
+
+          {/* Optional Duplicate & Wrong Message Review / Cleanup Panel */}
+          {showDuplicatesReview && (
+            <div style={{
+              background: '#fffbeb',
+              border: '1px solid #fcd34d',
+              borderRadius: '10px',
+              padding: '14px',
+              marginBottom: '14px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px'
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                <div>
+                  <strong style={{ fontSize: '13px', color: '#92400e' }}>
+                    🔍 Suggested Duplicates &amp; Non-Advisory Cleanup ({dupReport ? `${dupReport.totalDuplicateCopies} duplicate(s), ${dupReport.noiseSuggestions?.length || 0} personal/chatter` : 'Scanning...'})
+                  </strong>
+                  <div style={{ fontSize: '11px', color: '#78350f', marginTop: '2px' }}>
+                    Duplicates are pre-checked while keeping the canonical research group message. You can also check wrong/personal messages below and delete all selected at once.
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    className="btn-outline"
+                    style={{ fontSize: '11px', padding: '4px 8px' }}
+                    onClick={() => {
+                      if (!dupReport) return;
+                      const next: Record<string, boolean> = { ...selectedDupIds };
+                      (dupReport.noiseSuggestions || []).forEach((n: any) => { next[n.id] = true; });
+                      setSelectedDupIds(next);
+                    }}
+                  >
+                    + Check All Personal/Noise ({dupReport?.noiseSuggestions?.length || 0})
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-outline"
+                    style={{ fontSize: '11px', padding: '4px 8px' }}
+                    onClick={() => setSelectedDupIds({})}
+                  >
+                    Clear Selection
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    style={{ fontSize: '11px', padding: '5px 12px', background: '#dc2626', color: '#fff', fontWeight: 700 }}
+                    disabled={isDeletingBulkDups || Object.values(selectedDupIds).filter(Boolean).length === 0}
+                    onClick={handleDeleteSelectedDuplicates}
+                  >
+                    {isDeletingBulkDups
+                      ? '⏳ Deleting...'
+                      : `🗑️ Delete Selected (${Object.values(selectedDupIds).filter(Boolean).length})`}
+                  </button>
+                </div>
+              </div>
+
+              {isLoadingDups ? (
+                <div style={{ fontSize: '12px', color: '#78350f', padding: '8px 0' }}>Scanning WhatsApp archive across groups...</div>
+              ) : dupReport && (
+                <div style={{ maxHeight: '320px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px', paddingRight: '4px' }}>
+                  {(dupReport.duplicateGroups || []).map((grp: any, idx: number) => (
+                    <div key={`dup-grp-${idx}`} style={{ background: '#ffffff', border: '1px solid #fde68a', borderRadius: '8px', padding: '8px 10px' }}>
+                      <div style={{ fontSize: '11px', color: '#166534', background: '#dcfce7', padding: '3px 7px', borderRadius: '5px', marginBottom: '6px', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px' }}>
+                        <span><strong>[KEEP]</strong> {grp.keep?.chatTitle} · {grp.keep?.sender}: &quot;{grp.keep?.preview}&quot;</span>
+                        <span>({grp.count} total)</span>
+                      </div>
+                      {(grp.duplicates || []).map((d: any) => (
+                        <label
+                          key={d.id}
+                          style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', fontSize: '11px', color: '#334155', padding: '3px 4px', cursor: 'pointer' }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={Boolean(selectedDupIds[d.id])}
+                            onChange={(e) => setSelectedDupIds(prev => ({ ...prev, [d.id]: e.target.checked }))}
+                            style={{ marginTop: '2px' }}
+                          />
+                          <span>
+                            <strong style={{ color: '#b91c1c' }}>[DUP]</strong> {d.chatTitle} · {d.sender} ({d.timestamp ? new Date(d.timestamp).toLocaleDateString('en-IN') : ''}) — <em>{d.reason}</em>
+                            <div style={{ color: '#64748b' }}>&quot;{d.preview}&quot;</div>
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  ))}
+
+                  {(dupReport.noiseSuggestions || []).length > 0 && (
+                    <div style={{ background: '#ffffff', border: '1px solid #fecaca', borderRadius: '8px', padding: '8px 10px' }}>
+                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#991b1b', marginBottom: '6px' }}>
+                        Personal / Non-Advisory Chat Noise ({dupReport.noiseSuggestions.length})
+                      </div>
+                      {dupReport.noiseSuggestions.map((n: any) => (
+                        <label
+                          key={n.id}
+                          style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', fontSize: '11px', color: '#334155', padding: '3px 4px', cursor: 'pointer', borderTop: '1px solid #f1f5f9' }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={Boolean(selectedDupIds[n.id])}
+                            onChange={(e) => setSelectedDupIds(prev => ({ ...prev, [n.id]: e.target.checked }))}
+                            style={{ marginTop: '2px' }}
+                          />
+                          <span>
+                            <strong>{n.chatTitle} · {n.sender}</strong> — <em style={{ color: '#b45309' }}>{n.reason}</em>
+                            <div style={{ color: '#64748b' }}>&quot;{n.preview}&quot;</div>
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+
+                  {(dupReport.duplicateGroups || []).length === 0 && (dupReport.noiseSuggestions || []).length === 0 && (
+                    <div style={{ fontSize: '12px', color: '#166534', fontWeight: 600 }}>
+                      ✅ Zero duplicate or noisy WhatsApp messages found!
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -3978,16 +4191,28 @@ const EquityPage: React.FC = () => {
                         </button>
                       ))}
                     </div>
-                    <span className="wa-feed-timestamp" title={msg.header || msg.timestamp}>
-                      🕒 {new Date(msg.timestamp).toLocaleString('en-IN', {
-                        day: '2-digit',
-                        month: 'short',
-                        year: 'numeric',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                        hour12: true
-                      })}
-                    </span>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                      <span className="wa-feed-timestamp" title={msg.header || msg.timestamp}>
+                        🕒 {new Date(msg.timestamp).toLocaleString('en-IN', {
+                          day: '2-digit',
+                          month: 'short',
+                          year: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                          hour12: true
+                        })}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn-outline"
+                        disabled={deletingWaId === msg.id}
+                        onClick={() => handleDeleteWhatsAppMessage(msg)}
+                        title="Delete this WhatsApp message permanently"
+                        style={{ padding: '2px 7px', fontSize: '11px', color: '#dc2626', borderColor: '#fca5a5', background: '#fff5f5' }}
+                      >
+                        {deletingWaId === msg.id ? '...' : '🗑️ Delete'}
+                      </button>
+                    </div>
                   </div>
                   {msg.header && (
                     <div className="wa-feed-raw-header">{msg.header.trim()}</div>

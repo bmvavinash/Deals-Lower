@@ -9,25 +9,64 @@ interface MainLayoutProps {
 }
 
 const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
-  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('ui_sidebar_collapsed') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const handleToggleSidebar = () => {
+    if (typeof window !== 'undefined' && window.innerWidth <= 768) {
+      setIsMobileSidebarOpen(prev => !prev);
+    } else {
+      setIsSidebarCollapsed(prev => {
+        const next = !prev;
+        try {
+          localStorage.setItem('ui_sidebar_collapsed', String(next));
+        } catch {}
+        return next;
+      });
+    }
+  };
+
+  const handleCollapseOrClose = () => {
+    if (typeof window !== 'undefined' && window.innerWidth <= 768) {
+      setIsMobileSidebarOpen(false);
+    } else {
+      setIsSidebarCollapsed(true);
+      try {
+        localStorage.setItem('ui_sidebar_collapsed', 'true');
+      } catch {}
+    }
+  };
 
   return (
-    <div className="main-layout">
-      {isSidebarOpen && (
-        <div 
-          className="sidebar-backdrop" 
-          onClick={() => setIsSidebarOpen(false)}
+    <div className={`main-layout ${isSidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
+      {isMobileSidebarOpen && (
+        <div
+          className="sidebar-backdrop"
+          onClick={() => setIsMobileSidebarOpen(false)}
           aria-label="Close Sidebar Backdrop"
         />
       )}
-      <Sidebar isOpen={isSidebarOpen} onClose={() => setIsSidebarOpen(false)} />
+      <Sidebar
+        isOpen={isMobileSidebarOpen}
+        isCollapsed={isSidebarCollapsed}
+        onClose={handleCollapseOrClose}
+      />
       <div className="main-content">
-        <Header onToggleSidebar={() => setIsSidebarOpen(prev => !prev)} />
+        <Header
+          onToggleSidebar={handleToggleSidebar}
+          isSidebarCollapsed={isSidebarCollapsed}
+        />
         <main className="content-area">
           {children}
         </main>
       </div>
-      <BottomNav onOpenSidebar={() => setIsSidebarOpen(true)} />
+      <BottomNav onOpenSidebar={() => setIsMobileSidebarOpen(true)} />
     </div>
   );
 };

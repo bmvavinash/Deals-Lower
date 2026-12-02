@@ -10,6 +10,10 @@ const {
   saveSignals,
   getRawMessages,
   purgeDuplicateRawMessages,
+  deleteRawMessage,
+  deleteRawMessagesBulk,
+  findWhatsAppDuplicatesAndNoise,
+  isDeletedRawMessage,
   getSheetSnapshots,
   getWhatsAppScrapeStatus,
   memoryDB
@@ -306,6 +310,8 @@ router.get('/equity/whatsapp-feed', async (req, res, next) => {
     for (const s of allSignals) {
       const src = (s.source || '').toLowerCase();
       if (!src.includes('whatsapp') || !s.rawText) continue;
+      const archId = `SIG_ARCHIVE_${s.id}`;
+      if (isDeletedRawMessage(archId)) continue;
       const normTxt = s.rawText.toLowerCase().replace(/\s+/g, ' ').trim();
       if (!normTxt || existingTextSet.has(normTxt)) continue;
       const grpName = s.whatsappGroup === 'Watchlist' || src.includes('watchlist')
@@ -313,7 +319,7 @@ router.get('/equity/whatsapp-feed', async (req, res, next) => {
         : (s.whatsappGroup === 'SOIC' || src.includes('soic') ? 'SOIC 3yr Research' : (s.source || 'WhatsApp Archive'));
       existingTextSet.add(normTxt);
       backfilled.push({
-        id: `SIG_ARCHIVE_${s.id}`,
+        id: archId,
         source: `WhatsApp: ${grpName}`,
         sourceType: 'whatsapp',
         chatTitle: grpName,
@@ -371,6 +377,61 @@ router.post('/equity/dedup-whatsapp', async (req, res, next) => {
     });
   } catch (error) {
     logger.error('Error deduplicating WhatsApp messages', { error: error.message });
+    next(error);
+  }
+});
+
+/**
+ * GET /api/stocks/equity/whatsapp-duplicates
+ * Suggest duplicate / cross-posted / personal noise WhatsApp messages for review & selective deletion
+ */
+router.get('/equity/whatsapp-duplicates', async (req, res, next) => {
+  try {
+    const report = await findWhatsAppDuplicatesAndNoise();
+    res.json({
+      success: true,
+      data: report
+    });
+  } catch (error) {
+    logger.error('Error scanning WhatsApp duplicates:', { error: error.message });
+    next(error);
+  }
+});
+
+/**
+ * DELETE /api/stocks/equity/whatsapp-feed/:id
+ * Delete a single WhatsApp or Telegram-forwarded message permanently
+ */
+router.delete('/equity/whatsapp-feed/:id', async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const result = await deleteRawMessage(id, req.body || {});
+    res.json({
+      success: true,
+      data: result,
+      message: `Deleted WhatsApp message (${id}).`
+    });
+  } catch (error) {
+    logger.error('Error deleting WhatsApp message:', { error: error.message });
+    next(error);
+  }
+});
+
+/**
+ * POST /api/stocks/equity/whatsapp-feed/delete-bulk
+ * Delete multiple selected / suggested duplicate WhatsApp messages
+ */
+router.post('/equity/whatsapp-feed/delete-bulk', async (req, res, next) => {
+  try {
+    const items = Array.isArray(req.body?.items) ? req.body.items : (Array.isArray(req.body?.ids) ? req.body.ids : []);
+    const result = await deleteRawMessagesBulk(items);
+    res.json({
+      success: true,
+      data: result,
+      message: `Deleted ${result.deletedCount} WhatsApp message(s).`
+    });
+  } catch (error) {
+    logger.error('Error bulk deleting WhatsApp messages:', { error: error.message });
     next(error);
   }
 });
