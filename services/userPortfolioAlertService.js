@@ -32,13 +32,17 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
     const portfolio = await getUserPortfolio(userId);
     const holdings = portfolio.holdings || [];
     const favorites = Array.isArray(portfolio.favorites) ? portfolio.favorites : [];
+    const excludedStocks = Array.isArray(portfolio.excludedStocks) ? portfolio.excludedStocks : [];
     const settings = portfolio.strategySettings || {};
     const starCapping = settings.starCapping || {};
-    const notificationScope = ['ALL', 'FAVORITES_AND_HOLDINGS', 'FAVORITES_ONLY'].includes(settings.notificationScope)
+    const notificationScope = ['ALL', 'EXCLUDE_MUTED', 'FAVORITES_AND_HOLDINGS', 'FAVORITES_ONLY'].includes(settings.notificationScope)
       ? settings.notificationScope
       : 'ALL';
     const favoriteSet = new Set(
       favorites.map(f => String(f || '').toUpperCase().trim()).filter(Boolean)
+    );
+    const excludedSet = new Set(
+      excludedStocks.map(f => String(f || '').toUpperCase().trim()).filter(Boolean)
     );
 
     if (holdings.length === 0 && favorites.length === 0) {
@@ -47,6 +51,10 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
         notificationScope,
         totalHoldings: 0,
         totalFavorites: 0,
+        totalExcluded: excludedStocks.length,
+        excludedStocks,
+        suppressedByScopeCount: 0,
+        suppressedByMuteCount: 0,
         aggregatedPositions: [],
         favoritePositions: [],
         triggeredAlerts: [],
@@ -241,6 +249,7 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
         advisoryAction,
         source: scraped?.source || 'Advisory',
         isFavorite: favoriteSet.has(sym),
+        isExcluded: excludedSet.has(sym),
         strategyStatus: isSaturated ? 'SATURATED' : 'HOLD'
       };
 
@@ -700,8 +709,11 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
       }
     }
 
-    // 3d. Apply User-Specific Notification Scope Filtering ('ALL' | 'FAVORITES_AND_HOLDINGS' | 'FAVORITES_ONLY')
-    // Rule: Entry & Exit alerts from WhatsApp ALWAYS come through on all notification scopes.
+    // 3d. Apply User-Specific Notification Scope Filtering:
+    //   'ALL'                    -> All triggered notifications
+    //   'EXCLUDE_MUTED'          -> All notifications EXCEPT explicitly de-starred / muted stocks
+    //   'FAVORITES_AND_HOLDINGS' -> Starred Favorites + Holdings + WhatsApp Entry/Exit
+    //   'FAVORITES_ONLY'         -> Starred Favorites + WhatsApp Entry/Exit
     const ownedSet = new Set(Array.from(symbolMap.keys()));
     const annotatedAlerts = triggeredAlerts.map(a => {
       const sym = (a.symbol || '').toUpperCase().trim();
@@ -717,6 +729,7 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
       return {
         ...a,
         isFavorite: Boolean(a.isFavorite || favoriteSet.has(sym)),
+        isExcluded: excludedSet.has(sym),
         isWhatsappEntryOrExit: bypassScope
       };
     });
@@ -726,9 +739,12 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
       scopedAlerts = annotatedAlerts.filter(a => a.isFavorite || a.isWhatsappEntryOrExit);
     } else if (notificationScope === 'FAVORITES_AND_HOLDINGS') {
       scopedAlerts = annotatedAlerts.filter(a => a.isFavorite || ownedSet.has((a.symbol || '').toUpperCase().trim()) || a.isWhatsappEntryOrExit);
+    } else if (notificationScope === 'EXCLUDE_MUTED') {
+      scopedAlerts = annotatedAlerts.filter(a => !a.isExcluded);
     }
 
     const suppressedByScopeCount = annotatedAlerts.length - scopedAlerts.length;
+    const suppressedByMuteCount = notificationScope === 'EXCLUDE_MUTED' ? suppressedByScopeCount : 0;
     if (suppressedByScopeCount > 0) {
       logger.info(`[Scope Filter] User ${userId} (${notificationScope}): Kept ${scopedAlerts.length}/${annotatedAlerts.length} alerts (${suppressedByScopeCount} filtered out).`);
     }
@@ -752,8 +768,10 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
     return {
       userId,
       notificationScope,
+      excludedStocks,
       allTriggeredAlertsCount: annotatedAlerts.length,
       suppressedByScopeCount,
+      suppressedByMuteCount,
       portfolioSummary: {
         totalInvested: Math.round(totalInvestedAll),
         totalCurrentValue: Math.round(totalCurrentValueAll),
@@ -761,6 +779,7 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
         totalPnlPercent: Math.round(totalPnlPercentAll * 10) / 10,
         totalHoldingsCount: holdings.length,
         totalFavoritesCount: favorites.length,
+        totalExcludedCount: excludedStocks.length,
         uniqueStocksCount: aggregatedPositions.length
       },
       aggregatedPositions,
