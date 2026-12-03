@@ -86,9 +86,11 @@ async function refreshQuotesNow(forceRefresh = true) {
     await saveSignals(updatedSignals);
 
     // Check conditions & dispatch grouped alerts if any stock crossed levels
-    evaluateAndDispatchBatch(updatedSignals, 'stocks').catch(e => {
+    try {
+      await evaluateAndDispatchBatch(updatedSignals, 'stocks');
+    } catch (e) {
       logger.debug('Batch notification check note:', { error: e.message });
-    });
+    }
 
     // Refresh best insights in background
     generateBestInsights().catch(e => {
@@ -148,7 +150,7 @@ async function refreshPrioritizedQuotesNow(forceRefresh = false) {
     const allSignals = await getAllSignals();
     let allPortfolios = [];
     try {
-      allPortfolios = getAllUserPortfolios() || [];
+      allPortfolios = (await getAllUserPortfolios()) || [];
     } catch (_) {}
 
     if (!allSignals || allSignals.length === 0) {
@@ -235,11 +237,11 @@ async function refreshPrioritizedQuotesNow(forceRefresh = false) {
       await saveSignals(updatedSignals);
     }
 
-    // 6. Evaluate all user portfolio alerts with updated CMPs
+    // 6. Evaluate all user portfolio alerts with updated CMPs (gated to max once per 60s inside evaluateAllUsersPortfolios)
     let evaluatedPortfolios = 0;
     try {
       const evalRes = await evaluateAllUsersPortfolios({ dispatchTelegram: true });
-      evaluatedPortfolios = evalRes?.evaluatedCount || 0;
+      evaluatedPortfolios = Array.isArray(evalRes) ? evalRes.length : (evalRes?.evaluatedCount || 0);
     } catch (e) {
       logger.debug('[Priority Loop] Portfolio alert evaluation note:', { error: e.message });
     }

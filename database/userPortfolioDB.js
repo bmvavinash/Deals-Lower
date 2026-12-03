@@ -34,17 +34,18 @@ const DEFAULT_STRATEGY_SETTINGS = {
     star1: 10000,  // ₹10,000 for 1-star
     unrated: 25000 // ₹25,000 for unrated
   },
-  // Rigorous Mode: 2% to 3% dip buys, +5% surge sells for 3★, 4★, 5★ stocks
-  rigorousDipPercent: 2.5,        // 2% - 3% dip threshold for accumulation
-  rigorousProfitPercent: 5.0,     // 5% gain threshold for profit booking
+  // Rigorous Mode: price-tiered defaults (3% dip / 5% surge default for >= ₹1,000 stocks, scaled higher for low-priced stocks)
+  rigorousDipPercent: 3.0,        // Default 3% dip threshold for accumulation
+  rigorousProfitPercent: 5.0,     // Default 5% gain threshold for profit booking
+  usePriceScaledThresholds: true, // Scale percentage thresholds dynamically by share price tier in Rigorous Mode
   rigorousStarFilter: [3, 4, 5],  // Applicable to 3★, 4★, 5★ stocks
   
-  // Long-Term Mode: Focus on entry zone & deep value accumulation
+  // Long-Term Mode: Strict state-transition alerts (NON_BUY -> BUY_ZONE, NON_SELL -> SELL_ZONE)
   longTermDipPercent: 10.0,
   longTermProfitPercent: 25.0,
 
   // General thresholds (backwards compatible)
-  buyDipThresholdPercent: 2.5,
+  buyDipThresholdPercent: 3.0,
   sellProfitThresholdPercent: 5.0,
   sellOnAdvisoryExit: true,     // Inviolable: Alert sell on WhatsApp/Advisory SELL / EXIT regardless of mode
   notificationScope: 'ALL',     // 'ALL' | 'FAVORITES_AND_HOLDINGS' | 'FAVORITES_ONLY'
@@ -310,6 +311,7 @@ async function getUserPortfolio(userId = 'default_user', options = {}) {
       holdings: [],
       favorites: [],
       excludedStocks: [],
+      lastZoneBySymbol: {},
       alertsHistory: [],
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString()
@@ -365,6 +367,10 @@ async function getUserPortfolio(userId = 'default_user', options = {}) {
 
   if (!Array.isArray(portfolio.excludedStocks)) {
     portfolio.excludedStocks = [];
+  }
+
+  if (!portfolio.lastZoneBySymbol || typeof portfolio.lastZoneBySymbol !== 'object') {
+    portfolio.lastZoneBySymbol = {};
   }
 
   return portfolio;
@@ -744,7 +750,7 @@ async function recordUserAlert(userId, alertRecord) {
     cmp: Number(alertRecord.cmp) || 0,
     weightedAvgBuyPrice: Number(alertRecord.weightedAvgBuyPrice) || 0,
     pnlPercent: Number(alertRecord.pnlPercent) || 0,
-    deliveredVia: alertRecord.deliveredVia || 'channel_mention',
+    deliveredVia: alertRecord.deliveredVia || 'personal_dm',
     sentAt: new Date().toISOString()
   });
 
@@ -753,6 +759,58 @@ async function recordUserAlert(userId, alertRecord) {
     portfolio.alertsHistory = portfolio.alertsHistory.slice(0, 100);
   }
 
+  return saveUserPortfolio(userId, portfolio);
+}
+
+/**
+ * Atomically persist zone transition states and newly sent alert records in one DB write.
+ * Prevents repeated same-zone firing and eliminates 20x redundant Firebase writes per cycle.
+ */
+async function updateUserZoneStates(userId = 'default_user', zoneUpdates = {}, newAlertRecords = []) {
+  const hasZoneUpdates = zoneUpdates && Object.keys(zoneUpdates).length > 0;
+  const hasNewAlerts = Array.isArray(newAlertRecords) && newAlertRecords.length > 0;
+  if (!hasZoneUpdates && !hasNewAlerts) return null;
+
+  const portfolio = await getUserPortfolio(userId);
+  if (!portfolio.lastZoneBySymbol || typeof portfolio.lastZoneBySymbol !== 'object') {
+    portfolio.lastZoneBySymbol = {};
+  }
+
+  let changed = false;
+  if (hasZoneUpdates) {
+    for (const [key, nextState] of Object.entries(zoneUpdates)) {
+      const prev = portfolio.lastZoneBySymbol[key];
+      const nextZone = nextState?.zone || 'NEUTRAL';
+      const nextCmp = Number(nextState?.lastAlertCmp || 0);
+      if (!prev || prev.zone !== nextZone || (nextCmp > 0 && Number(prev.lastAlertCmp || 0) !== nextCmp)) {
+        portfolio.lastZoneBySymbol[key] = {
+          zone: nextZone,
+          lastAlertCmp: nextCmp > 0 ? nextCmp : Number(prev?.lastAlertCmp || 0),
+          updatedAt: nextState?.updatedAt || new Date().toISOString()
+        };
+        changed = true;
+      }
+    }
+  }
+
+  if (hasNewAlerts) {
+    if (!Array.isArray(portfolio.alertsHistory)) portfolio.alertsHistory = [];
+    const nowIso = new Date().toISOString();
+    const formatted = newAlertRecords.map((alertRecord, idx) => ({
+      id: `alt_${Date.now()}_${idx}`,
+      symbol: alertRecord.symbol || '',
+      alertType: alertRecord.alertType || '',
+      cmp: Number(alertRecord.cmp) || 0,
+      weightedAvgBuyPrice: Number(alertRecord.weightedAvgBuyPrice) || 0,
+      pnlPercent: Number(alertRecord.pnlPercent) || 0,
+      deliveredVia: alertRecord.deliveredVia || 'personal_dm',
+      sentAt: nowIso
+    }));
+    portfolio.alertsHistory = [...formatted, ...portfolio.alertsHistory].slice(0, 100);
+    changed = true;
+  }
+
+  if (!changed) return portfolio;
   return saveUserPortfolio(userId, portfolio);
 }
 
@@ -908,6 +966,7 @@ module.exports = {
   getTelegramChatIdForUsername,
   getAllUserPortfolios,
   recordUserAlert,
+  updateUserZoneStates,
   getUserFavorites,
   toggleUserFavorite,
   setUserFavorites,
