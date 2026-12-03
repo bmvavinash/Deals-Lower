@@ -76,21 +76,35 @@ const db = admin.apps.length ? admin.database() : null;
 class BannerDB {
     constructor() {
         this.bannersRef = db ? db.ref('banners') : null;
+        this._bannerConfigCache = null;
+        this._bannerConfigCacheTime = 0;
     }
 
     async getBannerConfig() {
         try {
-            const snapshot = await db.ref('settings/banners').once('value');
-            return { status: 200, data: snapshot.val() || { useCache: false } };
+            if (this._bannerConfigCache && (Date.now() - this._bannerConfigCacheTime < 60000)) {
+                return { status: 200, data: this._bannerConfigCache };
+            }
+            const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('Firebase config timeout')), 2000));
+            const snapshot = await Promise.race([
+                db.ref('settings/banners').once('value'),
+                timeoutPromise
+            ]);
+            const data = snapshot.val() || { useCache: false };
+            this._bannerConfigCache = data;
+            this._bannerConfigCacheTime = Date.now();
+            return { status: 200, data };
         } catch (error) {
-            console.error('Error getting banner config:', error);
-            return { status: 500, message: 'Error getting banner config', error: error.message };
+            logger.warn('Falling back to cached/default banner config:', { error: error.message });
+            return { status: 200, data: this._bannerConfigCache || { useCache: false } };
         }
     }
 
     async updateBannerConfig(configData) {
         try {
             await db.ref('settings/banners').update(configData);
+            this._bannerConfigCache = { ...(this._bannerConfigCache || {}), ...configData };
+            this._bannerConfigCacheTime = Date.now();
             return { status: 200, message: 'Banner config updated successfully' };
         } catch (error) {
             console.error('Error updating banner config:', error);
