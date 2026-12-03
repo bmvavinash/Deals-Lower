@@ -603,6 +603,7 @@ function evaluateSignalWithCMP(signal, quote) {
     currentCMP: ltp,
     cmpUpdatedAt: quote?.updatedAt || null,
     dayChangePercent: quote?.dayChangePercent || null,
+    previousStatus: signal.status || null,
     status,
     statusReason,
     pnlPercent,

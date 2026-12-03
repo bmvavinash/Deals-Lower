@@ -16,6 +16,7 @@ let memoryDB = {
   insights: [],
   notifications: [],
   sheetSnapshots: {},
+  alertCooldowns: {},
   whatsappScrapeStatus: {
     'SOIC 3yr Research': {
       groupName: 'SOIC 3yr Research',
@@ -1014,6 +1015,7 @@ async function saveSignals(signals) {
       lastStatusChangedAt: isStateChanged ? new Date().toISOString() : (existing ? existing.lastStatusChangedAt : null),
       statusChanged: isStateChanged,
       lastNotifiedStatus: sig.lastNotifiedStatus || (existing ? existing.lastNotifiedStatus : null),
+      lastNotifiedZone: sig.lastNotifiedZone || (existing ? existing.lastNotifiedZone : null),
       lastNotifiedAt: sig.lastNotifiedAt || (existing ? existing.lastNotifiedAt : null),
       lastNotifiedMsgHash: sig.lastNotifiedMsgHash || (existing ? existing.lastNotifiedMsgHash : null),
       lastCrossedAt,
@@ -1693,14 +1695,51 @@ async function getNotifications(limit = 50) {
 }
 
 /**
- * Persistent Alert Cooldowns (survives process restarts & deployments)
+ * Persistent Alert Cooldowns (survives process restarts, Render & Local PC sync via Firebase)
  * Default 12 hours cooldown per symbol_condition to eliminate notification noise
  */
+let lastCooldownSyncMs = 0;
+
+function sanitizeCooldownKey(key = '') {
+  return String(key || '').replace(/[.$#\[\]\/]/g, '_');
+}
+
+async function syncAlertCooldownsFromFirebase(force = false) {
+  const now = Date.now();
+  if (!force && now - lastCooldownSyncMs < 45000) {
+    return memoryDB.alertCooldowns || {};
+  }
+  const fb = getFirebaseDB();
+  if (!fb) return memoryDB.alertCooldowns || {};
+
+  lastCooldownSyncMs = now;
+  try {
+    const snap = await safeFirebaseRead(fb.ref('stocks/alert_cooldowns').once('value'), 2000);
+    const val = snap ? snap.val() : null;
+    if (val && typeof val === 'object') {
+      if (!memoryDB.alertCooldowns) memoryDB.alertCooldowns = {};
+      for (const [k, ts] of Object.entries(val)) {
+        const numTs = Number(ts) || 0;
+        if (numTs > (memoryDB.alertCooldowns[k] || 0)) {
+          memoryDB.alertCooldowns[k] = numTs;
+        }
+      }
+    }
+  } catch (e) {
+    logger.debug('Could not sync alertCooldowns from Firebase:', { error: e.message });
+  }
+  return memoryDB.alertCooldowns || {};
+}
+
 function isAlertOnCooldown(cooldownKey, cooldownMs = 12 * 60 * 60 * 1000) {
   if (!memoryDB.alertCooldowns) {
     memoryDB.alertCooldowns = {};
   }
-  const lastSent = memoryDB.alertCooldowns[cooldownKey] || 0;
+  const safeKey = sanitizeCooldownKey(cooldownKey);
+  const lastSent = Math.max(
+    Number(memoryDB.alertCooldowns[cooldownKey] || 0),
+    Number(memoryDB.alertCooldowns[safeKey] || 0)
+  );
   return (Date.now() - lastSent) < cooldownMs;
 }
 
@@ -1708,8 +1747,18 @@ function recordAlertSent(cooldownKey) {
   if (!memoryDB.alertCooldowns) {
     memoryDB.alertCooldowns = {};
   }
-  memoryDB.alertCooldowns[cooldownKey] = Date.now();
+  const safeKey = sanitizeCooldownKey(cooldownKey);
+  const ts = Date.now();
+  memoryDB.alertCooldowns[cooldownKey] = ts;
+  memoryDB.alertCooldowns[safeKey] = ts;
   persistLocalDB();
+
+  const fb = getFirebaseDB();
+  if (fb) {
+    try {
+      fb.ref(`stocks/alert_cooldowns/${safeKey}`).set(ts).catch(() => {});
+    } catch (_) {}
+  }
 }
 
 module.exports = {
@@ -1734,6 +1783,7 @@ module.exports = {
   getBestInsights,
   saveNotification,
   getNotifications,
+  syncAlertCooldownsFromFirebase,
   isAlertOnCooldown,
   recordAlertSent,
   persistLocalDB,
