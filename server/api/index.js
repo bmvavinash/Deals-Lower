@@ -52,11 +52,16 @@ console.error = function(...args) {
   }
 };
 
+const path = require('path');
+
 // Middleware
 app.use(cors());
 app.options('*', cors());
 app.use(express.json({ limit: '20mb' }));
 app.use(express.urlencoded({ extended: true, limit: '20mb' }));
+app.use('/banners', express.static(path.join(__dirname, '../../frontend/public/banners'), {
+  maxAge: '5m'
+}));
 
 // Request logging middleware
 app.use((req, res, next) => {

@@ -323,6 +323,111 @@ router.put('/timed-slots', async (req, res) => {
   }
 });
 
+const promoImageMemoryCache = new Map();
+
+function sanitizePromoImageKey(filename) {
+  return String(filename || '').replace(/[^a-zA-Z0-9_-]/g, '_');
+}
+
+function normalizePromoCardUrls(card) {
+  if (!card || typeof card !== 'object') return card;
+  const rawImg = card.imageUrl || '';
+  const rel = card.relativeImageUrl || (rawImg.startsWith('/banners/') ? rawImg.split('?')[0] : '');
+  const filename = (rel || rawImg).split('?')[0].split('/').pop();
+  const ver = card.version || (card.lastUpdated ? String(new Date(card.lastUpdated).getTime() || '') : '');
+  const vQuery = ver ? `?v=${ver}` : '';
+
+  const isScrapedTile = Boolean(filename && /^card_scraped_\d+\.(png|jpg|jpeg|webp)$/i.test(filename));
+  const resolvedImageUrl = (isScrapedTile && (!rawImg || rawImg.startsWith('/banners/')))
+    ? `/api/banners/promo-card-image/${filename}${vQuery}`
+    : rawImg;
+
+  const fallbackUrl = card.fallbackUrl || (filename
+    ? `https://raw.githubusercontent.com/bmvavinash/DealsOptimised/main/frontend/public/banners/${filename}${vQuery}`
+    : undefined);
+
+  return {
+    ...card,
+    imageUrl: resolvedImageUrl,
+    ...(fallbackUrl ? { fallbackUrl } : {})
+  };
+}
+
+/**
+ * GET /api/banners/promo-card-image/:filename
+ * Serves the latest scraped promotional tile image from local disk (if fresher),
+ * in-memory cache, or Firebase RTDB (/amazon_promo_cards_images/<key>).
+ */
+router.get('/promo-card-image/:filename', async (req, res) => {
+  try {
+    const filename = path.basename(String(req.params.filename || ''));
+    if (!filename || !/^[a-zA-Z0-9_.-]+\.(png|jpe?g|webp|gif)$/i.test(filename)) {
+      return res.status(400).json({ success: false, error: 'Invalid image filename' });
+    }
+
+    const safeKey = sanitizePromoImageKey(filename);
+    const localFilePath = path.join(__dirname, '../../../frontend/public/banners', filename);
+    const requestedVersion = String(req.query.v || '');
+
+    // Check Firebase RTDB or memory cache first if versioned / in cloud
+    let cached = promoImageMemoryCache.get(safeKey);
+    if (!cached || (requestedVersion && cached.version !== requestedVersion) || (Date.now() - cached.fetchedAt > 5 * 60 * 1000)) {
+      if (admin.apps.length > 0) {
+        try {
+          const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('Firebase timeout')), 3000));
+          const snap = await Promise.race([
+            admin.database().ref(`amazon_promo_cards_images/${safeKey}`).once('value'),
+            timeoutPromise
+          ]);
+          const val = snap ? snap.val() : null;
+          if (val && val.data) {
+            cached = {
+              buf: Buffer.from(val.data, 'base64'),
+              contentType: val.contentType || 'image/png',
+              version: String(val.version || ''),
+              updatedAtMs: val.updatedAt ? new Date(val.updatedAt).getTime() : 0,
+              fetchedAt: Date.now()
+            };
+            promoImageMemoryCache.set(safeKey, cached);
+          }
+        } catch (fbErr) {
+          logger.debug('Firebase promo image read skipped:', { filename, error: fbErr.message });
+        }
+      }
+    }
+
+    // Compare local disk mtime vs Firebase updatedAt so whichever scraped more recently wins
+    let diskStat = null;
+    try {
+      if (fs.existsSync(localFilePath)) {
+        diskStat = fs.statSync(localFilePath);
+      }
+    } catch {}
+
+    if (cached && cached.buf && (!diskStat || (cached.updatedAtMs && cached.updatedAtMs >= diskStat.mtimeMs - 5000))) {
+      res.set('Content-Type', cached.contentType || 'image/png');
+      res.set('Cache-Control', 'public, max-age=300');
+      return res.send(cached.buf);
+    }
+
+    if (diskStat) {
+      res.set('Cache-Control', 'public, max-age=300');
+      return res.sendFile(localFilePath);
+    }
+
+    if (cached && cached.buf) {
+      res.set('Content-Type', cached.contentType || 'image/png');
+      res.set('Cache-Control', 'public, max-age=300');
+      return res.send(cached.buf);
+    }
+
+    return res.status(404).json({ success: false, error: 'Promo card image not found' });
+  } catch (err) {
+    logger.error('Error serving promo card image', { error: err.message });
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 router.get('/promo-cards', async (req, res) => {
   try {
     const includeExpired = req.query.includeExpired === 'true' || req.query.all === 'true';
@@ -330,7 +435,7 @@ router.get('/promo-cards', async (req, res) => {
 
     const cleanCards = applyPlatformTimedSlotRules(deduplicatePromoCards(cards), { 
       filterForDisplay: !includeExpired 
-    });
+    }).map(normalizePromoCardUrls);
 
     res.json({ 
       success: true, 

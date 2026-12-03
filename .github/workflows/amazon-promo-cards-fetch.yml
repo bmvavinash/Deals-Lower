@@ -13,6 +13,10 @@ env:
   CI: 'true'
   NODE_ENV: production
   CUELINKS_API_KEY: ${{ secrets.CUELINKS_API_KEY }}
+  CLOUDFLARE_R2_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_R2_ACCOUNT_ID }}
+  CLOUDFLARE_R2_ACCESS_KEY_ID: ${{ secrets.CLOUDFLARE_R2_ACCESS_KEY_ID }}
+  CLOUDFLARE_R2_SECRET_ACCESS_KEY: ${{ secrets.CLOUDFLARE_R2_SECRET_ACCESS_KEY }}
+  CLOUDFLARE_R2_BUCKET_NAME: ${{ secrets.CLOUDFLARE_R2_BUCKET_NAME }}
 
 jobs:
   amazon-promo-cards-fetch:
@@ -67,6 +71,7 @@ jobs:
           git add database/amazon_promo_cards.json frontend/public/banners/card_scraped_*.png frontend/public/banners/amazon_promo_handpicked.* frontend/public/banners/amazon_8pm_deals.* frontend/public/banners/amazon_8pm_frame0.* 2>/dev/null || true
           if ! git diff-index --quiet HEAD --; then
             git commit -m "chore(promo-cards): auto-update Amazon promotional cards [skip ci]" || true
+            git pull --rebase --autostash origin ${{ github.ref_name }} || true
             git push origin HEAD:${{ github.ref_name }} || git push || echo "Git push skipped or failed due to repository permissions, continuing workflow."
           else
             echo "No changes in promotional cards detected."
