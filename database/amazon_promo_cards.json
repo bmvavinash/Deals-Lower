@@ -1,26 +1,12 @@
 [
   {
-    "id": "amazon_8pm_promo",
-    "slot": "8pm",
-    "title": "8PM Deals Live Now",
-    "tagline": "Powered by SAMSUNG Galaxy | intel Core ULTRA",
-    "priceBadge": "Live Now",
-    "category": "Festive Deals",
-    "imageUrl": "/banners/amazon_8pm_deals.gif",
-    "clickRedirectUrl": "https://www.amazon.in/events/greatindianfestival/15/?_encoding=UTF8&ref_=wd8PM",
-    "platform": "amazon",
-    "videoUrl": "https://m.media-amazon.com/images/I/B1nvkccQ3cL.mp4",
-    "isActive": true,
-    "lastUpdated": "2026-12-08T14:58:35.146Z"
-  },
-  {
     "clickRedirectUrl": "https://www.amazon.in/b/?_encoding=UTF8&node=224575870031&discounts-widget=%2522%257B%255C%2522state%255C%2522%253A%257B%255C%2522refinementFilters%255C%2522%253A%257B%255C%2522departments%255C%2522%253A%255B%255C%25221571272031%252F1953602031%255C%2522%255D%257D%257D%252C%255C%2522version%255C%2522%253A1%257D%2522&pd_rd_w=arqEj&content-id=amzn1.sym.6fe3d8ac-07af-48cd-a04f-eb2fdbf9a20f&pf_rd_p=6fe3d8ac-07af-48cd-a04f-eb2fdbf9a20f&pf_rd_r=2FVE4XBCKYBBC97XYFM2&pd_rd_wg=jIE8k&pd_rd_r=61f84bfc-fb8c-4c78-98ef-bf0ac069625a&ref_=pd_hp_d_r_atf_unk",
     "id": "amazon_promo_scraped_2",
     "imageUrl": "/banners/card_scraped_3.png",
     "isActive": true,
     "isCompleted": false,
     "isExpired": false,
-    "lastUpdated": "2026-12-08T14:58:35.147Z",
+    "lastUpdated": "2026-12-09T01:20:57.339Z",
     "platform": "amazon",
     "priceBadge": "under ₹499",
     "title": "All under ₹499 Women's fashion",
@@ -31,7 +17,7 @@
     "id": "amazon_promo_scraped_4",
     "imageUrl": "/banners/card_scraped_4.png",
     "isActive": true,
-    "lastUpdated": "2026-12-08T14:58:35.147Z",
+    "lastUpdated": "2026-12-09T01:20:57.339Z",
     "platform": "amazon",
     "priceBadge": "up to ₹300",
     "title": "Win up to ₹300 back",
@@ -45,7 +31,7 @@
     "clickRedirectUrl": "https://www.amazon.in/b/?_encoding=UTF8&node=219533528031&pd_rd_w=OVobl&content-id=amzn1.sym.7d73f450-ce80-4530-93a7-6c63a5ad859a&pf_rd_p=7d73f450-ce80-4530-93a7-6c63a5ad859a&pf_rd_r=81CR8CVYH04FB3KN7WTZ&pd_rd_wg=mPRH1&pd_rd_r=42a67bc2-2be5-4224-80eb-d7655dca7312&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-12-08T14:58:35.147Z",
+    "lastUpdated": "2026-12-09T01:20:57.339Z",
     "videoUrl": "https://m.media-amazon.com/images/I/A1DtVMWgFUL.mp4"
   },
   {
@@ -57,7 +43,7 @@
     "platform": "amazon",
     "videoUrl": "https://m.media-amazon.com/images/I/C1Z+DqusgML.mp4",
     "isActive": true,
-    "lastUpdated": "2026-12-08T14:58:35.147Z"
+    "lastUpdated": "2026-12-09T01:20:57.339Z"
   },
   {
     "id": "amazon_promo_scraped_6",
@@ -68,7 +54,7 @@
     "platform": "amazon",
     "videoUrl": "https://m.media-amazon.com/images/I/B1kX5oAA4YL.mp4",
     "isActive": true,
-    "lastUpdated": "2026-12-08T14:58:35.147Z"
+    "lastUpdated": "2026-12-09T01:20:57.339Z"
   },
   {
     "id": "amazon_promo_scraped_9",
@@ -78,7 +64,7 @@
     "clickRedirectUrl": "https://www.amazonpayinsurance.in/health-insurance/?_encoding=UTF8&ref_=in_apay_gw_wd_insurance_health_dec&pd_rd_w=LR87c&content-id=amzn1.sym.315843b9-f457-4572-8ecb-8ae74bb73405&pf_rd_p=315843b9-f457-4572-8ecb-8ae74bb73405&pf_rd_r=06S40GWVN3S406VZ8ZQM&pd_rd_wg=wij38&pd_rd_r=554fe952-fda2-4800-84a2-f37ffad67179",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-12-08T14:58:35.147Z"
+    "lastUpdated": "2026-12-09T01:20:57.339Z"
   },
   {
     "id": "amazon_promo_scraped_1",
@@ -88,7 +74,7 @@
     "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&k=smart%20watch&i=electronics&rh=n%3A976419031%2Cp_36%3A84000-%2Cp_6%3AAJ6SIZC8YQDZX&dc=&ds=v1%3AL98E5ta4F8GjyMIVJh19zqqC9huLUM9FGagY4Iiu25A&crid=2SCFXTT8BDFI4&qid=1795417282&rnid=1318474031&sprefix=smart%20watch%2Celectronics%2C364&ref=sr_nr_p_6_6&pd_rd_w=iYkFC&content-id=amzn1.sym.5152ba2a-6b35-4676-995f-11129973637b&pf_rd_p=5152ba2a-6b35-4676-995f-11129973637b&pf_rd_r=06S40GWVN3S406VZ8ZQM&pd_rd_wg=uWxBQ&pd_rd_r=554fe952-fda2-4800-84a2-f37ffad67179&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-12-08T14:58:35.147Z"
+    "lastUpdated": "2026-12-09T01:20:57.339Z"
   },
   {
     "id": "amazon_promo_scraped_5",
@@ -98,7 +84,7 @@
     "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&hidden-keywords=B09YV5LC7F%7CB0CH3G9VR2%7CB0DY1BW5Q3%7CB0H4VRBSFK%7CB0FFHCZPWC%7CB0DY15J4X3%7CB0C29CL98P%7CB0BZ4DJ7GZ%7CB0F7XNF1QF%7CB0B3XX8P9C%7CB0DJ3FFC8R%7CB0FLYDHYY4%7CB0BYZ26QGB%7CB0H1RD7GTK%7CB0H6J5JY3W%7CB0DBHC8CDQ%7CB0H4VZ7K86%7CB0FB44F3NZ%7CB0DNFV8YQB%7CB0DY19MFFB%7CB0H1RFPVC1%7CB0D772K8X8%7CB0DWWY1FVV%7CB0DQYCCQ53%7CB0FLYBJB9Z%7CB0FB42F3JF%7CB09NCFVNK9%7CB0H26HF7FW%7CB0G5DQ5377%7CB0CCPCBW65%7CB0DH8FHY3S%7CB0F8BKS7HR%7CB0CVQDJCYL%7CB0BYYZQNWZ%7CB097D69GJ1%7CB0F8W3VKDZ%7CB0FLYBFZL5%7CB09V2J596T%7CB0FVG8H8SM%7CB0FHHQQNZY%7CB0F5BC2161%7CB0C29BL8BS%7CB0CX5C6WP3%7CB095HBHKHB%7CB0C29CMM4R%7CB0FCFWGB8V%7CB0CR1NWYLD%7CB0HCNP5GLC%7CB0FM43FR9D%7CB0GF1JPL8C%7CB0GVK5LN9Y%7CB0GL7QWQF1%7CB0G3B5T67N%7CB0GPPRPRM5%7CB09P53B3M5%7CB0FMNPVZVJ%7CB0FXRH3QJ6%7CB0DN1WCLXG%7CB0FD7TMLJP%7CB0G3PZ3QKV%7CB0FB44M9W6%7CB07W41VQ91%7CB0G3PY1FVG%7CB0G7K5J9D8%7CB0DFHTFTQB%7CB0DMT42WXV%7CB0GDGR4Q2K%7CB098JVB1WD%7CB0D76YBGP6%7CB0CC5VH2LW%7CB0CL2HP1J4%7CB08FB2H6Y4%7CB08FB396L1%7CB0F8W13YTS%7CB0GSF8FB2X%7CB0F5BDTR4K%7CB0791H74NT%7CB0CVQ75VM2%7CB0H367SSG2%7CB0D7Q6QMJR%7CB0H5CB188W%7CB0H5C79Y63%7CB08F57GSJ7%7CB0H26DYD8L%7CB0D76YMVZ6%7CB0FYNW4CJV%7CB09NCG2YF1%7CB0DJP7ZFTW%7CB0CX5BL4R1%7CB0C296VD7T%7CB0C6T54WWJ%7CB07NYS5TTT%7CB0F8W13YV4%7CB0CW38T5QK%7CB099S7MRFH%7CB0CHP6D4SC%7CB09RPC4J7K%7CB0GFWNYHR1%7CB0CC5Y2PZW%7CB0FYFGJRVB%7CB09NCF1LPY%7CB0F8W3KX6J%7CB0BNJH8DJP%7CB0FHKRRPGW%7CB0GPQ5H2LM%7CB0H6672HRD%7CB0DQ17T2FZ%7CB07L7B9Z5J%7CB0GL8KN6JK%7CB0CSYX5RF6%7CB0G2MKMPVZ%7CB0D772RKGT%7CB0G7KKJR35%7CB0791J2658%7CB0DWSGCTF5%7CB0D771B56Q%7CB0D7725FG2%7CB0GJDDXXCT%7CB07XFX537C%7CB0C6QY4TTP%7CB0G3PWYXHF%7CB07YNV41FT%7CB0D76ZKKYQ%7CB0GN29LH92%7CB0DF5C8RNG%7CB09F9GTKL8%7CB0CX5B4N1N%7CB0F9TMXDQ2%7CB0FLY7V8MX%7CB0DQWTH8MK%7CB0GH1XW61R%7CB0G3PXYRHL%7CB0DT4HXKMB%7CB0G64V2LFN%7CB07VVP8BGD%7CB014UTBZIM%7CB0H6F68G4W%7CB0D44NXP4D%7CB0FHJ281GB%7CB0FHKLRNH2%7CB0FLYCW54G%7CB0GPQ9J35S%7CB0H65NDF6Y%7CB0H65QR6WX%7CB0DTYYS3XY%7CB0FQJY4D6S%7CB0D6ND7DZ5%7CB09H4DZS2Z%7CB0DVZF8RQF%7CB07L7CNPH5&pd_rd_w=tL13y&content-id=amzn1.sym.cd685b0c-3b6f-4e5e-8aa8-d799558a2742&pf_rd_p=cd685b0c-3b6f-4e5e-8aa8-d799558a2742&pf_rd_r=06S40GWVN3S406VZ8ZQM&pd_rd_wg=uWxBQ&pd_rd_r=554fe952-fda2-4800-84a2-f37ffad67179&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-12-08T14:58:35.147Z"
+    "lastUpdated": "2026-12-09T01:20:57.340Z"
   },
   {
     "id": "amazon_promo_scraped_7",
@@ -108,7 +94,7 @@
     "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&i=shoes&rh=n%3A1983396031%2Cp_28%3ASneakers%257Csneaker&s=exact-aware-popularity-rank&hidden-keywords=-sponsored-formal-sandal-slipper-slide-flip-baby-chappal-kids-baby-generic-socks-jutti-mojari-ethnic-doctor&qid=1785404166&rnid=4516629031&ref=sr_nr_p_36_0_0&low-price=&high-price=500&pd_rd_w=B2VFS&content-id=amzn1.sym.afcdd49f-3f9e-4d3f-9d8a-d63b6ca01555&pf_rd_p=afcdd49f-3f9e-4d3f-9d8a-d63b6ca01555&pf_rd_r=06S40GWVN3S406VZ8ZQM&pd_rd_wg=uWxBQ&pd_rd_r=554fe952-fda2-4800-84a2-f37ffad67179&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-12-08T14:58:35.147Z"
+    "lastUpdated": "2026-12-09T01:20:57.340Z"
   },
   {
     "id": "amazon_promo_scraped_8",
@@ -118,7 +104,7 @@
     "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&k=bags%20%26%20backpacks&rh=p_36%3A-98000%2Cp_n_pct-off-with-tax%3A2665401031&dc=&ds=v1%3AHxGnfbTersHM5vREa%2FesTOcQmLEJuwfDRrg2rQZnUHw&crid=2XPQMZFPZZYU&qid=1791225363&rnid=2665398031&sprefix=bags%20%26%20backpack%2Caps%2C505&ref=sr_nr_p_n_pct-off-with-tax_4&pd_rd_w=vAXGo&content-id=amzn1.sym.c4c08df8-fe67-4562-8c96-677ca9a94dc2&pf_rd_p=c4c08df8-fe67-4562-8c96-677ca9a94dc2&pf_rd_r=06S40GWVN3S406VZ8ZQM&pd_rd_wg=uWxBQ&pd_rd_r=554fe952-fda2-4800-84a2-f37ffad67179&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-12-08T14:58:35.148Z"
+    "lastUpdated": "2026-12-09T01:20:57.340Z"
   },
   {
     "id": "amazon_promo_scraped_11",
@@ -128,7 +114,7 @@
     "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&i=apparel&bbn=1968256031&rh=n%3A1968256031%2Cp_85%3APrime%2BEligible%2Cp_36%3A-40000%2Cp_28%3ASaree%257CSarees&s=review-rank&hidden-keywords=-B0BFBKSXMQ-B08FFZVSKP-B0BRQFN986-petticoat-latkan-panty-innerwear-tshirt-top&pd_rd_w=X308g&content-id=amzn1.sym.5f384526-914b-4548-8ca6-09a84df06b2d&pf_rd_p=5f384526-914b-4548-8ca6-09a84df06b2d&pf_rd_r=06S40GWVN3S406VZ8ZQM&pd_rd_wg=uWxBQ&pd_rd_r=554fe952-fda2-4800-84a2-f37ffad67179&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-12-08T14:58:35.148Z"
+    "lastUpdated": "2026-12-09T01:20:57.340Z"
   },
   {
     "id": "amazon_promo_scraped_13",
@@ -138,7 +124,7 @@
     "clickRedirectUrl": "https://www.amazon.in/b/?ie=UTF8&node=204870245031&pd_rd_w=zpzXs&content-id=amzn1.sym.b98a65d2-962c-4f0e-be85-6835d2c52405&pf_rd_p=b98a65d2-962c-4f0e-be85-6835d2c52405&pf_rd_r=06S40GWVN3S406VZ8ZQM&pd_rd_wg=uWxBQ&pd_rd_r=554fe952-fda2-4800-84a2-f37ffad67179&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-12-08T14:58:35.148Z"
+    "lastUpdated": "2026-12-09T01:20:57.340Z"
   },
   {
     "id": "amazon_promo_scraped_14",
@@ -148,6 +134,6 @@
     "clickRedirectUrl": "https://www.amazon.in/b/?_encoding=UTF8&node=224681175031&pd_rd_w=Kh2GJ&content-id=amzn1.sym.45252c65-6efc-4807-a227-46adf8a4e266&pf_rd_p=45252c65-6efc-4807-a227-46adf8a4e266&pf_rd_r=06S40GWVN3S406VZ8ZQM&pd_rd_wg=uWxBQ&pd_rd_r=554fe952-fda2-4800-84a2-f37ffad67179&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-12-08T14:58:35.148Z"
+    "lastUpdated": "2026-12-09T01:20:57.340Z"
   }
 ]
