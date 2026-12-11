@@ -178,6 +178,12 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
       if (ins.symbol) insightMap.set(ins.symbol.toUpperCase().trim(), ins);
     });
 
+    const isExitLike = (s) => {
+      if (!s) return false;
+      const a = String(s.action || '').toUpperCase();
+      return Boolean(s.isExitCall || s.status === 'TRIGGERED' || a.includes('SELL') || a.includes('EXIT') || a.includes('REMOVED'));
+    };
+
     const signalMap = new Map();
     (allSignals || []).forEach(sig => {
       if (!sig.symbol) return;
@@ -189,7 +195,21 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
         const existingRating = Number(existing.rating || existing.consensusRating || 0);
         const newRating = Number(sig.rating || sig.consensusRating || 0);
         const bestRating = Math.max(existingRating, newRating);
-        if (newRating > existingRating || (newRating === existingRating && (sig.isSourceOfTruth || (sig.sourcePriority && sig.sourcePriority < existing.sourcePriority)))) {
+
+        const exPrio = Number(existing.sourcePriority || (existing.isSourceOfTruth ? 1 : 3));
+        const newPrio = Number(sig.sourcePriority || (sig.isSourceOfTruth ? 1 : 3));
+        const exIsExit = isExitLike(existing);
+        const newIsExit = isExitLike(sig);
+
+        // Priority: Active Exit > Non-expired Source of Truth (WhatsApp) > Higher Star Rating
+        const newWins =
+          (!existing.isExpired && sig.isExpired ? false :
+          (existing.isExpired && !sig.isExpired ? true :
+          (!exIsExit && newIsExit ? true :
+          (exIsExit && !newIsExit ? false :
+          (newPrio !== exPrio ? newPrio < exPrio : newRating > existingRating)))));
+
+        if (newWins) {
           signalMap.set(k, { ...existing, ...sig, rating: bestRating });
         } else {
           signalMap.set(k, { ...existing, rating: bestRating });

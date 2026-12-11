@@ -363,7 +363,7 @@ const EquityPage: React.FC = () => {
     
     const isDip = (pos?.strategyStatus === 'BUY_DIP' || pnlPercent <= -buyDipThreshold) && !isCapReached && cmp > 0;
     const isProfitMet = (pos?.strategyStatus === 'PROFIT_TARGET_MET' || pnlPercent >= sellProfitThreshold) && cmp > 0;
-    const isAdvisoryExit = pos?.advisoryStatus === 'TRIGGERED' || (pos?.advisoryAction || '').includes('SELL');
+    const isAdvisoryExit = pos?.strategyStatus === 'ADVISORY_EXIT' || pos?.advisoryStatus === 'TRIGGERED' || /SELL|EXIT|REMOVED/.test(String(pos?.advisoryAction || '').toUpperCase());
 
     return { isDip, isProfitMet, isAdvisoryExit, isActionable: isDip || isProfitMet || isAdvisoryExit };
   };
@@ -5301,7 +5301,7 @@ const EquityPage: React.FC = () => {
                     const sellProfitThreshold = isRigorous ? Number(strategyForm.rigorousProfitPercent || 5.0) : Number(strategyForm.sellProfitThresholdPercent || 20);
                     const isDip = (pos?.strategyStatus === 'BUY_DIP' || pnlPercent <= -buyDipThreshold) && !isCapReached && cmp > 0;
                     const isProfitMet = (pos?.strategyStatus === 'PROFIT_TARGET_MET' || pnlPercent >= sellProfitThreshold) && cmp > 0;
-                    const isAdvisoryExit = pos?.advisoryStatus === 'TRIGGERED' || (pos?.advisoryAction || '').includes('SELL');
+                    const isAdvisoryExit = pos?.strategyStatus === 'ADVISORY_EXIT' || pos?.advisoryStatus === 'TRIGGERED' || /SELL|EXIT|REMOVED/.test(String(pos?.advisoryAction || '').toUpperCase());
 
                     return (
                       <div className="portfolio-stock-card" key={h.id}>
@@ -5565,7 +5565,7 @@ const EquityPage: React.FC = () => {
                       const sellProfitThreshold = isRigorous ? Number(strategyForm.rigorousProfitPercent || 5.0) : Number(strategyForm.sellProfitThresholdPercent || 20);
                       const isDip = (pos?.strategyStatus === 'BUY_DIP' || pnlPercent <= -buyDipThreshold) && !isCapReached && cmp > 0;
                       const isProfitMet = (pos?.strategyStatus === 'PROFIT_TARGET_MET' || pnlPercent >= sellProfitThreshold) && cmp > 0;
-                      const isAdvisoryExit = pos?.advisoryStatus === 'TRIGGERED' || (pos?.advisoryAction || '').includes('SELL');
+                      const isAdvisoryExit = pos?.strategyStatus === 'ADVISORY_EXIT' || pos?.advisoryStatus === 'TRIGGERED' || /SELL|EXIT|REMOVED/.test(String(pos?.advisoryAction || '').toUpperCase());
 
                       return (
                         <tr key={h.id}>
