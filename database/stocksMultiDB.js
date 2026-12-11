@@ -879,9 +879,10 @@ function getWhatsAppStockStates(signals) {
 function getDeterministicSignalId(sig) {
   const sym = (sig.symbol || '').toUpperCase().trim().replace(/[^A-Z0-9_-]/g, '');
   const src = (sig.source || '').toLowerCase();
+  const waGrp = (sig.whatsappGroup || '').toLowerCase();
   const grp = (sig.whatsappGroup || sig.sourceGroup || '').toLowerCase();
 
-  if (src.includes('whatsapp') || grp) {
+  if (src.includes('whatsapp') || waGrp || grp === 'soic' || (grp === 'watchlist' && !src.includes('google sheet'))) {
     if (grp === 'watchlist' || src.includes('watchlist model') || src.includes('wa_watchlist')) {
       return `WA_WATCHLIST_${sym}`;
     }
@@ -922,7 +923,8 @@ async function saveSignals(signals) {
     // If incoming message from WhatsApp is an EXIT, immediately expire ALL existing BUY signals for this symbol
     if (isIncomingWA && isIncomingExit) {
       Object.values(memoryDB.signals || {}).forEach(existing => {
-        if (existing.symbol?.toUpperCase() === sym && (existing.action === 'BUY' || existing.action === 'ACCUMULATE')) {
+        const exAct = (existing.action || '').toUpperCase();
+        if (existing.symbol?.toUpperCase() === sym && (exAct === 'BUY' || exAct === 'ACCUMULATE' || exAct === 'REINITIATE')) {
           existing.isExpired = true;
           existing.status = 'EXPIRED';
           existing.statusReason = `Buy expired: WhatsApp exit call issued (${sig.action} @ ₹${sig.entryPrice || sig.target1 || 'market'}) unless reinitiated in WhatsApp`;
@@ -1114,6 +1116,7 @@ function isBogusTicker(sym) {
   if (s.length < 2 || s.length > 15 || s.includes(' ')) return true;
   if (s === 'NA' || s === 'N/A' || s.startsWith('#N/A')) return true;
   if (s.startsWith('WHEREWEEXPECT') || s.startsWith('MAXQTY') || s === 'FAST' || s === 'NOW' || s === 'MAXQUANTITY') return true;
+  if (['STOCLTOSELL', 'STOCKSTOSELL', 'STOCKTOSELL', 'SHARESTOSELL', 'STOCKSTOBUY', 'INDIAN', 'WATCHLISTALERT'].includes(s)) return true;
   return false;
 }
 
@@ -1178,6 +1181,12 @@ async function getAllSignals(filters = {}) {
     return true;
   });
 
+  // Register valid catalog stocks for dynamic subset symbol matching across WhatsApp & Telegram parsers
+  try {
+    const { registerKnownStocks } = require('../services/marketQuoteService');
+    registerKnownStocks(signalsList);
+  } catch (_) {}
+
   // Compute real-time WhatsApp state per symbol (Exit vs. Reinitiate)
   const waStockStates = getWhatsAppStockStates(signalsList);
 
@@ -1199,8 +1208,9 @@ async function getAllSignals(filters = {}) {
     const waState = waStockStates.get(sym);
     if (waState) {
       if (waState.isExpired) {
-        // Once WhatsApp issues an exit, ALL BUY calls for this stock are expired unless reinitiated in WhatsApp
-        if (s.action === 'BUY' || s.action === 'ACCUMULATE') {
+        // Once WhatsApp issues an exit, ALL BUY / REINITIATE calls for this stock are expired unless reinitiated in WhatsApp
+        const sAct = (s.action || '').toUpperCase();
+        if (sAct === 'BUY' || sAct === 'ACCUMULATE' || sAct === 'REINITIATE') {
           if (!isExpired || status !== 'EXPIRED') {
             isExpired = true;
             status = 'EXPIRED';

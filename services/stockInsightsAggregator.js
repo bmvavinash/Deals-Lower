@@ -35,10 +35,10 @@ async function generateBestInsights() {
 
   const actionableInsights = [];
 
-  // 1. Triggered Exits / Targets Reached (Highest Urgency - Priority 1)
+  // 1. Triggered Exits / Targets Reached (Highest Urgency - Priority 1, including immediate market sells)
   const triggeredExits = refreshedSignals.filter(s => 
     (s.status === 'TRIGGERED' || s.status === 'TGT1_HIT' || s.status === 'TGT2_HIT') &&
-    s.currentCMP && s.entryPrice
+    s.currentCMP
   );
   const normalizeBreakdown = (sig) => {
     if (Array.isArray(sig.sourcesBreakdown) && sig.sourcesBreakdown.length > 0) {
@@ -78,11 +78,14 @@ async function generateBestInsights() {
   };
 
   for (const sig of triggeredExits) {
-    const targetLevel = Number(sig.entryPrice || sig.entryMin || sig.target1);
+    const targetLevel = Number(sig.entryPrice || sig.entryMin || sig.entryMax || sig.target1 || 0);
     const gainPercent = targetLevel && sig.currentCMP 
       ? Number((((sig.currentCMP - targetLevel) / targetLevel) * 100).toFixed(1))
       : 0;
     const sourcesBreakdown = normalizeBreakdown(sig);
+    const reasonText = targetLevel
+      ? `CMP ₹${sig.currentCMP} (${sig.exitDirection === 'UPTO' ? `within sell ceiling ₹${targetLevel}` : `${gainPercent >= 0 ? `+${gainPercent}%` : `${gainPercent}%`} vs ₹${targetLevel}`})`
+      : `Immediate WhatsApp exit call triggered (CMP ₹${sig.currentCMP})`;
 
     actionableInsights.push({
       type: 'ACTIONABLE_EXIT',
@@ -93,7 +96,7 @@ async function generateBestInsights() {
       currentCMP: sig.currentCMP,
       dayChangePercent: sig.dayChangePercent !== undefined ? sig.dayChangePercent : null,
       gainPercent,
-      reason: `CMP ₹${sig.currentCMP} is +${gainPercent}% above recommended exit price of ₹${targetLevel}`,
+      reason: reasonText,
       source: sig.source,
       rating: sig.rating,
       priority: 1,
