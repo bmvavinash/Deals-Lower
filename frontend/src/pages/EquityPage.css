@@ -4225,5 +4225,213 @@
   .portfolio-table {
     min-width: 650px;
   }
+
+  .portfolio-view-right-wrapper {
+    flex-wrap: wrap;
+  }
+
+  .portfolio-sort-select {
+    width: 100%;
+    order: -1;
+  }
+
+  .multi-filter-groups-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .card-dvm-sync-strip {
+    flex-wrap: wrap;
+  }
+
+  .popup-card-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ── Compact Card Growth / DVM / Sync Strip ── */
+.card-dvm-sync-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 0 2px;
+  border-top: 1px dashed #e2e8f0;
+  margin-top: 2px;
+  flex-wrap: wrap;
+}
+
+.card-dvm-sync-strip.is-table-strip {
+  border-top: none;
+  padding: 3px 0 0;
+  justify-content: flex-start;
+  gap: 4px;
+}
+
+.card-dvm-pills-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.card-dvm-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  line-height: 1.25;
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid #cbd5e1;
+  white-space: nowrap;
+}
+
+.dvm-pill-lbl {
+  font-weight: 600;
+  opacity: 0.9;
+}
+
+.dvm-pill-val {
+  font-weight: 800;
+}
+
+.card-sync-age-badge {
+  font-size: 10px;
+  font-weight: 600;
+  color: #64748b;
+  white-space: nowrap;
+  margin-left: auto;
+}
+
+.card-dvm-sync-strip.is-table-strip .card-sync-age-badge {
+  margin-left: 2px;
+}
+
+/* Full-Card Hover Cue */
+.is-clickable-card {
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+}
+
+.is-clickable-card:hover {
+  border-color: #818cf8 !important;
+  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.12);
+}
+
+/* ── Responsive Multi-Select Filter Drawer ── */
+.multi-filter-trigger-btn.active {
+  background: #eef2ff !important;
+  color: #4338ca !important;
+  border-color: #818cf8 !important;
+  font-weight: 700;
+}
+
+.multi-filter-panel {
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+}
+
+.multi-filter-panel-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.multi-filter-groups-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(205px, 1fr));
+  gap: 10px;
+}
+
+.multi-filter-group-box {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.multi-filter-wide {
+  grid-column: 1 / -1;
+}
+
+.multi-filter-group-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: #475569;
+  margin-bottom: 6px;
+}
+
+.multi-filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.multi-pill-btn {
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+
+.multi-pill-btn:hover {
+  border-color: #94a3b8;
+  background: #f1f5f9;
+}
+
+.portfolio-sort-select {
+  max-width: 235px;
+  font-size: 12px;
+  font-weight: 700;
+  border-color: #93c5fd;
+}
+
+/* ── Popup Card & Position Summary Box ── */
+.popup-card-summary-box {
+  background: linear-gradient(135deg, #f8fafc 0%, #eff6ff 100%);
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+  padding: 10px 14px;
+}
+
+.popup-card-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+  gap: 8px;
+}
+
+.popup-summary-cell {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  padding: 6px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.popup-summary-lbl {
+  font-size: 10px;
+  font-weight: 600;
+  color: #64748b;
+  text-transform: uppercase;
+}
+
+.popup-summary-val {
+  font-size: 12px;
+  font-weight: 700;
+  color: #0f172a;
 }
 

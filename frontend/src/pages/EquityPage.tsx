@@ -452,11 +452,21 @@ const EquityPage: React.FC = () => {
 
   // Sub-filters & sorting state
   const [sortBy, setSortBy] = useState<string>('rating_desc');
+  const [portfolioSortBy, setPortfolioSortBy] = useState<string>('favorites_first');
   const [ratingFilter, setRatingFilter] = useState<'all' | '4plus' | '3plus' | 'sub3'>('all');
   const [horizonFilter, setHorizonFilter] = useState<'all' | 'positional' | 'swing' | 'long_term'>('all');
   const [sourceFilter, setSourceFilter] = useState<'all' | 'whatsapp' | 'wa_soic' | 'wa_watchlist' | 'google_sheets' | 'sheet_watchlist' | 'sheet_stocklist' | 'telegram' | 'multi_source'>('all');
   const [cmpStatusFilter, setCmpStatusFilter] = useState<'all' | 'buy_range' | 'target_met' | 'near_target' | 'near_buy' | 'near' | 'expired'>('all');
   const [safeZoneFilter, setSafeZoneFilter] = useState<'all' | '1h' | '3h' | '5h' | '24h' | '7d' | 'near_target' | 'safe_all'>('all');
+
+  // Responsive Multi-Select Fundamental, DVM & Holding Filters (shared across Signals & Portfolio)
+  const [showMultiFilterDrawer, setShowMultiFilterDrawer] = useState<boolean>(false);
+  const [multiGrowthFilter, setMultiGrowthFilter] = useState<('high' | 'mid' | 'low')[]>([]);
+  const [multiDurabilityFilter, setMultiDurabilityFilter] = useState<('high' | 'mid' | 'low')[]>([]);
+  const [multiValuationFilter, setMultiValuationFilter] = useState<('high' | 'mid' | 'low')[]>([]);
+  const [multiMomentumFilter, setMultiMomentumFilter] = useState<('high' | 'mid' | 'low')[]>([]);
+  const [multiSpecialFilter, setMultiSpecialFilter] = useState<string[]>([]);
+  const [multiStarFilter, setMultiStarFilter] = useState<number[]>([]);
 
   // User Favorites / Watchlist & Excluded (De-Starred / Muted) State
   const [favoritesOnly, setFavoritesOnly] = useState<boolean>(false);
@@ -740,6 +750,495 @@ const EquityPage: React.FC = () => {
   // Master Scheduler & Telegram Ingestion State (default active while syncing to avoid false PAUSED flash)
   const [schedulerState, setSchedulerState] = useState<any>(() => initialCachedData.schedulerState || { isMasterActive: true, _syncing: true, environment: 'connecting' });
   const [isSchedulerToggling, setIsSchedulerToggling] = useState(false);
+
+  const formatRelativeSyncTime = (iso?: string | null): string => {
+    if (!iso) return '-';
+    const ts = new Date(iso).getTime();
+    if (!ts || Number.isNaN(ts)) return '-';
+    const diffMs = Math.max(0, Date.now() - ts);
+    const mins = Math.floor(diffMs / 60000);
+    if (mins < 1) return 'Just now';
+    if (mins < 60) return `${mins}m ago`;
+    const hrs = Math.floor(mins / 60);
+    if (hrs < 24) return `${hrs === 1 ? '1hr' : `${hrs}hrs`} ago`;
+    const days = Math.floor(hrs / 24);
+    if (days < 30) return `${days === 1 ? '1 day' : `${days} days`} ago`;
+    return new Date(ts).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+  };
+
+  const getScoreColorTone = (score: number | null | undefined, highCut = 60, midCut = 40) => {
+    if (score === null || score === undefined || Number.isNaN(Number(score))) {
+      return { tier: 'na' as const, color: '#64748b', bg: '#f1f5f9', border: '#cbd5e1' };
+    }
+    const val = Number(score);
+    if (val >= highCut) {
+      return { tier: 'high' as const, color: '#15803d', bg: '#dcfce7', border: '#86efac' };
+    }
+    if (val >= midCut) {
+      return { tier: 'mid' as const, color: '#c2410c', bg: '#ffedd5', border: '#fdba74' };
+    }
+    return { tier: 'low' as const, color: '#b91c1c', bg: '#fee2e2', border: '#fca5a5' };
+  };
+
+  const parseMarketCapCr = (mcapStr?: string | null): number | null => {
+    if (!mcapStr) return null;
+    const cleaned = String(mcapStr).replace(/[^\d.]/g, '');
+    const num = parseFloat(cleaned);
+    return Number.isFinite(num) ? num : null;
+  };
+
+  const getStockMetricsSummary = (symbol?: string) => {
+    const cleanSym = String(symbol || '').toUpperCase().trim();
+    const intel = stockIntelMap[cleanSym] || null;
+    const f = intel?.fundamentals || {};
+    const dvm = intel?.dvmScores || {};
+    const qp = intel?.quarterlyProgress || {};
+    const prog = intel?.progressSummary || {};
+    const mf = intel?.mutualFundActivity || {};
+    const pd = intel?.promotersDetail || {};
+    const sh = intel?.shareholding || {};
+
+    const durability = dvm?.durability !== null && dvm?.durability !== undefined ? Number(dvm.durability) : null;
+    const valuation = dvm?.valuation !== null && dvm?.valuation !== undefined ? Number(dvm.valuation) : null;
+    const momentum = dvm?.momentum !== null && dvm?.momentum !== undefined ? Number(dvm.momentum) : null;
+
+    const trajectory = String(prog?.trajectory || '').toUpperCase();
+    const salesYoy = prog?.salesYoYPercent ?? qp?.salesYoYPercent ?? null;
+    const profitYoy = prog?.profitYoYPercent ?? qp?.profitYoYPercent ?? null;
+    const roceVal = f?.roce !== null && f?.roce !== undefined ? Number(f.roce) : null;
+
+    let growthScore: number | null = null;
+    if (intel) {
+      let score = trajectory === 'STRONG_GROWTH' ? 80 : trajectory === 'MODERATING' ? 28 : 54;
+      if (salesYoy !== null && salesYoy !== undefined) {
+        if (salesYoy >= 25) score += 10;
+        else if (salesYoy >= 12) score += 5;
+        else if (salesYoy < 0) score -= 10;
+      }
+      if (profitYoy !== null && profitYoy !== undefined) {
+        if (profitYoy >= 30) score += 10;
+        else if (profitYoy >= 15) score += 5;
+        else if (profitYoy < -10) score -= 14;
+      }
+      if (roceVal !== null) {
+        if (roceVal >= 20) score += 4;
+        else if (roceVal < 8) score -= 6;
+      }
+      if (trajectory === 'STRONG_GROWTH') score = Math.max(68, score);
+      growthScore = Math.max(0, Math.min(100, Math.round(score)));
+    }
+
+    const growthTier: 'high' | 'mid' | 'low' | 'na' =
+      growthScore === null ? 'na' : growthScore >= 65 ? 'high' : growthScore >= 40 ? 'mid' : 'low';
+    const growthShortLabel =
+      growthTier === 'high' ? 'Str Grw' : growthTier === 'mid' ? 'Grw' : growthTier === 'low' ? 'Slow Grw' : 'Grw';
+    const growthFullLabel =
+      growthTier === 'high' ? 'Strong Growth' : growthTier === 'mid' ? 'Steady Growth' : growthTier === 'low' ? 'Moderating Growth' : 'Growth N/A';
+
+    const lastSyncedIso = intel?.lastScrapedAt || intel?.updatedAt || null;
+
+    return {
+      intel,
+      trajectory,
+      growthScore,
+      growthTier,
+      growthShortLabel,
+      growthFullLabel,
+      salesYoy,
+      profitYoy,
+      durability,
+      valuation,
+      momentum,
+      mfSchemesCount: Number(mf?.schemesCount || 0),
+      mfBuyingCount: Number(mf?.buyingSchemesCount || 0),
+      mfSellingCount: Number(mf?.sellingSchemesCount || 0),
+      mfNetChange: Number(mf?.netSharesChange || 0),
+      mfFlowVerdict: String(mf?.flowVerdict || ''),
+      roce: roceVal,
+      pe: f?.stockPE !== null && f?.stockPE !== undefined ? Number(f.stockPE) : null,
+      promoterPct: (pd?.holdingPercent ?? sh?.promoters) !== null && (pd?.holdingPercent ?? sh?.promoters) !== undefined
+        ? Number(pd?.holdingPercent ?? sh?.promoters)
+        : null,
+      marketCapCr: parseMarketCapCr(f?.marketCap),
+      lastSyncedIso,
+      lastSyncedText: formatRelativeSyncTime(lastSyncedIso),
+    };
+  };
+
+  const toggleMultiFilterValue = (setter: React.Dispatch<React.SetStateAction<any[]>>, value: any) => {
+    setter(prev => (prev.includes(value) ? prev.filter(v => v !== value) : [...prev, value]));
+  };
+
+  const activeMultiFilterCount =
+    multiGrowthFilter.length +
+    multiDurabilityFilter.length +
+    multiValuationFilter.length +
+    multiMomentumFilter.length +
+    multiSpecialFilter.length +
+    multiStarFilter.length;
+
+  const clearAllMultiFilters = () => {
+    setMultiGrowthFilter([]);
+    setMultiDurabilityFilter([]);
+    setMultiValuationFilter([]);
+    setMultiMomentumFilter([]);
+    setMultiSpecialFilter([]);
+    setMultiStarFilter([]);
+  };
+
+  const matchesMultiStockFilters = (
+    symbol?: string,
+    signalObj?: StockSignal | null,
+    holdingPos?: any
+  ): boolean => {
+    const cleanSym = String(symbol || '').toUpperCase().trim();
+    const m = getStockMetricsSummary(cleanSym);
+
+    if (multiGrowthFilter.length > 0) {
+      if (m.growthTier === 'na' || !multiGrowthFilter.includes(m.growthTier)) return false;
+    }
+    if (multiDurabilityFilter.length > 0) {
+      const t = getScoreColorTone(m.durability).tier;
+      if (t === 'na' || !multiDurabilityFilter.includes(t)) return false;
+    }
+    if (multiValuationFilter.length > 0) {
+      const t = getScoreColorTone(m.valuation).tier;
+      if (t === 'na' || !multiValuationFilter.includes(t)) return false;
+    }
+    if (multiMomentumFilter.length > 0) {
+      const t = getScoreColorTone(m.momentum).tier;
+      if (t === 'na' || !multiMomentumFilter.includes(t)) return false;
+    }
+
+    if (multiStarFilter.length > 0) {
+      const star = Number(signalObj?.rating ?? holdingPos?.starRating ?? 0);
+      if (!multiStarFilter.includes(star)) return false;
+    }
+
+    if (multiSpecialFilter.length > 0) {
+      for (const spec of multiSpecialFilter) {
+        if (spec === 'favorites' && !userFavorites.includes(cleanSym)) return false;
+        if (spec === 'exclude_muted' && userExcludedStocks.includes(cleanSym)) return false;
+        if (spec === 'portfolio_held') {
+          const isHeld = (portfolioData?.holdings || []).some((h: any) => (h.symbol || '').toUpperCase() === cleanSym);
+          if (!isHeld) return false;
+        }
+        if (spec === 'mf_buying') {
+          const isBuying = m.mfFlowVerdict === 'NET_BUYING' || (m.mfBuyingCount > 0 && m.mfBuyingCount >= m.mfSellingCount);
+          if (!isBuying) return false;
+        }
+        if (spec === 'long_hold') {
+          const isStrongComp = (m.growthTier === 'high' || m.growthTier === 'mid') && (m.durability !== null && m.durability >= 55);
+          if (!isStrongComp) return false;
+        }
+        if (spec === 'in_buy_range') {
+          const sigMatch = signalObj || signals.find(s => (s.symbol || '').toUpperCase() === cleanSym);
+          const inBuy = sigMatch && !sigMatch.isExpired && sigMatch.action === 'BUY' &&
+            (sigMatch.status === 'IN_BUY_RANGE' || Boolean(sigMatch.entryMax && sigMatch.currentCMP && sigMatch.currentCMP <= sigMatch.entryMax));
+          const dipHeld = holdingPos && holdingPos.strategyStatus === 'BUY_DIP';
+          if (!inBuy && !dipHeld) return false;
+        }
+        if (spec === 'in_sell_range') {
+          const sigMatch = signalObj || signals.find(s => (s.symbol || '').toUpperCase() === cleanSym);
+          const inSell = sigMatch && (
+            sigMatch.status === 'TRIGGERED' || sigMatch.status === 'TGT1_HIT' || sigMatch.status === 'TGT2_HIT' ||
+            (['SELL', 'EXIT', 'COMPLETE_EXIT', 'PARTIAL_EXIT'].includes(sigMatch.action) && (!sigMatch.entryPrice || (sigMatch.currentCMP && sigMatch.currentCMP >= sigMatch.entryPrice)))
+          );
+          const profitHeld = holdingPos && (holdingPos.strategyStatus === 'PROFIT_TARGET_MET' || holdingPos.strategyStatus === 'ADVISORY_EXIT');
+          if (!inSell && !profitHeld) return false;
+        }
+      }
+    }
+    return true;
+  };
+
+  const renderCardIntelStrip = (symbol?: string, compactMode = false) => {
+    const m = getStockMetricsSummary(symbol);
+    const hasAnyMetric = m.growthScore !== null || m.durability !== null || m.valuation !== null || m.momentum !== null || m.lastSyncedIso;
+    if (!hasAnyMetric) return null;
+
+    const grwTone = getScoreColorTone(m.growthScore, 65, 40);
+    const durTone = getScoreColorTone(m.durability);
+    const valTone = getScoreColorTone(m.valuation);
+    const momTone = getScoreColorTone(m.momentum);
+
+    const pills: Array<{ key: string; label: string; valueText: string; tone: ReturnType<typeof getScoreColorTone>; title: string }> = [];
+    if (m.growthScore !== null) {
+      pills.push({
+        key: 'grw',
+        label: m.growthShortLabel,
+        valueText: `${m.growthScore}`,
+        tone: grwTone,
+        title: `${m.growthFullLabel} (${m.growthScore}/100)${m.salesYoy !== null ? ` • Sales ${m.salesYoy >= 0 ? '+' : ''}${m.salesYoy}% YoY` : ''}${m.profitYoy !== null ? ` • PAT ${m.profitYoy >= 0 ? '+' : ''}${m.profitYoy}% YoY` : ''}`
+      });
+    }
+    if (m.durability !== null) {
+      pills.push({ key: 'dur', label: 'Dur', valueText: `${m.durability}`, tone: durTone, title: `Durability: ${m.durability}/100` });
+    }
+    if (m.valuation !== null) {
+      pills.push({ key: 'val', label: 'Val', valueText: `${m.valuation}`, tone: valTone, title: `Valuation: ${m.valuation}/100` });
+    }
+    if (m.momentum !== null) {
+      pills.push({ key: 'mom', label: 'Mom', valueText: `${m.momentum}`, tone: momTone, title: `Momentum: ${m.momentum}/100` });
+    }
+
+    return (
+      <div className={`card-dvm-sync-strip ${compactMode ? 'is-table-strip' : ''}`}>
+        <div className="card-dvm-pills-row">
+          {pills.map(p => (
+            <span
+              key={p.key}
+              className="card-dvm-pill"
+              style={{ color: p.tone.color, background: p.tone.bg, borderColor: p.tone.border }}
+              title={p.title}
+            >
+              <span className="dvm-pill-lbl">{p.label}</span>
+              <strong className="dvm-pill-val">{p.valueText}</strong>
+            </span>
+          ))}
+          {m.mfSchemesCount > 0 && (
+            <span
+              className="card-dvm-pill card-mf-mini-pill"
+              style={{
+                color: m.mfFlowVerdict === 'NET_BUYING' ? '#15803d' : m.mfFlowVerdict === 'NET_SELLING' ? '#b91c1c' : '#334155',
+                background: m.mfFlowVerdict === 'NET_BUYING' ? '#ecfdf5' : m.mfFlowVerdict === 'NET_SELLING' ? '#fef2f2' : '#f8fafc',
+                borderColor: m.mfFlowVerdict === 'NET_BUYING' ? '#a7f3d0' : m.mfFlowVerdict === 'NET_SELLING' ? '#fecaca' : '#cbd5e1',
+              }}
+              title={`Mutual Funds: ${m.mfSchemesCount} schemes (${m.mfBuyingCount} buying, ${m.mfSellingCount} selling)`}
+            >
+              <span className="dvm-pill-lbl">MF</span>
+              <strong className="dvm-pill-val">{m.mfBuyingCount > 0 ? `+${m.mfBuyingCount}` : m.mfSchemesCount}</strong>
+            </span>
+          )}
+        </div>
+        {m.lastSyncedIso && (
+          <span
+            className="card-sync-age-badge"
+            title={`Last synced: ${new Date(m.lastSyncedIso).toLocaleString('en-IN')}`}
+          >
+            🕒 {m.lastSyncedText}
+          </span>
+        )}
+      </div>
+    );
+  };
+
+  const compareCommonIntelSort = (sortKey: string, symA?: string, symB?: string): number | null => {
+    const mA = getStockMetricsSummary(symA);
+    const mB = getStockMetricsSummary(symB);
+    if (sortKey === 'mf_investing_desc') {
+      const scoreA = (mA.mfFlowVerdict === 'NET_BUYING' ? 10000 : mA.mfFlowVerdict === 'NET_SELLING' ? -10000 : 0) + (mA.mfBuyingCount - mA.mfSellingCount) * 100 + mA.mfSchemesCount;
+      const scoreB = (mB.mfFlowVerdict === 'NET_BUYING' ? 10000 : mB.mfFlowVerdict === 'NET_SELLING' ? -10000 : 0) + (mB.mfBuyingCount - mB.mfSellingCount) * 100 + mB.mfSchemesCount;
+      return scoreB - scoreA;
+    }
+    if (sortKey === 'mf_schemes_desc') return mB.mfSchemesCount - mA.mfSchemesCount;
+    if (sortKey === 'growth_desc') return (mB.growthScore ?? -1) - (mA.growthScore ?? -1);
+    if (sortKey === 'durability_desc') return (mB.durability ?? -1) - (mA.durability ?? -1);
+    if (sortKey === 'valuation_desc') return (mB.valuation ?? -1) - (mA.valuation ?? -1);
+    if (sortKey === 'momentum_desc') return (mB.momentum ?? -1) - (mA.momentum ?? -1);
+    if (sortKey === 'roce_desc') return (mB.roce ?? -999) - (mA.roce ?? -999);
+    if (sortKey === 'pe_asc') return (mA.pe ?? 999999) - (mB.pe ?? 999999);
+    if (sortKey === 'promoter_desc') return (mB.promoterPct ?? -1) - (mA.promoterPct ?? -1);
+    if (sortKey === 'mcap_desc') return (mB.marketCapCr ?? -1) - (mA.marketCapCr ?? -1);
+    if (sortKey === 'synced_desc') {
+      const tA = mA.lastSyncedIso ? new Date(mA.lastSyncedIso).getTime() : 0;
+      const tB = mB.lastSyncedIso ? new Date(mB.lastSyncedIso).getTime() : 0;
+      return tB - tA;
+    }
+    return null;
+  };
+
+  const renderMultiFilterPanel = () => {
+    if (!showMultiFilterDrawer) return null;
+    const tierChipGroups: Array<{
+      title: string;
+      values: ('high' | 'mid' | 'low')[];
+      setter: React.Dispatch<React.SetStateAction<('high' | 'mid' | 'low')[]>>;
+      opts: Array<{ val: 'high' | 'mid' | 'low'; label: string; color: string; bg: string; border: string }>;
+    }> = [
+      {
+        title: 'Growth (Str Grw)',
+        values: multiGrowthFilter,
+        setter: setMultiGrowthFilter,
+        opts: [
+          { val: 'high', label: 'Strong Growth', color: '#15803d', bg: '#dcfce7', border: '#86efac' },
+          { val: 'mid', label: 'Steady', color: '#c2410c', bg: '#ffedd5', border: '#fdba74' },
+          { val: 'low', label: 'Moderating', color: '#b91c1c', bg: '#fee2e2', border: '#fca5a5' },
+        ]
+      },
+      {
+        title: 'Durability (Dur)',
+        values: multiDurabilityFilter,
+        setter: setMultiDurabilityFilter,
+        opts: [
+          { val: 'high', label: 'High (60+)', color: '#15803d', bg: '#dcfce7', border: '#86efac' },
+          { val: 'mid', label: 'Med (40-59)', color: '#c2410c', bg: '#ffedd5', border: '#fdba74' },
+          { val: 'low', label: 'Low (<40)', color: '#b91c1c', bg: '#fee2e2', border: '#fca5a5' },
+        ]
+      },
+      {
+        title: 'Valuation (Val)',
+        values: multiValuationFilter,
+        setter: setMultiValuationFilter,
+        opts: [
+          { val: 'high', label: 'Attractive (60+)', color: '#15803d', bg: '#dcfce7', border: '#86efac' },
+          { val: 'mid', label: 'Fair (40-59)', color: '#c2410c', bg: '#ffedd5', border: '#fdba74' },
+          { val: 'low', label: 'Expensive (<40)', color: '#b91c1c', bg: '#fee2e2', border: '#fca5a5' },
+        ]
+      },
+      {
+        title: 'Momentum (Mom)',
+        values: multiMomentumFilter,
+        setter: setMultiMomentumFilter,
+        opts: [
+          { val: 'high', label: 'Bullish (60+)', color: '#15803d', bg: '#dcfce7', border: '#86efac' },
+          { val: 'mid', label: 'Neutral (40-59)', color: '#c2410c', bg: '#ffedd5', border: '#fdba74' },
+          { val: 'low', label: 'Weak (<40)', color: '#b91c1c', bg: '#fee2e2', border: '#fca5a5' },
+        ]
+      }
+    ];
+
+    const specialOptions = [
+      { val: 'favorites', label: `⭐ Favorites (${userFavorites.length})` },
+      { val: 'portfolio_held', label: '💼 In My Portfolio' },
+      { val: 'long_hold', label: '🏛️ Long-Term Hold (Grw+Dur)' },
+      { val: 'mf_buying', label: '🏦 MF Net Buying' },
+      { val: 'in_buy_range', label: '🟢 In Buy Range / Dip' },
+      { val: 'in_sell_range', label: '🔴 Sell / Target Met' },
+      { val: 'exclude_muted', label: '🔕 Exclude Muted' },
+    ];
+
+    return (
+      <div className="multi-filter-panel">
+        <div className="multi-filter-panel-header">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <strong style={{ fontSize: '12px', color: '#0f172a' }}>🎛️ Multi-Select Long-Term &amp; DVM Filters</strong>
+            <span style={{ fontSize: '11px', color: '#64748b' }}>Combine multiple criteria to narrow high-conviction holdings</span>
+          </div>
+          <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+            {activeMultiFilterCount > 0 && (
+              <button type="button" className="btn-outline" style={{ fontSize: '11px', padding: '2px 8px' }} onClick={clearAllMultiFilters}>
+                Clear ({activeMultiFilterCount})
+              </button>
+            )}
+            <button type="button" className="btn-outline" style={{ fontSize: '11px', padding: '2px 8px' }} onClick={() => setShowMultiFilterDrawer(false)}>
+              Done ▴
+            </button>
+          </div>
+        </div>
+
+        <div className="multi-filter-groups-grid">
+          {tierChipGroups.map(group => (
+            <div key={group.title} className="multi-filter-group-box">
+              <div className="multi-filter-group-title">{group.title}</div>
+              <div className="multi-filter-pills">
+                {group.opts.map(opt => {
+                  const active = group.values.includes(opt.val);
+                  return (
+                    <button
+                      key={opt.val}
+                      type="button"
+                      className={`multi-pill-btn ${active ? 'active' : ''}`}
+                      style={active ? { background: opt.bg, color: opt.color, borderColor: opt.border, fontWeight: 700 } : undefined}
+                      onClick={() => toggleMultiFilterValue(group.setter, opt.val)}
+                    >
+                      {active ? '✓ ' : ''}{opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+
+          <div className="multi-filter-group-box">
+            <div className="multi-filter-group-title">Star Ratings (Multi-Select)</div>
+            <div className="multi-filter-pills">
+              {[5, 4, 3, 2, 1].map(star => {
+                const active = multiStarFilter.includes(star);
+                return (
+                  <button
+                    key={star}
+                    type="button"
+                    className={`multi-pill-btn ${active ? 'active' : ''}`}
+                    style={active ? { background: '#fef3c7', color: '#b45309', borderColor: '#f59e0b', fontWeight: 700 } : undefined}
+                    onClick={() => toggleMultiFilterValue(setMultiStarFilter, star)}
+                  >
+                    {active ? '✓ ' : ''}{star}★
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="multi-filter-group-box multi-filter-wide">
+            <div className="multi-filter-group-title">Quick Watchlist, MF &amp; Zone Presets</div>
+            <div className="multi-filter-pills">
+              {specialOptions.map(opt => {
+                const active = multiSpecialFilter.includes(opt.val);
+                return (
+                  <button
+                    key={opt.val}
+                    type="button"
+                    className={`multi-pill-btn ${active ? 'active' : ''}`}
+                    style={active ? { background: '#e0e7ff', color: '#3730a3', borderColor: '#818cf8', fontWeight: 700 } : undefined}
+                    onClick={() => toggleMultiFilterValue(setMultiSpecialFilter, opt.val)}
+                  >
+                    {active ? '✓ ' : ''}{opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const getFilteredSortedPortfolioHoldings = () => {
+    return (portfolioData?.holdings || []).filter((h: any) => {
+      if (selectedDematAccount !== 'ALL' && h.dematAccount !== selectedDematAccount) return false;
+      if (portfolioFavoritesOnly && !userFavorites.includes((h.symbol || '').toUpperCase())) return false;
+      const match = isHoldingActionable(h);
+      if (portfolioStrategyFilter === 'ACTIONABLE' && !match.isActionable) return false;
+      if (portfolioStrategyFilter === 'BUY_DIP' && !match.isDip) return false;
+      if (portfolioStrategyFilter === 'PROFIT_MET' && !match.isProfitMet && !match.isAdvisoryExit) return false;
+
+      const pos = (portfolioInsights?.aggregatedPositions || []).find((p: any) => p.symbol === h.symbol) || null;
+      if (!matchesMultiStockFilters(h.symbol, null, pos)) return false;
+
+      if (!searchQuery.trim()) return true;
+      const q = searchQuery.toLowerCase().trim();
+      return (h.symbol || '').toLowerCase().includes(q) ||
+             (pos?.companyName || h.companyName || '').toLowerCase().includes(q) ||
+             (h.sector || '').toLowerCase().includes(q) ||
+             (h.isin || '').toLowerCase().includes(q) ||
+             (h.notes || '').toLowerCase().includes(q);
+    }).sort((a: any, b: any) => {
+      const posA = (portfolioInsights?.aggregatedPositions || []).find((p: any) => p.symbol === a.symbol) || null;
+      const posB = (portfolioInsights?.aggregatedPositions || []).find((p: any) => p.symbol === b.symbol) || null;
+      const cmpA = posA?.cmp || 0;
+      const cmpB = posB?.cmp || 0;
+      const pnlA = a.avgBuyPrice > 0 && cmpA > 0 ? ((cmpA - a.avgBuyPrice) / a.avgBuyPrice) * 100 : 0;
+      const pnlB = b.avgBuyPrice > 0 && cmpB > 0 ? ((cmpB - b.avgBuyPrice) / b.avgBuyPrice) * 100 : 0;
+
+      if (portfolioSortBy === 'favorites_first') {
+        const favA = userFavorites.includes((a.symbol || '').toUpperCase()) ? 1 : 0;
+        const favB = userFavorites.includes((b.symbol || '').toUpperCase()) ? 1 : 0;
+        if (favB !== favA) return favB - favA;
+        return Number(posB?.starRating || 0) - Number(posA?.starRating || 0);
+      }
+      if (portfolioSortBy === 'heavy_buy_range') return pnlA - pnlB; // deepest dip vs buy avg first
+      if (portfolioSortBy === 'selling_range') return pnlB - pnlA; // highest profit / target proximity first
+      if (portfolioSortBy === 'rating_desc') return Number(posB?.starRating || 0) - Number(posA?.starRating || 0);
+      if (portfolioSortBy === 'rating_asc') return Number(posA?.starRating || 0) - Number(posB?.starRating || 0);
+      if (portfolioSortBy === 'invested_desc') return Number(b.investedAmount || 0) - Number(a.investedAmount || 0);
+      if (portfolioSortBy === 'symbol_asc') return (a.symbol || '').localeCompare(b.symbol || '');
+
+      const commonDiff = compareCommonIntelSort(portfolioSortBy, a.symbol, b.symbol);
+      if (commonDiff !== null) return commonDiff;
+      return 0;
+    });
+  };
 
   const sortByTimestampDesc = <T extends { timestamp?: string; storedAt?: string }>(items: T[]): T[] => {
     return [...(items || [])].sort((a, b) => {
@@ -2352,18 +2851,62 @@ const EquityPage: React.FC = () => {
         }
       }
 
+      // Multi-select Fundamental / DVM / Long-Hold / Zone / Star filters
+      if (!matchesMultiStockFilters(s.symbol, s)) return false;
+
       return true;
     })
     .sort((a, b) => {
-      // Priority 1: User's Favorited stocks always prioritized on top
-      const isFavA = userFavorites.includes(a.symbol?.toUpperCase());
-      const isFavB = userFavorites.includes(b.symbol?.toUpperCase());
-      if (isFavA && !isFavB) return -1;
-      if (!isFavA && isFavB) return 1;
+      // Pin Favorites first on default Rating & Source-of-Truth sorts; allow strict metric ranking otherwise
+      if (sortBy === 'rating_desc' || sortBy === 'source_priority') {
+        const isFavA = userFavorites.includes(a.symbol?.toUpperCase());
+        const isFavB = userFavorites.includes(b.symbol?.toUpperCase());
+        if (isFavA && !isFavB) return -1;
+        if (!isFavA && isFavB) return 1;
+      }
 
-      // User Requirement: When filtering by 4★-5★ (or high ratings / default rating_desc),
-      // prioritize stocks currently in CMP buy range at the top, and deprioritize out-of-range stocks below.
-      if (ratingFilter === '4plus' || ratingFilter === '3plus' || sortBy === 'rating_desc') {
+      if (sortBy === 'rating_asc') {
+        const starA = Number(a.rating || 0);
+        const starB = Number(b.rating || 0);
+        if (starA !== starB) return starA - starB;
+      }
+
+      if (sortBy === 'heavy_buy_range' || sortBy === 'discount_desc') {
+        const getBuyDepth = (sig: StockSignal) => {
+          if (sig.isExpired || ['SELL', 'EXIT', 'COMPLETE_EXIT', 'PARTIAL_EXIT', 'REMOVED_FROM_WATCHLIST'].includes(sig.action)) return -999;
+          const cap = sig.entryMax || sig.entryPrice || sig.entryMin;
+          if (!cap || !sig.currentCMP) return sig.status === 'IN_BUY_RANGE' ? 0 : -998;
+          return ((cap - sig.currentCMP) / cap) * 100;
+        };
+        const diff = getBuyDepth(b) - getBuyDepth(a);
+        if (Math.abs(diff) > 0.001) return diff;
+        return Number(b.rating || 0) - Number(a.rating || 0);
+      }
+
+      if (sortBy === 'selling_range') {
+        const getSellProximity = (sig: StockSignal) => {
+          if (sig.isExpired) return -999;
+          const sigAny = sig as any;
+          const isExit = ['SELL', 'EXIT', 'COMPLETE_EXIT', 'PARTIAL_EXIT'].includes(sig.action) || sigAny.isExitCall;
+          const tgt = sig.target1 || (sigAny.targets && sigAny.targets[0]) || (isExit ? (sig.entryPrice || sig.entryMin) : null);
+          if (sig.status === 'TRIGGERED' || sig.status === 'TGT1_HIT' || sig.status === 'TGT2_HIT') {
+            if (tgt && sig.currentCMP) return 1000 + ((sig.currentCMP - tgt) / tgt) * 100;
+            return 1000;
+          }
+          if (!tgt || !sig.currentCMP) return isExit ? 500 : -998;
+          return ((sig.currentCMP - tgt) / tgt) * 100;
+        };
+        const diff = getSellProximity(b) - getSellProximity(a);
+        if (Math.abs(diff) > 0.001) return diff;
+      }
+
+      const commonIntelDiff = compareCommonIntelSort(sortBy, a.symbol, b.symbol);
+      if (commonIntelDiff !== null) {
+        if (commonIntelDiff !== 0) return commonIntelDiff;
+        return Number(b.rating || 0) - Number(a.rating || 0);
+      }
+
+      if (sortBy === 'rating_desc') {
         const isBuyA = a.action === 'BUY';
         const isExitA = ['SELL', 'EXIT', 'COMPLETE_EXIT', 'PARTIAL_EXIT'].includes(a.action) || a.isExitCall;
         const inRangeA = !a.isExpired && (
@@ -2386,22 +2929,18 @@ const EquityPage: React.FC = () => {
           const starB = Number(b.rating || 0);
           if (starB !== starA) return starB - starA;
 
-          // Inside in-range: Deepest discount below buy ceiling first
           const discA = a.entryMax && a.currentCMP ? ((a.entryMax - a.currentCMP) / a.entryMax) : 0;
           const discB = b.entryMax && b.currentCMP ? ((b.entryMax - b.currentCMP) / b.entryMax) : 0;
           return discB - discA;
         }
 
-        if (!inRangeA && !inRangeB) {
-          const starA = Number(a.rating || 0);
-          const starB = Number(b.rating || 0);
-          if (starB !== starA) return starB - starA;
+        const starA = Number(a.rating || 0);
+        const starB = Number(b.rating || 0);
+        if (starB !== starA) return starB - starA;
 
-          // Inside out-of-range: Closest to entering buy ceiling first (least % above ceiling)
-          const overA = a.entryMax && a.currentCMP ? ((a.currentCMP - a.entryMax) / a.entryMax) : 999;
-          const overB = b.entryMax && b.currentCMP ? ((b.currentCMP - b.entryMax) / b.entryMax) : 999;
-          return overA - overB;
-        }
+        const overA = a.entryMax && a.currentCMP ? ((a.currentCMP - a.entryMax) / a.entryMax) : 999;
+        const overB = b.entryMax && b.currentCMP ? ((b.currentCMP - b.entryMax) / b.entryMax) : 999;
+        return overA - overB;
       }
 
       if (sortBy === 'source_priority') {
@@ -2416,14 +2955,6 @@ const EquityPage: React.FC = () => {
         const rankB = (b as any).sourcePriority || getRank(b.source);
         if (rankA !== rankB) return rankA - rankB;
         return (Number(b.rating || 0)) - (Number(a.rating || 0));
-      }
-      if (sortBy === 'rating_desc') {
-        return (Number(b.rating || 0)) - (Number(a.rating || 0));
-      }
-      if (sortBy === 'discount_desc') {
-        const discA = a.entryMax && a.currentCMP ? ((a.entryMax - a.currentCMP) / a.entryMax) : -999;
-        const discB = b.entryMax && b.currentCMP ? ((b.entryMax - b.currentCMP) / b.entryMax) : -999;
-        return discB - discA;
       }
       if (sortBy === 'day_change_desc') {
         return (b.dayChangePercent || 0) - (a.dayChangePercent || 0);
@@ -3694,6 +4225,23 @@ const EquityPage: React.FC = () => {
             >
               ⭐ Favorites ({userFavorites.length})
             </button>
+            <button
+              type="button"
+              className={`filter-chip ${multiGrowthFilter.includes('high') ? 'active' : ''}`}
+              style={multiGrowthFilter.includes('high') ? { background: '#dcfce7', color: '#15803d', borderColor: '#86efac', fontWeight: 700 } : undefined}
+              onClick={() => toggleMultiFilterValue(setMultiGrowthFilter, 'high')}
+              title="Quick toggle: Strong Growth stocks"
+            >
+              🚀 Strong Grw
+            </button>
+            <button
+              type="button"
+              className={`filter-chip multi-filter-trigger-btn ${showMultiFilterDrawer || activeMultiFilterCount > 0 ? 'active' : ''}`}
+              onClick={() => setShowMultiFilterDrawer(prev => !prev)}
+              title="Multi-select filters for Strong Growth, Durability, Valuation, Momentum, MF Buying & Favorites"
+            >
+              🎛️ Multi-Filters{activeMultiFilterCount > 0 ? ` (${activeMultiFilterCount})` : ''} {showMultiFilterDrawer ? '▴' : '▾'}
+            </button>
           </div>
         </div>
 
@@ -3775,15 +4323,28 @@ const EquityPage: React.FC = () => {
               onChange={(e) => setSortBy(e.target.value)}
               className="filter-select"
               style={{ fontWeight: 700, borderColor: '#93c5fd' }}
-              title="Sort Signals"
+              title="Sort Signals by Buy/Sell Range, Stars, Mutual Fund Buying, Growth, DVM & Fundamentals"
             >
+              <option value="rating_desc">⭐ Star Range (5★ → 1★ + In Range)</option>
+              <option value="rating_asc">⭐ Star Range (1★ → 5★)</option>
+              <option value="heavy_buy_range">🟢 Heavy Buy Range (Deepest Dip %)</option>
+              <option value="selling_range">🎯 Selling Ranges (Target / Exit Proximity)</option>
+              <option value="mf_investing_desc">🏦 Mutual Fund Buying (Net Flow)</option>
+              <option value="mf_schemes_desc">🏦 Mutual Fund Presence (Most Schemes)</option>
+              <option value="growth_desc">🚀 Strong Growth Score (High → Low)</option>
+              <option value="durability_desc">🛡️ Durability Score (High → Low)</option>
+              <option value="valuation_desc">💎 Valuation Score (Attractive First)</option>
+              <option value="momentum_desc">⚡ Momentum Score (High → Low)</option>
+              <option value="roce_desc">📈 ROCE % (High → Low)</option>
+              <option value="pe_asc">💰 P/E Ratio (Low → High)</option>
+              <option value="promoter_desc">🏛️ Promoter Holding % (High → Low)</option>
+              <option value="mcap_desc">🏢 Market Cap (Largest First)</option>
+              <option value="synced_desc">🕒 Last Synced (Newest First)</option>
               <option value="source_priority">🛡️ Source of Truth (WhatsApp ➔ GS)</option>
-              <option value="rating_desc">⭐ Rating (5★ → 1★)</option>
-              <option value="discount_desc">📉 Highest Discount %</option>
-              <option value="day_change_desc">📈 Top Gainers</option>
-              <option value="day_change_asc">📉 Top Losers</option>
+              <option value="day_change_desc">📈 Top Gainers Today</option>
+              <option value="day_change_asc">📉 Top Losers Today</option>
               <option value="symbol_asc">🔤 Symbol (A → Z)</option>
-              <option value="level_desc">💰 Price Level</option>
+              <option value="level_desc">💰 Call Price Level</option>
             </select>
           </div>
 
@@ -3807,6 +4368,7 @@ const EquityPage: React.FC = () => {
         </div>
       </div>
       )}
+      {['all', 'actionable', 'buy', 'sell', 'clarifications'].includes(activeTab) && renderMultiFilterPanel()}
 
       
 
@@ -5289,6 +5851,23 @@ const EquityPage: React.FC = () => {
               >
                 ⭐ Favorites Only ({(portfolioData?.holdings || []).filter((h: any) => userFavorites.includes((h.symbol || '').toUpperCase())).length})
               </button>
+              <button
+                type="button"
+                className={`portfolio-demat-chip ${multiGrowthFilter.includes('high') ? 'active' : ''}`}
+                style={multiGrowthFilter.includes('high') ? { background: '#16a34a', color: '#fff', borderColor: '#15803d' } : { borderColor: '#86efac', color: '#15803d', background: '#f0fdf4' }}
+                onClick={() => toggleMultiFilterValue(setMultiGrowthFilter, 'high')}
+                title="Quick filter: Strong Growth holdings"
+              >
+                🚀 Strong Grw
+              </button>
+              <button
+                type="button"
+                className={`portfolio-demat-chip ${showMultiFilterDrawer || activeMultiFilterCount > 0 ? 'active' : ''}`}
+                onClick={() => setShowMultiFilterDrawer(prev => !prev)}
+                title="Multi-select filters for Strong Growth, Durability, Valuation, Momentum & Mutual Funds"
+              >
+                🎛️ Multi-Filters{activeMultiFilterCount > 0 ? ` (${activeMultiFilterCount})` : ''} {showMultiFilterDrawer ? '▴' : '▾'}
+              </button>
               {portfolioStrategyFilter !== 'ALL' && (
                 <button
                   type="button"
@@ -5301,8 +5880,33 @@ const EquityPage: React.FC = () => {
               )}
             </div>
 
-            {/* Extreme Right: View Mode Toggle (Cards vs Table) & Caps Summary */}
+            {/* Extreme Right: Sort Select, View Mode Toggle (Cards vs Table) & Caps Summary */}
             <div className="portfolio-view-right-wrapper">
+              <select
+                value={portfolioSortBy}
+                onChange={(e) => setPortfolioSortBy(e.target.value)}
+                className="filter-select portfolio-sort-select"
+                title="Sort Portfolio Holdings"
+              >
+                <option value="favorites_first">⭐ Favorites &amp; Stars First</option>
+                <option value="heavy_buy_range">🟢 Heavy Buy Dip (Lowest P&amp;L %)</option>
+                <option value="selling_range">🎯 Selling Ranges (Highest Profit %)</option>
+                <option value="rating_desc">⭐ Star Range (5★ → 1★)</option>
+                <option value="rating_asc">⭐ Star Range (1★ → 5★)</option>
+                <option value="mf_investing_desc">🏦 Mutual Fund Buying (Net Flow)</option>
+                <option value="mf_schemes_desc">🏦 Mutual Fund Presence (Schemes)</option>
+                <option value="growth_desc">🚀 Strong Growth Score</option>
+                <option value="durability_desc">🛡️ Durability Score</option>
+                <option value="valuation_desc">💎 Valuation Score</option>
+                <option value="momentum_desc">⚡ Momentum Score</option>
+                <option value="roce_desc">📈 ROCE % (High → Low)</option>
+                <option value="pe_asc">💰 P/E Ratio (Low → High)</option>
+                <option value="promoter_desc">🏛️ Promoter Holding %</option>
+                <option value="mcap_desc">🏢 Market Cap (Largest First)</option>
+                <option value="invested_desc">💼 Invested Capital (High → Low)</option>
+                <option value="synced_desc">🕒 Last Synced (Newest First)</option>
+                <option value="symbol_asc">🔤 Symbol (A → Z)</option>
+              </select>
               <div className="portfolio-caps-summary">
                 5★ ₹{(strategyForm.star5 / 1000).toFixed(0)}k | 4★ ₹{(strategyForm.star4 / 1000).toFixed(0)}k | Dip: {strategyForm.buyDipThresholdPercent}%
               </div>
@@ -5326,6 +5930,7 @@ const EquityPage: React.FC = () => {
               </div>
             </div>
           </div>
+          {renderMultiFilterPanel()}
 
           {/* Holdings & Strategy Alert View (Cards vs Table) */}
           <div className="portfolio-table-wrapper">
@@ -5364,36 +5969,21 @@ const EquityPage: React.FC = () => {
               /* ── CARDS / TILES VIEW (Mobile-First Touch Cards) ── */
               <div className="portfolio-cards-grid">
                 {(() => {
-                  const holdingsList = (portfolioData.holdings || []).filter((h: any) => {
-                    if (selectedDematAccount !== 'ALL' && h.dematAccount !== selectedDematAccount) return false;
-                    if (portfolioFavoritesOnly && !userFavorites.includes((h.symbol || '').toUpperCase())) return false;
-                    const match = isHoldingActionable(h);
-                    if (portfolioStrategyFilter === 'ACTIONABLE' && !match.isActionable) return false;
-                    if (portfolioStrategyFilter === 'BUY_DIP' && !match.isDip) return false;
-                    if (portfolioStrategyFilter === 'PROFIT_MET' && !match.isProfitMet && !match.isAdvisoryExit) return false;
+                  const holdingsList = getFilteredSortedPortfolioHoldings();
 
-                    if (!searchQuery.trim()) return true;
-                    const q = searchQuery.toLowerCase().trim();
-                    const pos = (portfolioInsights?.aggregatedPositions || []).find((p: any) => p.symbol === h.symbol) || null;
-                    return (h.symbol || '').toLowerCase().includes(q) ||
-                           (pos?.companyName || h.companyName || '').toLowerCase().includes(q) ||
-                           (h.sector || '').toLowerCase().includes(q) ||
-                           (h.isin || '').toLowerCase().includes(q) ||
-                           (h.notes || '').toLowerCase().includes(q);
-                  }).sort((a: any, b: any) => {
-                    const favA = userFavorites.includes((a.symbol || '').toUpperCase()) ? 1 : 0;
-                    const favB = userFavorites.includes((b.symbol || '').toUpperCase()) ? 1 : 0;
-                    return favB - favA;
-                  });
-
-                  if (holdingsList.length === 0 && (searchQuery.trim() || portfolioStrategyFilter !== 'ALL' || portfolioFavoritesOnly)) {
+                  if (holdingsList.length === 0 && (searchQuery.trim() || portfolioStrategyFilter !== 'ALL' || portfolioFavoritesOnly || activeMultiFilterCount > 0)) {
                     return (
                       <div style={{ textAlign: 'center', padding: '32px 16px', color: '#64748b', gridColumn: '1 / -1' }}>
                         <div style={{ fontSize: '24px', marginBottom: '6px' }}>🔍</div>
                         <div style={{ fontWeight: 600 }}>
-                          No holdings matched {portfolioFavoritesOnly ? 'Favorites Only' : ''} {portfolioStrategyFilter !== 'ALL' ? `strategy filter "${portfolioStrategyFilter}"` : ''} {searchQuery ? `& search "${searchQuery}"` : ''}
+                          No holdings matched {portfolioFavoritesOnly ? 'Favorites Only' : ''} {activeMultiFilterCount > 0 ? `(${activeMultiFilterCount} multi-filters)` : ''} {portfolioStrategyFilter !== 'ALL' ? `strategy filter "${portfolioStrategyFilter}"` : ''} {searchQuery ? `& search "${searchQuery}"` : ''}
                         </div>
-                        <div style={{ display: 'flex', gap: '8px', justifyContent: 'center', marginTop: '8px' }}>
+                        <div style={{ display: 'flex', gap: '8px', justifyContent: 'center', marginTop: '8px', flexWrap: 'wrap' }}>
+                          {activeMultiFilterCount > 0 && (
+                            <button type="button" className="btn-outline" style={{ fontSize: '11px', padding: '4px 12px' }} onClick={clearAllMultiFilters}>
+                              Clear Multi-Filters
+                            </button>
+                          )}
                           {portfolioFavoritesOnly && (
                             <button 
                               type="button" 
@@ -5452,24 +6042,27 @@ const EquityPage: React.FC = () => {
                     const isAdvisoryExit = pos?.strategyStatus === 'ADVISORY_EXIT' || pos?.advisoryStatus === 'TRIGGERED' || /SELL|EXIT|REMOVED/.test(String(pos?.advisoryAction || '').toUpperCase());
 
                     return (
-                      <div className="portfolio-stock-card" key={h.id}>
+                      <div
+                        className="portfolio-stock-card is-clickable-card"
+                        key={h.id}
+                        onClick={() => openStockIntel(h.symbol, pos?.companyName || h.companyName)}
+                        style={{ cursor: 'pointer' }}
+                        title="Click anywhere on card for Growth, DVM, Mutual Funds, Promoters & Holding details"
+                      >
                         {/* Card Header: Symbol, Demat, Rating Left | Star, Mute & CMP Right */}
                         <div className="portfolio-card-header">
                           <div className="portfolio-card-title-group">
                             <div className="portfolio-card-symbol-row">
                               <span
                                 className="portfolio-card-symbol"
-                                onClick={() => openStockIntel(h.symbol, pos?.companyName || h.companyName)}
-                                style={{ cursor: 'pointer', textDecoration: 'underline', textDecorationStyle: 'dotted' }}
-                                title={stockIntelMap[(h.symbol || '').toUpperCase()]?.progressSummary?.headline || 'Click to view multi-website research, quarterly progression & acquisitions/transitions'}
+                                style={{ textDecoration: 'underline', textDecorationStyle: 'dotted' }}
                               >
                                 {h.symbol}
                               </span>
                               {(stockIntelMap[(h.symbol || '').toUpperCase()]?.progressSummary?.criticalEventCount || 0) > 0 && (
                                 <span
-                                  onClick={() => openStockIntel(h.symbol, pos?.companyName || h.companyName)}
-                                  style={{ cursor: 'pointer', fontSize: '9px', background: '#fef3c7', color: '#b45309', border: '1px solid #f59e0b', borderRadius: '4px', padding: '1px 5px', fontWeight: 700 }}
-                                  title="Transition / Acquisition detected — click for details"
+                                  style={{ fontSize: '9px', background: '#fef3c7', color: '#b45309', border: '1px solid #f59e0b', borderRadius: '4px', padding: '1px 5px', fontWeight: 700 }}
+                                  title="Transition / Acquisition detected — click card for details"
                                 >
                                   🔔 M&amp;A / Trans
                                 </span>
@@ -5551,6 +6144,9 @@ const EquityPage: React.FC = () => {
                           </div>
                         </div>
 
+                        {/* Growth, Durability, Valuation, Momentum & Last Synced */}
+                        {renderCardIntelStrip(h.symbol)}
+
                         {/* Conviction Cap Saturation Progress Bar */}
                         <div className="portfolio-card-cap-box">
                           <div className="portfolio-cap-bar">
@@ -5576,7 +6172,7 @@ const EquityPage: React.FC = () => {
                               <button
                                 type="button"
                                 className="btn-edit-cap-compact"
-                                onClick={() => handleEditStockSaturation(h.symbol, effectiveCap)}
+                                onClick={(e) => { e.stopPropagation(); handleEditStockSaturation(h.symbol, effectiveCap); }}
                                 title="Edit custom saturation point for this stock"
                               >
                                 ✏️ Edit Cap
@@ -5604,7 +6200,7 @@ const EquityPage: React.FC = () => {
                             <button
                               type="button"
                               className="portfolio-card-action-btn edit"
-                              onClick={() => handleOpenEditHolding(h)}
+                              onClick={(e) => { e.stopPropagation(); handleOpenEditHolding(h); }}
                               title="Edit holding"
                             >
                               ✏️ Edit
@@ -5612,7 +6208,7 @@ const EquityPage: React.FC = () => {
                             <button
                               type="button"
                               className="portfolio-card-action-btn delete"
-                              onClick={() => handleDeleteHolding(h.id)}
+                              onClick={(e) => { e.stopPropagation(); handleDeleteHolding(h.id); }}
                               title="Delete holding"
                             >
                               🗑️
@@ -5642,37 +6238,22 @@ const EquityPage: React.FC = () => {
                 </thead>
                 <tbody>
                   {(() => {
-                    const holdingsList = (portfolioData.holdings || []).filter((h: any) => {
-                      if (selectedDematAccount !== 'ALL' && h.dematAccount !== selectedDematAccount) return false;
-                      if (portfolioFavoritesOnly && !userFavorites.includes((h.symbol || '').toUpperCase())) return false;
-                      const match = isHoldingActionable(h);
-                      if (portfolioStrategyFilter === 'ACTIONABLE' && !match.isActionable) return false;
-                      if (portfolioStrategyFilter === 'BUY_DIP' && !match.isDip) return false;
-                      if (portfolioStrategyFilter === 'PROFIT_MET' && !match.isProfitMet && !match.isAdvisoryExit) return false;
+                    const holdingsList = getFilteredSortedPortfolioHoldings();
 
-                      if (!searchQuery.trim()) return true;
-                      const q = searchQuery.toLowerCase().trim();
-                      const pos = (portfolioInsights?.aggregatedPositions || []).find((p: any) => p.symbol === h.symbol) || null;
-                      return (h.symbol || '').toLowerCase().includes(q) ||
-                             (pos?.companyName || h.companyName || '').toLowerCase().includes(q) ||
-                             (h.sector || '').toLowerCase().includes(q) ||
-                             (h.isin || '').toLowerCase().includes(q) ||
-                             (h.notes || '').toLowerCase().includes(q);
-                    }).sort((a: any, b: any) => {
-                      const favA = userFavorites.includes((a.symbol || '').toUpperCase()) ? 1 : 0;
-                      const favB = userFavorites.includes((b.symbol || '').toUpperCase()) ? 1 : 0;
-                      return favB - favA;
-                    });
-
-                    if (holdingsList.length === 0 && (searchQuery.trim() || portfolioStrategyFilter !== 'ALL' || portfolioFavoritesOnly)) {
+                    if (holdingsList.length === 0 && (searchQuery.trim() || portfolioStrategyFilter !== 'ALL' || portfolioFavoritesOnly || activeMultiFilterCount > 0)) {
                       return (
                         <tr>
                           <td colSpan={9} style={{ textAlign: 'center', padding: '32px 16px', color: '#64748b' }}>
                             <div style={{ fontSize: '20px', marginBottom: '6px' }}>🔍</div>
                             <div style={{ fontWeight: 600 }}>
-                              No holdings matched {portfolioFavoritesOnly ? 'Favorites Only' : ''} {portfolioStrategyFilter !== 'ALL' ? `strategy filter "${portfolioStrategyFilter}"` : ''} {searchQuery ? `& search "${searchQuery}"` : ''}
+                              No holdings matched {portfolioFavoritesOnly ? 'Favorites Only' : ''} {activeMultiFilterCount > 0 ? `(${activeMultiFilterCount} multi-filters)` : ''} {portfolioStrategyFilter !== 'ALL' ? `strategy filter "${portfolioStrategyFilter}"` : ''} {searchQuery ? `& search "${searchQuery}"` : ''}
                             </div>
-                            <div style={{ display: 'flex', gap: '8px', justifyContent: 'center', marginTop: '8px' }}>
+                            <div style={{ display: 'flex', gap: '8px', justifyContent: 'center', marginTop: '8px', flexWrap: 'wrap' }}>
+                              {activeMultiFilterCount > 0 && (
+                                <button type="button" className="btn-outline" style={{ fontSize: '11px', padding: '3px 10px' }} onClick={clearAllMultiFilters}>
+                                  Clear Multi-Filters
+                                </button>
+                              )}
                               {portfolioFavoritesOnly && (
                                 <button 
                                   type="button" 
@@ -5732,21 +6313,23 @@ const EquityPage: React.FC = () => {
                       const isAdvisoryExit = pos?.strategyStatus === 'ADVISORY_EXIT' || pos?.advisoryStatus === 'TRIGGERED' || /SELL|EXIT|REMOVED/.test(String(pos?.advisoryAction || '').toUpperCase());
 
                       return (
-                        <tr key={h.id}>
+                        <tr
+                          key={h.id}
+                          onClick={() => openStockIntel(h.symbol, pos?.companyName || h.companyName)}
+                          style={{ cursor: 'pointer' }}
+                          title="Click row for Growth, DVM, Mutual Funds, Promoters & Holding details"
+                        >
                           <td>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
                               <div
                                 className="portfolio-stock-name"
-                                onClick={() => openStockIntel(h.symbol, pos?.companyName || h.companyName)}
-                                style={{ cursor: 'pointer', textDecoration: 'underline', textDecorationStyle: 'dotted' }}
-                                title={stockIntelMap[(h.symbol || '').toUpperCase()]?.progressSummary?.headline || 'Click for stock details, quarterly progress & transitions'}
+                                style={{ textDecoration: 'underline', textDecorationStyle: 'dotted' }}
                               >
                                 {h.symbol}
                               </div>
                               {(stockIntelMap[(h.symbol || '').toUpperCase()]?.progressSummary?.criticalEventCount || 0) > 0 && (
                                 <span
-                                  onClick={() => openStockIntel(h.symbol, pos?.companyName || h.companyName)}
-                                  style={{ cursor: 'pointer', fontSize: '9px', background: '#fef3c7', color: '#b45309', border: '1px solid #f59e0b', borderRadius: '3px', padding: '0 4px', fontWeight: 700 }}
+                                  style={{ fontSize: '9px', background: '#fef3c7', color: '#b45309', border: '1px solid #f59e0b', borderRadius: '3px', padding: '0 4px', fontWeight: 700 }}
                                 >
                                   🔔 M&amp;A
                                 </span>
@@ -5766,6 +6349,7 @@ const EquityPage: React.FC = () => {
                               {starRating > 0 ? `⭐ ${starRating}★ Conviction` : 'Unrated'}
                               {pos?.companyName ? ` • ${pos.companyName}` : ''}
                             </div>
+                            {renderCardIntelStrip(h.symbol, true)}
                           </td>
                           <td>
                             <span style={{ background: '#f1f5f9', padding: '3px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 600, color: '#334155' }}>
@@ -5827,7 +6411,7 @@ const EquityPage: React.FC = () => {
                                 </span>
                                 <button
                                   type="button"
-                                  onClick={() => handleEditStockSaturation(h.symbol, effectiveCap)}
+                                  onClick={(e) => { e.stopPropagation(); handleEditStockSaturation(h.symbol, effectiveCap); }}
                                   title="Edit custom saturation point for this stock"
                                   style={{
                                     fontSize: '9px',
@@ -5867,7 +6451,7 @@ const EquityPage: React.FC = () => {
                               </span>
                             )}
                           </td>
-                          <td style={{ textAlign: 'center' }}>
+                          <td style={{ textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
                             <div style={{ display: 'inline-flex', gap: '4px', alignItems: 'center' }}>
                               <button
                                 type="button"
@@ -5890,7 +6474,7 @@ const EquityPage: React.FC = () => {
                                 type="button"
                                 className="btn-outline"
                                 style={{ padding: '3px 8px', fontSize: '11px' }}
-                                onClick={() => handleOpenEditHolding(h)}
+                                onClick={(e) => { e.stopPropagation(); handleOpenEditHolding(h); }}
                                 title="Edit holding quantity or buy price"
                               >
                                 ✏️
@@ -5899,7 +6483,7 @@ const EquityPage: React.FC = () => {
                                 type="button"
                                 className="btn-outline"
                                 style={{ padding: '3px 8px', fontSize: '11px', color: '#dc2626', borderColor: '#fca5a5' }}
-                                onClick={() => handleDeleteHolding(h.id)}
+                                onClick={(e) => { e.stopPropagation(); handleDeleteHolding(h.id); }}
                                 title="Delete holding"
                               >
                                 🗑️
@@ -5985,22 +6569,25 @@ const EquityPage: React.FC = () => {
                     : (sig.status || 'Active'))))));
 
                   return (
-                    <div key={sig.id} className={`mobile-signal-card ${cardClass} ${isFav ? 'is-favorite-card' : ''} ${isExpanded ? 'is-expanded' : 'is-compact'}`}>
+                    <div
+                      key={sig.id}
+                      className={`mobile-signal-card is-clickable-card ${cardClass} ${isFav ? 'is-favorite-card' : ''} ${isExpanded ? 'is-expanded' : 'is-compact'}`}
+                      onClick={() => openStockIntel(sig.symbol, sig.companyName)}
+                      style={{ cursor: 'pointer' }}
+                      title="Click anywhere on card for Growth, DVM, Mutual Funds, Promoters & Research"
+                    >
                       {/* Compact Header Line */}
                       <div className="mobile-card-compact-header">
                         <div className="mobile-card-primary-info">
                           <span
                             className="mobile-card-symbol"
-                            onClick={() => openStockIntel(sig.symbol, sig.companyName)}
-                            style={{ cursor: 'pointer', textDecoration: 'underline', textDecorationStyle: 'dotted' }}
-                            title="Click for multi-website research, quarterly progress & acquisitions/transitions"
+                            style={{ textDecoration: 'underline', textDecorationStyle: 'dotted' }}
                           >
                             {sig.symbol}
                           </span>
                           {(stockIntelMap[(sig.symbol || '').toUpperCase()]?.progressSummary?.criticalEventCount || 0) > 0 && (
                             <span
-                              onClick={() => openStockIntel(sig.symbol, sig.companyName)}
-                              style={{ cursor: 'pointer', background: '#fef3c7', color: '#b45309', border: '1px solid #f59e0b', padding: '1px 5px', borderRadius: '4px', fontWeight: 700, fontSize: '9px' }}
+                              style={{ background: '#fef3c7', color: '#b45309', border: '1px solid #f59e0b', padding: '1px 5px', borderRadius: '4px', fontWeight: 700, fontSize: '9px' }}
                             >
                               🔔 M&amp;A
                             </span>
@@ -6073,7 +6660,7 @@ const EquityPage: React.FC = () => {
                           <button
                             type="button"
                             className="btn-toggle-show-more"
-                            onClick={() => toggleCardExpanded(sig.id)}
+                            onClick={(e) => { e.stopPropagation(); toggleCardExpanded(sig.id); }}
                             title={isExpanded ? 'Collapse extra details' : 'Expand full details'}
                           >
                             {isExpanded ? 'Less ▴' : 'More ▾'}
@@ -6112,9 +6699,12 @@ const EquityPage: React.FC = () => {
                         )}
                       </div>
 
+                      {/* Growth, Durability, Valuation, Momentum & Last Synced */}
+                      {renderCardIntelStrip(sig.symbol)}
+
                       {/* 'i' Info Tooltip / Callout (Opened via ⓘ icon) */}
                       {isTooltipOpen && (
-                        <div className="mobile-card-tooltip-popover">
+                        <div className="mobile-card-tooltip-popover" onClick={(e) => e.stopPropagation()}>
                           <div className="tooltip-header">
                             <span style={{ fontWeight: 700, fontSize: '11px' }}>Status & Transition Details</span>
                             <button type="button" className="btn-close-tooltip" onClick={(e) => toggleCardTooltip(sig.id, e)}>✕</button>
@@ -6165,11 +6755,11 @@ const EquityPage: React.FC = () => {
                               <span className="drawer-val">₹{sig.stopLoss}</span>
                             </div>
                           )}
-                          <div className="drawer-footer-actions">
+                          <div className="drawer-footer-actions" onClick={(e) => e.stopPropagation()}>
                             <button
                               type="button"
                               className="btn-sources-badge"
-                              onClick={() => setSelectedStockForSources(sig)}
+                              onClick={(e) => { e.stopPropagation(); setSelectedStockForSources(sig); }}
                               title="Click to view comparative sources"
                             >
                               <span>📑</span> {getSourceRefButtonLabel(sig)}
@@ -6177,14 +6767,14 @@ const EquityPage: React.FC = () => {
                             {sig.requiresClarification && (
                               <button 
                                 className="btn-resolve-pill"
-                                onClick={() => setResolvingId(sig.id)}
+                                onClick={(e) => { e.stopPropagation(); setResolvingId(sig.id); }}
                               >
                                 ✏️ Resolve Ticker
                               </button>
                             )}
                           </div>
                           {sig.requiresClarification && isResolvingThis && (
-                            <div style={{ display: 'flex', gap: '4px', marginTop: '8px' }}>
+                            <div style={{ display: 'flex', gap: '4px', marginTop: '8px' }} onClick={(e) => e.stopPropagation()}>
                               <input 
                                 type="text" 
                                 placeholder="Ticker (e.g. MOTHERSON)"
@@ -6228,7 +6818,12 @@ const EquityPage: React.FC = () => {
                       const isMuted = userExcludedStocks.includes(sig.symbol?.toUpperCase());
 
                       return (
-                        <tr key={sig.id} style={sig.isExpired ? { background: '#fff5f5' } : (isMuted ? { background: '#fef2f2' } : (isFav ? { background: '#fffbeb' } : {}))}>
+                        <tr
+                          key={sig.id}
+                          onClick={() => openStockIntel(sig.symbol, sig.companyName)}
+                          style={{ cursor: 'pointer', ...(sig.isExpired ? { background: '#fff5f5' } : (isMuted ? { background: '#fef2f2' } : (isFav ? { background: '#fffbeb' } : {}))) }}
+                          title="Click row for Growth, DVM, Mutual Funds, Promoters & Research"
+                        >
                           <td>
                             <span className={`badge-action ${sig.isExpired ? 'expired' : actionClass}`}>
                               {sig.action}
@@ -6244,16 +6839,13 @@ const EquityPage: React.FC = () => {
                               <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
                                 <span
                                   className="symbol-code"
-                                  onClick={() => openStockIntel(sig.symbol, sig.companyName)}
-                                  style={{ cursor: 'pointer', textDecoration: 'underline', textDecorationStyle: 'dotted', color: '#1d4ed8' }}
-                                  title={stockIntelMap[(sig.symbol || '').toUpperCase()]?.progressSummary?.headline || 'Click to inspect multi-website research & transitions/acquisitions'}
+                                  style={{ textDecoration: 'underline', textDecorationStyle: 'dotted', color: '#1d4ed8' }}
                                 >
                                   {sig.symbol}
                                 </span>
                                 {(stockIntelMap[(sig.symbol || '').toUpperCase()]?.progressSummary?.criticalEventCount || 0) > 0 && (
                                   <span
-                                    onClick={() => openStockIntel(sig.symbol, sig.companyName)}
-                                    style={{ cursor: 'pointer', fontSize: '9px', background: '#fef3c7', color: '#b45309', border: '1px solid #f59e0b', borderRadius: '3px', padding: '0 4px', fontWeight: 700 }}
+                                    style={{ fontSize: '9px', background: '#fef3c7', color: '#b45309', border: '1px solid #f59e0b', borderRadius: '3px', padding: '0 4px', fontWeight: 700 }}
                                     title="Acquisition or transition event detected"
                                   >
                                     🔔 M&amp;A
@@ -6273,6 +6865,7 @@ const EquityPage: React.FC = () => {
                               <span className="company-sub">
                                 {sig.companyName}
                               </span>
+                              {renderCardIntelStrip(sig.symbol, true)}
                             </div>
                           </td>
                           <td>
@@ -6366,7 +6959,7 @@ const EquityPage: React.FC = () => {
                                 <button
                                   type="button"
                                   className="btn-sources-badge"
-                                  onClick={() => setSelectedStockForSources(sig)}
+                                  onClick={(e) => { e.stopPropagation(); setSelectedStockForSources(sig); }}
                                   title="Click to inspect source reference (WhatsApp message / Google Sheet screenshot)"
                                 >
                                   {getSourceRefButtonLabel(sig)}
@@ -6377,7 +6970,7 @@ const EquityPage: React.FC = () => {
                               </div>
                             </div>
                           </td>
-                          <td>
+                          <td onClick={(e) => e.stopPropagation()}>
                             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
                               {sig.requiresClarification ? (
                                 isResolvingThis ? (
@@ -7788,12 +8381,30 @@ const EquityPage: React.FC = () => {
               const prog = intel?.progressSummary || {};
               const sites = Array.isArray(intel?.websiteSnapshots) ? intel.websiteSnapshots : [];
 
-              // Live CMP fallback from active signals or portfolio position so Live Price never shows blank
-              const matchingSig = signals.find(s => (s.symbol || '').toUpperCase() === selectedIntelSymbol);
-              const matchingPos = (portfolioInsights?.aggregatedPositions || []).find((p: any) => (p.symbol || '').toUpperCase() === selectedIntelSymbol);
+              // Live CMP fallback & Card details from active signals + user's portfolio holdings
+              const matchingSig = signals.find(s => (s.symbol || '').toUpperCase() === selectedIntelSymbol) || null;
+              const matchingPos = (portfolioInsights?.aggregatedPositions || []).find((p: any) => (p.symbol || '').toUpperCase() === selectedIntelSymbol) || null;
+              const matchingHoldings = (portfolioData?.holdings || []).filter((h: any) => (h.symbol || '').toUpperCase() === selectedIntelSymbol);
+              const metrics = getStockMetricsSummary(selectedIntelSymbol);
               const displayPrice = f.currentPrice || matchingPos?.cmp || matchingSig?.currentCMP || null;
               const promoterPct = pd?.holdingPercent ?? sh?.promoters ?? null;
               const promoterDelta = pd?.qoqDelta ?? sh?.promoterDelta ?? null;
+              const isFavModal = userFavorites.includes(selectedIntelSymbol);
+              const isMutedModal = userExcludedStocks.includes(selectedIntelSymbol);
+              const grwTone = getScoreColorTone(metrics.growthScore, 65, 40);
+              const durTone = getScoreColorTone(dvm?.durability);
+              const valTone = getScoreColorTone(dvm?.valuation);
+              const momTone = getScoreColorTone(dvm?.momentum);
+
+              const heldQty = matchingHoldings.reduce((acc: number, h: any) => acc + Number(h.quantity || 0), 0);
+              const heldInvested = matchingHoldings.reduce((acc: number, h: any) => acc + Number(h.investedAmount || 0), 0);
+              const heldAvg = heldQty > 0 ? heldInvested / heldQty : (matchingPos?.avgBuyPrice || 0);
+              const heldCmp = matchingPos?.cmp || displayPrice || 0;
+              const heldCurVal = heldCmp > 0 && heldQty > 0 ? heldCmp * heldQty : (matchingPos?.currentValue || 0);
+              const heldPnlAmt = heldCurVal > 0 && heldInvested > 0 ? (heldCurVal - heldInvested) : 0;
+              const heldPnlPct = heldInvested > 0 && heldCurVal > 0 ? ((heldPnlAmt / heldInvested) * 100) : 0;
+              const callCeiling = matchingSig?.entryMax || matchingSig?.entryPrice || matchingSig?.entryMin || null;
+              const vsCapPct = callCeiling && displayPrice ? (((displayPrice - callCeiling) / callCeiling) * 100) : null;
 
               return (
                 <>
@@ -7801,21 +8412,49 @@ const EquityPage: React.FC = () => {
                     <div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                         <h3 style={{ margin: 0 }}>📊 {selectedIntelSymbol} — Buy / Hold / Sell Research</h3>
-                        {prog.trajectory && (
+                        <button
+                          type="button"
+                          className={`star-favorite-btn ${isFavModal ? 'is-favorited' : ''}`}
+                          onClick={(e) => handleToggleFavorite(selectedIntelSymbol, e)}
+                          title={isFavModal ? `Remove ${selectedIntelSymbol} from Favorites` : `Star ${selectedIntelSymbol} as Favorite`}
+                          style={{ fontSize: '18px', padding: '0 4px' }}
+                        >
+                          {isFavModal ? '★' : '☆'}
+                        </button>
+                        <button
+                          type="button"
+                          className={`mute-stock-btn ${isMutedModal ? 'is-muted' : ''}`}
+                          onClick={(e) => handleToggleExcludedStock(selectedIntelSymbol, e)}
+                          title={isMutedModal ? `Unmute ${selectedIntelSymbol}` : `Mute ${selectedIntelSymbol}`}
+                        >
+                          {isMutedModal ? '🔕' : '🔔'}
+                        </button>
+                        {metrics.growthScore !== null && (
                           <span style={{
                             fontSize: '11px',
                             fontWeight: 700,
                             padding: '2px 8px',
                             borderRadius: '12px',
-                            background: prog.trajectory === 'STRONG_GROWTH' ? '#dcfce7' : prog.trajectory === 'MODERATING' ? '#fee2e2' : '#e0e7ff',
-                            color: prog.trajectory === 'STRONG_GROWTH' ? '#166534' : prog.trajectory === 'MODERATING' ? '#991b1b' : '#3730a3'
+                            background: grwTone.bg,
+                            color: grwTone.color,
+                            border: `1px solid ${grwTone.border}`
                           }}>
-                            {prog.trajectory.replace('_', ' ')}
+                            {metrics.growthFullLabel}
+                          </span>
+                        )}
+                        {metrics.lastSyncedIso && (
+                          <span
+                            style={{ fontSize: '11px', fontWeight: 600, padding: '2px 8px', borderRadius: '12px', background: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1' }}
+                            title={`Last synced: ${new Date(metrics.lastSyncedIso).toLocaleString('en-IN')}`}
+                          >
+                            🕒 Synced {metrics.lastSyncedText}
                           </span>
                         )}
                       </div>
                       <div style={{ fontSize: '12px', color: '#475569', marginTop: '3px' }}>
-                        {intel?.companyName || selectedIntelCompany} {intel?.sector ? `• ${intel.sector}` : ''} {intel?.industry ? `(${intel.industry})` : ''}
+                        {intel?.companyName || matchingPos?.companyName || matchingSig?.companyName || selectedIntelCompany}
+                        {intel?.sector ? ` • ${intel.sector}` : ''}
+                        {intel?.industry ? ` (${intel.industry})` : ''}
                       </div>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -7832,7 +8471,112 @@ const EquityPage: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="portfolio-modal-body" style={{ maxHeight: '78vh', overflowY: 'auto', padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                  <div className="portfolio-modal-body" style={{ maxHeight: '78vh', overflowY: 'auto', padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                    {/* Card Trade Signal & Portfolio Position Basic Details */}
+                    {(matchingSig || matchingHoldings.length > 0 || matchingPos) && (
+                      <div className="popup-card-summary-box">
+                        {matchingSig && (
+                          <div className="popup-card-summary-section">
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px', marginBottom: '6px' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                <span style={{ fontWeight: 700, fontSize: '12px', color: '#1e293b' }}>📌 Advisory Card Details</span>
+                                <span className={`badge-action ${matchingSig.isExpired ? 'expired' : (matchingSig.action?.toLowerCase() || 'watch')}`}>
+                                  {matchingSig.action}
+                                </span>
+                                {Number(matchingSig.rating || 0) > 0 && (
+                                  <span style={{ fontSize: '11px', fontWeight: 700, color: '#b45309', background: '#fef3c7', padding: '1px 6px', borderRadius: '4px', border: '1px solid #fcd34d' }}>
+                                    {'⭐'.repeat(Number(matchingSig.rating))} ({matchingSig.rating}★)
+                                  </span>
+                                )}
+                                <span style={{ fontSize: '11px', fontWeight: 600, color: '#334155', background: '#e2e8f0', padding: '1px 6px', borderRadius: '4px' }}>
+                                  {matchingSig.whatsappGroup === 'SOIC' ? '⚡ SOIC' : matchingSig.whatsappGroup === 'Watchlist' ? '📋 Watchlist' : ((matchingSig as any).sourceLabel || matchingSig.source || 'Advisory')}
+                                </span>
+                              </div>
+                              <span style={{ fontSize: '11px', fontWeight: 700, color: matchingSig.isExpired ? '#be123c' : matchingSig.status === 'IN_BUY_RANGE' ? '#15803d' : '#475569' }}>
+                                {matchingSig.isExpired ? '⛔ EXPIRED' : (matchingSig.statusReason || matchingSig.status)}
+                              </span>
+                            </div>
+                            <div className="popup-card-summary-grid">
+                              <div className="popup-summary-cell">
+                                <span className="popup-summary-lbl">{matchingSig.action === 'BUY' ? 'Buy / Entry Range' : 'Exit Level'}</span>
+                                <strong className="popup-summary-val">
+                                  {matchingSig.entryMin && matchingSig.entryMax && matchingSig.entryMin !== matchingSig.entryMax
+                                    ? `₹${matchingSig.entryMin} – ₹${matchingSig.entryMax}`
+                                    : `₹${matchingSig.entryPrice || matchingSig.entryMax || matchingSig.entryMin || '-'}`}
+                                </strong>
+                              </div>
+                              <div className="popup-summary-cell">
+                                <span className="popup-summary-lbl">Live CMP &amp; Gap</span>
+                                <strong className="popup-summary-val">
+                                  {displayPrice ? `₹${displayPrice}` : '-'}
+                                  {vsCapPct !== null && (
+                                    <span style={{ fontSize: '11px', marginLeft: '4px', color: vsCapPct <= 0 ? '#16a34a' : vsCapPct <= 4 ? '#d97706' : '#dc2626' }}>
+                                      ({vsCapPct > 0 ? `+${vsCapPct.toFixed(1)}% above` : `${vsCapPct.toFixed(1)}% below`})
+                                    </span>
+                                  )}
+                                </strong>
+                              </div>
+                              {matchingSig.target1 && (
+                                <div className="popup-summary-cell">
+                                  <span className="popup-summary-lbl">Target</span>
+                                  <strong className="popup-summary-val" style={{ color: '#15803d' }}>₹{matchingSig.target1}</strong>
+                                </div>
+                              )}
+                              {matchingSig.stopLoss && (
+                                <div className="popup-summary-cell">
+                                  <span className="popup-summary-lbl">Stop Loss</span>
+                                  <strong className="popup-summary-val" style={{ color: '#dc2626' }}>₹{matchingSig.stopLoss}</strong>
+                                </div>
+                              )}
+                              {matchingSig.cmpUpdatedAt && (
+                                <div className="popup-summary-cell">
+                                  <span className="popup-summary-lbl">CMP Synced</span>
+                                  <strong className="popup-summary-val">{formatRelativeSyncTime(matchingSig.cmpUpdatedAt)}</strong>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        {(matchingHoldings.length > 0 || matchingPos) && (
+                          <div className="popup-card-summary-section" style={matchingSig ? { marginTop: '8px', paddingTop: '8px', borderTop: '1px dashed #cbd5e1' } : undefined}>
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px', marginBottom: '6px' }}>
+                              <span style={{ fontWeight: 700, fontSize: '12px', color: '#1e293b' }}>
+                                💼 My Portfolio Position ({matchingHoldings.map((h: any) => h.dematAccount).filter((v: string, i: number, a: string[]) => v && a.indexOf(v) === i).join(', ') || currentUserId})
+                              </span>
+                              {matchingPos?.starRating > 0 && (
+                                <span style={{ fontSize: '11px', fontWeight: 700, color: '#4338ca', background: '#e0e7ff', padding: '1px 6px', borderRadius: '4px' }}>
+                                  ⭐ {matchingPos.starRating}★ • {matchingPos.strategyStatus?.replace(/_/g, ' ') || 'HOLDING'}
+                                </span>
+                              )}
+                            </div>
+                            <div className="popup-card-summary-grid">
+                              <div className="popup-summary-cell">
+                                <span className="popup-summary-lbl">Qty &amp; Avg Buy</span>
+                                <strong className="popup-summary-val">{heldQty || matchingPos?.totalQuantity || 0} sh @ ₹{Math.round(heldAvg).toLocaleString('en-IN')}</strong>
+                              </div>
+                              <div className="popup-summary-cell">
+                                <span className="popup-summary-lbl">Invested / Current</span>
+                                <strong className="popup-summary-val">₹{Math.round(heldInvested).toLocaleString('en-IN')} / ₹{Math.round(heldCurVal).toLocaleString('en-IN')}</strong>
+                              </div>
+                              <div className="popup-summary-cell">
+                                <span className="popup-summary-lbl">Unrealized P&amp;L</span>
+                                <strong className="popup-summary-val" style={{ color: heldPnlPct >= 0 ? '#16a34a' : '#dc2626' }}>
+                                  {heldPnlPct >= 0 ? '+' : ''}{heldPnlPct.toFixed(1)}% ({heldPnlAmt >= 0 ? '+' : ''}₹{Math.round(heldPnlAmt).toLocaleString('en-IN')})
+                                </strong>
+                              </div>
+                              {matchingPos?.saturationPercent !== undefined && (
+                                <div className="popup-summary-cell">
+                                  <span className="popup-summary-lbl">Conviction Cap</span>
+                                  <strong className="popup-summary-val">{matchingPos.saturationPercent}% used</strong>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     {isScrapingIntelSymbol && (!intel || (!f.stockPE && !mf)) ? (
                       <div style={{ textAlign: 'center', padding: '32px', color: '#475569' }}>
                         ⏳ Collecting Mutual Funds, Promoters, Fundamentals &amp; DVM scores directly for <strong>{selectedIntelSymbol}</strong>...
@@ -7843,31 +8587,34 @@ const EquityPage: React.FC = () => {
                       </div>
                     ) : (
                       <>
-                        {/* Progress Summary & DVM Scores */}
+                        {/* Progress Summary & Strong Growth / DVM Scores */}
                         <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '12px 14px' }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                             <div style={{ fontWeight: 700, fontSize: '13px', color: '#0f172a' }}>
                               📈 {prog.headline || 'Synced'}
                             </div>
-                            {dvm && (
-                              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                                {dvm.durability !== null && (
-                                  <span style={{ fontSize: '11px', fontWeight: 700, padding: '2px 7px', borderRadius: '6px', background: dvm.durability >= 60 ? '#dcfce7' : dvm.durability >= 40 ? '#fef3c7' : '#fee2e2', color: '#0f172a' }}>
-                                    Durability: {dvm.durability}/100
-                                  </span>
-                                )}
-                                {dvm.valuation !== null && (
-                                  <span style={{ fontSize: '11px', fontWeight: 700, padding: '2px 7px', borderRadius: '6px', background: dvm.valuation >= 60 ? '#dcfce7' : dvm.valuation >= 40 ? '#fef3c7' : '#fee2e2', color: '#0f172a' }}>
-                                    Valuation: {dvm.valuation}/100
-                                  </span>
-                                )}
-                                {dvm.momentum !== null && (
-                                  <span style={{ fontSize: '11px', fontWeight: 700, padding: '2px 7px', borderRadius: '6px', background: dvm.momentum >= 60 ? '#dcfce7' : dvm.momentum >= 40 ? '#fef3c7' : '#fee2e2', color: '#0f172a' }}>
-                                    Momentum: {dvm.momentum}/100
-                                  </span>
-                                )}
-                              </div>
-                            )}
+                            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                              {metrics.growthScore !== null && (
+                                <span style={{ fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '6px', background: grwTone.bg, color: grwTone.color, border: `1px solid ${grwTone.border}` }}>
+                                  {metrics.growthFullLabel}: {metrics.growthScore}/100
+                                </span>
+                              )}
+                              {dvm && dvm.durability !== null && dvm.durability !== undefined && (
+                                <span style={{ fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '6px', background: durTone.bg, color: durTone.color, border: `1px solid ${durTone.border}` }}>
+                                  Durability: {dvm.durability}/100
+                                </span>
+                              )}
+                              {dvm && dvm.valuation !== null && dvm.valuation !== undefined && (
+                                <span style={{ fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '6px', background: valTone.bg, color: valTone.color, border: `1px solid ${valTone.border}` }}>
+                                  Valuation: {dvm.valuation}/100
+                                </span>
+                              )}
+                              {dvm && dvm.momentum !== null && dvm.momentum !== undefined && (
+                                <span style={{ fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '6px', background: momTone.bg, color: momTone.color, border: `1px solid ${momTone.border}` }}>
+                                  Momentum: {dvm.momentum}/100
+                                </span>
+                              )}
+                            </div>
                           </div>
                           {intel.about && (
                             <div style={{ fontSize: '12px', color: '#475569', lineHeight: 1.45, marginTop: '6px' }}>{intel.about}</div>
@@ -8189,6 +8936,11 @@ const EquityPage: React.FC = () => {
                                 {ws.siteName}
                               </span>
                             ))}
+                            {metrics.lastSyncedIso && (
+                              <span style={{ marginLeft: '4px', fontWeight: 600, color: '#475569' }}>
+                                • 🕒 {metrics.lastSyncedText} ({new Date(metrics.lastSyncedIso).toLocaleString('en-IN')})
+                              </span>
+                            )}
                           </div>
                           <button
                             type="button"
