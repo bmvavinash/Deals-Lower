@@ -3,623 +3,1003 @@
     "alertsHistory": [
       {
         "alertType": "ADVISORY_EXIT",
-        "cmp": 534,
+        "cmp": 5060.9,
         "deliveredVia": "channel_mention",
-        "id": "alt_1795945185294",
-        "pnlPercent": 0.8,
-        "sentAt": "2026-11-29T09:39:45.294Z",
+        "id": "alt_1796374185210",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:49:45.210Z",
+        "symbol": "SANSERA",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 1509.1,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796374158296",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:49:18.296Z",
+        "symbol": "LLOYDSME",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 636.15,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796374143844",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:49:03.844Z",
+        "symbol": "STLTECH",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 636.15,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796374142963",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:49:02.963Z",
+        "symbol": "STLTECH",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 1896.3,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796374142298",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:49:02.298Z",
+        "symbol": "HAPPYFORGE",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 1896.3,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796374140837",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:49:00.837Z",
+        "symbol": "HAPPYFORGE",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 732.9,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796374121576",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:48:41.576Z",
+        "symbol": "HBLENGINE",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 0,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796374120177",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:48:40.177Z",
+        "symbol": "NVIDIA",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 139.14,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796374118568",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:48:38.568Z",
+        "symbol": "PWL",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 54.97,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796374117094",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:48:37.094Z",
+        "symbol": "SOUTHBANK",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 0,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796374115564",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:48:35.564Z",
+        "symbol": "SHIRAMFINANCE",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 1193.7,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796374114060",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:48:34.060Z",
+        "symbol": "SENORES",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 0,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796374112573",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:48:32.573Z",
+        "symbol": "REKABEL",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 0,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796374111054",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:48:31.054Z",
+        "symbol": "JSSL",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 351,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796374109754",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:48:29.754Z",
+        "symbol": "JSLL",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 896.5,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796374100917",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:48:20.917Z",
+        "symbol": "IDEAFORGE",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 538.05,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796374099383",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:48:19.383Z",
+        "symbol": "HINDZINC",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 365.2,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796374097877",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:48:17.877Z",
+        "symbol": "HERITGFOOD",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 2218.9,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796374096376",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:48:16.376Z",
+        "symbol": "GRSE",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 23000,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796374095150",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:48:15.150Z",
+        "symbol": "FORCEMOT",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 129.6,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796373272621",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:34:32.621Z",
+        "symbol": "FEDFINA",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 982,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796373243028",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:34:03.028Z",
+        "symbol": "CCL",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 982,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796373240724",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:34:00.724Z",
+        "symbol": "CCL",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 168.5,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796373239049",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:33:59.049Z",
+        "symbol": "BANKINDIA",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 1913.2,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796373232936",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:33:52.936Z",
+        "symbol": "ADANIPORTS",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 1797.6,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796373231408",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:33:51.409Z",
+        "symbol": "MANORAMA",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 718.65,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796373229890",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:33:49.890Z",
+        "symbol": "KMEW",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 2118.5,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796373228378",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:33:48.378Z",
+        "symbol": "COFORGE",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 368,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796373226933",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:33:46.934Z",
+        "symbol": "POCL",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 293.99,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796373225390",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:33:45.390Z",
+        "symbol": "NIFTYBEES",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 107.89,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796373223887",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:33:43.887Z",
+        "symbol": "JMFINANCIL",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 1729.3,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796373222724",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:33:42.724Z",
+        "symbol": "ASTRAMICRO",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 2325.3,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796373220891",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:33:40.891Z",
+        "symbol": "WELCORP",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 1858.3,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796373219479",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:33:39.479Z",
+        "symbol": "SAILIFE",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 621.55,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796373217895",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:33:37.895Z",
+        "symbol": "PRICOLLTD",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 538.6,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796373216455",
+        "pnlPercent": 1.6,
+        "sentAt": "2026-12-04T08:33:36.455Z",
         "symbol": "VISHNU",
         "weightedAvgBuyPrice": 530
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 676.15,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796373214942",
+        "pnlPercent": -0.6,
+        "sentAt": "2026-12-04T08:33:34.942Z",
+        "symbol": "TDPOWERSYS",
+        "weightedAvgBuyPrice": 680
+      },
+      {
+        "alertType": "RIGOROUS_PROFIT_BOOK",
+        "cmp": 167.28,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796373213465",
+        "pnlPercent": 7.9,
+        "sentAt": "2026-12-04T08:33:33.465Z",
+        "symbol": "PENIND",
+        "weightedAvgBuyPrice": 155
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 309.75,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796373212004",
+        "pnlPercent": 6.8,
+        "sentAt": "2026-12-04T08:33:32.004Z",
+        "symbol": "REDINGTON",
+        "weightedAvgBuyPrice": 290
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 1751.3,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796373210944",
+        "pnlPercent": 6.1,
+        "sentAt": "2026-12-04T08:33:30.944Z",
+        "symbol": "VENUSPIPES",
+        "weightedAvgBuyPrice": 1650
+      },
+      {
+        "alertType": "RIGOROUS_BUY_DIP",
+        "cmp": 572.85,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796368695718",
+        "pnlPercent": -11.9,
+        "sentAt": "2026-12-04T07:18:15.718Z",
+        "symbol": "HDFCLIFE",
+        "weightedAvgBuyPrice": 650
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 1683,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796356265361",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T03:51:05.361Z",
+        "symbol": "RRKABEL",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 4238.5,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796355914419",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T03:45:14.419Z",
+        "symbol": "GVT&D",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 1527.3,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796330913357",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:48:33.357Z",
+        "symbol": "LLOYDSME",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 5078.3,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796330911995",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:48:31.995Z",
+        "symbol": "SANSERA",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 669.6,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796330910360",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:48:30.360Z",
+        "symbol": "STLTECH",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 1904,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796330908860",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:48:28.860Z",
+        "symbol": "HAPPYFORGE",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 742.15,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796330907369",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:48:27.369Z",
+        "symbol": "HBLENGINE",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 0,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796330905866",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:48:25.866Z",
+        "symbol": "NVIDIA",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 138.33,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796330904366",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:48:24.366Z",
+        "symbol": "PWL",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 54.46,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796330902856",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:48:22.856Z",
+        "symbol": "SOUTHBANK",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 0,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796330901371",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:48:21.371Z",
+        "symbol": "SHIRAMFINANCE",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 1218.3,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796330899879",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:48:19.879Z",
+        "symbol": "SENORES",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 0,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796330898370",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:48:18.370Z",
+        "symbol": "REKABEL",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 0,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796330896865",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:48:16.865Z",
+        "symbol": "JSSL",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 353.8,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796330895557",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:48:15.557Z",
+        "symbol": "JSLL",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 880.15,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796330893861",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:48:13.861Z",
+        "symbol": "IDEAFORGE",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 546.55,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796330892355",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:48:12.355Z",
+        "symbol": "HINDZINC",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 368.5,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796330890865",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:48:10.865Z",
+        "symbol": "HERITGFOOD",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 2224.5,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796330889364",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:48:09.364Z",
+        "symbol": "GRSE",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 22920,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796330888043",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:48:08.043Z",
+        "symbol": "FORCEMOT",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 130.31,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796330012078",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:33:32.078Z",
+        "symbol": "FEDFINA",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 962.55,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796330010571",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:33:30.571Z",
+        "symbol": "CCL",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 160.98,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796330009084",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:33:29.084Z",
+        "symbol": "BANKINDIA",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 1921.9,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796330007573",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:33:27.573Z",
+        "symbol": "ADANIPORTS",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 1819,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796330006119",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:33:26.119Z",
+        "symbol": "MANORAMA",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 728.15,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796330004563",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:33:24.563Z",
+        "symbol": "KMEW",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 2065,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796330003077",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:33:23.077Z",
+        "symbol": "COFORGE",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 372.75,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796330001576",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:33:21.576Z",
+        "symbol": "POCL",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 292.68,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796330000069",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:33:20.069Z",
+        "symbol": "NIFTYBEES",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 110.03,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796329998571",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:33:18.571Z",
+        "symbol": "JMFINANCIL",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 1748.3,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796329997453",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:33:17.453Z",
+        "symbol": "ASTRAMICRO",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 2385.9,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796329995573",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:33:15.573Z",
+        "symbol": "WELCORP",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 1855.6,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796329994067",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:33:14.067Z",
+        "symbol": "SAILIFE",
+        "weightedAvgBuyPrice": 0
       },
       {
         "alertType": "ADVISORY_EXIT",
         "cmp": 617.5,
         "deliveredVia": "channel_mention",
-        "id": "alt_1795941999555",
-        "pnlPercent": -9.2,
-        "sentAt": "2026-11-29T08:46:39.555Z",
-        "symbol": "TDPOWERSYS",
-        "weightedAvgBuyPrice": 680
+        "id": "alt_1796329992587",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:33:12.587Z",
+        "symbol": "PRICOLLTD",
+        "weightedAvgBuyPrice": 0
       },
       {
         "alertType": "ADVISORY_EXIT",
-        "cmp": 334.8,
+        "cmp": 527.75,
         "deliveredVia": "channel_mention",
-        "id": "alt_1795941998157",
-        "pnlPercent": 15.4,
-        "sentAt": "2026-11-29T08:46:38.157Z",
-        "symbol": "REDINGTON",
-        "weightedAvgBuyPrice": 290
-      },
-      {
-        "alertType": "ADVISORY_EXIT",
-        "cmp": 1748,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1795941997165",
-        "pnlPercent": 5.9,
-        "sentAt": "2026-11-29T08:46:37.165Z",
-        "symbol": "VENUSPIPES",
-        "weightedAvgBuyPrice": 1650
-      },
-      {
-        "alertType": "ADVISORY_EXIT",
-        "cmp": 534,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1795901331061",
-        "pnlPercent": 0.8,
-        "sentAt": "2026-11-28T21:28:51.061Z",
+        "id": "alt_1796329991073",
+        "pnlPercent": -0.4,
+        "sentAt": "2026-12-03T20:33:11.073Z",
         "symbol": "VISHNU",
         "weightedAvgBuyPrice": 530
       },
       {
         "alertType": "ADVISORY_EXIT",
-        "cmp": 617.5,
+        "cmp": 676.7,
         "deliveredVia": "channel_mention",
-        "id": "alt_1795898436457",
-        "pnlPercent": -9.2,
-        "sentAt": "2026-11-28T20:40:36.457Z",
+        "id": "alt_1796329989571",
+        "pnlPercent": -0.5,
+        "sentAt": "2026-12-03T20:33:09.571Z",
         "symbol": "TDPOWERSYS",
         "weightedAvgBuyPrice": 680
       },
       {
-        "alertType": "ADVISORY_EXIT",
-        "cmp": 334.8,
+        "alertType": "RIGOROUS_PROFIT_BOOK",
+        "cmp": 164.06,
         "deliveredVia": "channel_mention",
-        "id": "alt_1795898434860",
-        "pnlPercent": 15.4,
-        "sentAt": "2026-11-28T20:40:34.860Z",
+        "id": "alt_1796329988078",
+        "pnlPercent": 5.8,
+        "sentAt": "2026-12-03T20:33:08.078Z",
+        "symbol": "PENIND",
+        "weightedAvgBuyPrice": 155
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 318.2,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796329986571",
+        "pnlPercent": 9.7,
+        "sentAt": "2026-12-03T20:33:06.571Z",
         "symbol": "REDINGTON",
         "weightedAvgBuyPrice": 290
       },
       {
         "alertType": "ADVISORY_EXIT",
-        "cmp": 1748,
+        "cmp": 1763.8,
         "deliveredVia": "channel_mention",
-        "id": "alt_1795898433860",
-        "pnlPercent": 5.9,
-        "sentAt": "2026-11-28T20:40:33.860Z",
+        "id": "alt_1796329985657",
+        "pnlPercent": 6.9,
+        "sentAt": "2026-12-03T20:33:05.657Z",
         "symbol": "VENUSPIPES",
         "weightedAvgBuyPrice": 1650
       },
       {
-        "alertType": "BUY_DIP",
-        "cmp": 524.9,
+        "alertType": "RIGOROUS_BUY_DIP",
+        "cmp": 574.4,
         "deliveredVia": "channel_mention",
-        "id": "alt_1795861637956",
-        "pnlPercent": -19.2,
-        "sentAt": "2026-11-28T10:27:17.956Z",
+        "id": "alt_1796325485665",
+        "pnlPercent": -11.6,
+        "sentAt": "2026-12-03T19:18:05.665Z",
         "symbol": "HDFCLIFE",
         "weightedAvgBuyPrice": 650
       },
       {
-        "alertType": "ADVISORY_EXIT",
-        "cmp": 531.4,
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 1907,
         "deliveredVia": "channel_mention",
-        "id": "alt_1795858010666",
-        "pnlPercent": 0.3,
-        "sentAt": "2026-11-28T09:26:50.666Z",
-        "symbol": "VISHNU",
-        "weightedAvgBuyPrice": 530
+        "id": "alt_1796287573709",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T08:46:13.709Z",
+        "symbol": "HAPPYFORGE",
+        "weightedAvgBuyPrice": 0
       },
       {
         "alertType": "ADVISORY_EXIT",
-        "cmp": 617.65,
+        "cmp": 742.6,
         "deliveredVia": "channel_mention",
-        "id": "alt_1795854896063",
-        "pnlPercent": -9.2,
-        "sentAt": "2026-11-28T08:34:56.063Z",
-        "symbol": "TDPOWERSYS",
-        "weightedAvgBuyPrice": 680
+        "id": "alt_1796287569686",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T08:46:09.686Z",
+        "symbol": "HBLENGINE",
+        "weightedAvgBuyPrice": 0
       },
       {
         "alertType": "ADVISORY_EXIT",
-        "cmp": 335.25,
+        "cmp": 0,
         "deliveredVia": "channel_mention",
-        "id": "alt_1795854894765",
-        "pnlPercent": 15.6,
-        "sentAt": "2026-11-28T08:34:54.765Z",
-        "symbol": "REDINGTON",
-        "weightedAvgBuyPrice": 290
+        "id": "alt_1796287567833",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T08:46:07.833Z",
+        "symbol": "NVIDIA",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 135.3,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796287538854",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T08:45:38.854Z",
+        "symbol": "PWL",
+        "weightedAvgBuyPrice": 0
       },
       {
         "alertType": "ADVISORY_EXIT",
-        "cmp": 1743.8,
+        "cmp": 55.11,
         "deliveredVia": "channel_mention",
-        "id": "alt_1795854893459",
-        "pnlPercent": 5.7,
-        "sentAt": "2026-11-28T08:34:53.459Z",
-        "symbol": "VENUSPIPES",
-        "weightedAvgBuyPrice": 1650
+        "id": "alt_1796287536940",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T08:45:36.940Z",
+        "symbol": "SOUTHBANK",
+        "weightedAvgBuyPrice": 0
       },
       {
         "alertType": "ADVISORY_EXIT",
-        "cmp": 531.4,
+        "cmp": 0,
         "deliveredVia": "channel_mention",
-        "id": "alt_1795814200054",
-        "pnlPercent": 0.3,
-        "sentAt": "2026-11-27T21:16:40.054Z",
-        "symbol": "VISHNU",
-        "weightedAvgBuyPrice": 530
+        "id": "alt_1796287535479",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T08:45:35.479Z",
+        "symbol": "SHIRAMFINANCE",
+        "weightedAvgBuyPrice": 0
       },
       {
         "alertType": "ADVISORY_EXIT",
-        "cmp": 617.65,
+        "cmp": 1216.1,
         "deliveredVia": "channel_mention",
-        "id": "alt_1795811377055",
-        "pnlPercent": -9.2,
-        "sentAt": "2026-11-27T20:29:37.055Z",
-        "symbol": "TDPOWERSYS",
-        "weightedAvgBuyPrice": 680
+        "id": "alt_1796287534022",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T08:45:34.022Z",
+        "symbol": "SENORES",
+        "weightedAvgBuyPrice": 0
       },
       {
         "alertType": "ADVISORY_EXIT",
-        "cmp": 335.25,
+        "cmp": 0,
         "deliveredVia": "channel_mention",
-        "id": "alt_1795811375558",
-        "pnlPercent": 15.6,
-        "sentAt": "2026-11-27T20:29:35.558Z",
-        "symbol": "REDINGTON",
-        "weightedAvgBuyPrice": 290
+        "id": "alt_1796287532517",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T08:45:32.517Z",
+        "symbol": "REKABEL",
+        "weightedAvgBuyPrice": 0
       },
       {
         "alertType": "ADVISORY_EXIT",
-        "cmp": 1743.8,
+        "cmp": 0,
         "deliveredVia": "channel_mention",
-        "id": "alt_1795811374574",
-        "pnlPercent": 5.7,
-        "sentAt": "2026-11-27T20:29:34.574Z",
-        "symbol": "VENUSPIPES",
-        "weightedAvgBuyPrice": 1650
+        "id": "alt_1796287530939",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T08:45:30.939Z",
+        "symbol": "JSSL",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 345.6,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796287529641",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T08:45:29.641Z",
+        "symbol": "JSLL",
+        "weightedAvgBuyPrice": 0
       },
       {
         "alertType": "ADVISORY_EXIT",
-        "cmp": 532.75,
+        "cmp": 866.3,
         "deliveredVia": "channel_mention",
-        "id": "alt_1795770805457",
-        "pnlPercent": 0.5,
-        "sentAt": "2026-11-27T09:13:25.457Z",
-        "symbol": "VISHNU",
-        "weightedAvgBuyPrice": 530
-      },
-      {
-        "alertType": "BUY_DIP",
-        "cmp": 524.9,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1795767979959",
-        "pnlPercent": -19.2,
-        "sentAt": "2026-11-27T08:26:19.959Z",
-        "symbol": "HDFCLIFE",
-        "weightedAvgBuyPrice": 650
+        "id": "alt_1796287527980",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T08:45:27.980Z",
+        "symbol": "IDEAFORGE",
+        "weightedAvgBuyPrice": 0
       },
       {
         "alertType": "ADVISORY_EXIT",
-        "cmp": 617.75,
+        "cmp": 547.35,
         "deliveredVia": "channel_mention",
-        "id": "alt_1795767968557",
-        "pnlPercent": -9.2,
-        "sentAt": "2026-11-27T08:26:08.557Z",
-        "symbol": "TDPOWERSYS",
-        "weightedAvgBuyPrice": 680
+        "id": "alt_1796287526445",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T08:45:26.445Z",
+        "symbol": "HINDZINC",
+        "weightedAvgBuyPrice": 0
       },
       {
         "alertType": "ADVISORY_EXIT",
-        "cmp": 335.05,
+        "cmp": 368.55,
         "deliveredVia": "channel_mention",
-        "id": "alt_1795767967000",
-        "pnlPercent": 15.5,
-        "sentAt": "2026-11-27T08:26:07.000Z",
-        "symbol": "REDINGTON",
-        "weightedAvgBuyPrice": 290
+        "id": "alt_1796287524990",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T08:45:24.990Z",
+        "symbol": "HERITGFOOD",
+        "weightedAvgBuyPrice": 0
       },
       {
         "alertType": "ADVISORY_EXIT",
-        "cmp": 1759.6,
+        "cmp": 2214,
         "deliveredVia": "channel_mention",
-        "id": "alt_1795767966076",
-        "pnlPercent": 6.6,
-        "sentAt": "2026-11-27T08:26:06.076Z",
-        "symbol": "VENUSPIPES",
-        "weightedAvgBuyPrice": 1650
+        "id": "alt_1796287523947",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T08:45:23.947Z",
+        "symbol": "GRSE",
+        "weightedAvgBuyPrice": 0
       },
       {
         "alertType": "ADVISORY_EXIT",
-        "cmp": 516.6,
+        "cmp": 23020,
         "deliveredVia": "channel_mention",
-        "id": "alt_1795727577463",
-        "pnlPercent": -2.5,
-        "sentAt": "2026-11-26T21:12:57.466Z",
-        "symbol": "VISHNU",
-        "weightedAvgBuyPrice": 530
+        "id": "alt_1796287507056",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T08:45:07.056Z",
+        "symbol": "FORCEMOT",
+        "weightedAvgBuyPrice": 0
       },
       {
         "alertType": "ADVISORY_EXIT",
-        "cmp": 512.25,
+        "cmp": 5085.9,
         "deliveredVia": "channel_mention",
-        "id": "alt_1795672510765",
-        "pnlPercent": -3.3,
-        "sentAt": "2026-11-26T05:55:10.765Z",
-        "symbol": "VISHNU",
-        "weightedAvgBuyPrice": 530
+        "id": "alt_1796286793696",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T08:33:13.696Z",
+        "symbol": "SANSERA",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 1525.8,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796286792870",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T08:33:12.870Z",
+        "symbol": "LLOYDSME",
+        "weightedAvgBuyPrice": 0
       },
       {
         "alertType": "ADVISORY_EXIT",
-        "cmp": 587.05,
+        "cmp": 5085.9,
         "deliveredVia": "channel_mention",
-        "id": "alt_1795672496967",
-        "pnlPercent": -13.7,
-        "sentAt": "2026-11-26T05:54:56.967Z",
-        "symbol": "TDPOWERSYS",
-        "weightedAvgBuyPrice": 680
-      },
-      {
-        "alertType": "BUY_DIP",
-        "cmp": 587.05,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1795672412457",
-        "pnlPercent": -13.7,
-        "sentAt": "2026-11-26T05:53:32.460Z",
-        "symbol": "TDPOWERSYS",
-        "weightedAvgBuyPrice": 680
+        "id": "alt_1796286788072",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T08:33:08.072Z",
+        "symbol": "SANSERA",
+        "weightedAvgBuyPrice": 0
       },
       {
         "alertType": "ADVISORY_EXIT",
-        "cmp": 324.75,
+        "cmp": 674.1,
         "deliveredVia": "channel_mention",
-        "id": "alt_1795672230457",
-        "pnlPercent": 12,
-        "sentAt": "2026-11-26T05:50:30.457Z",
-        "symbol": "REDINGTON",
-        "weightedAvgBuyPrice": 290
-      },
-      {
-        "alertType": "ADVISORY_EXIT",
-        "cmp": 1714,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1795672227961",
-        "pnlPercent": 3.9,
-        "sentAt": "2026-11-26T05:50:27.961Z",
-        "symbol": "VENUSPIPES",
-        "weightedAvgBuyPrice": 1650
-      },
-      {
-        "alertType": "ADVISORY_EXIT",
-        "cmp": 501.45,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1795563720655",
-        "pnlPercent": -5.4,
-        "sentAt": "2026-11-24T23:42:00.655Z",
-        "symbol": "VISHNU",
-        "weightedAvgBuyPrice": 530
-      },
-      {
-        "alertType": "ADVISORY_EXIT",
-        "cmp": 605.3,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1795563718962",
-        "pnlPercent": -11,
-        "sentAt": "2026-11-24T23:41:58.962Z",
-        "symbol": "TDPOWERSYS",
-        "weightedAvgBuyPrice": 680
-      },
-      {
-        "alertType": "BUY_DIP",
-        "cmp": 605.3,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1795563717558",
-        "pnlPercent": -11,
-        "sentAt": "2026-11-24T23:41:57.558Z",
-        "symbol": "TDPOWERSYS",
-        "weightedAvgBuyPrice": 680
-      },
-      {
-        "alertType": "ADVISORY_EXIT",
-        "cmp": 1703.5,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1795563716473",
-        "pnlPercent": 3.2,
-        "sentAt": "2026-11-24T23:41:56.473Z",
-        "symbol": "VENUSPIPES",
-        "weightedAvgBuyPrice": 1650
-      },
-      {
-        "alertType": "BUY_DIP",
-        "cmp": 524.9,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1795562459714",
-        "pnlPercent": -19.2,
-        "sentAt": "2026-11-24T23:20:59.714Z",
-        "symbol": "HDFCLIFE",
-        "weightedAvgBuyPrice": 650
-      },
-      {
-        "alertType": "ADVISORY_EXIT",
-        "cmp": 331.3,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1795562458538",
-        "pnlPercent": 14.2,
-        "sentAt": "2026-11-24T23:20:58.538Z",
-        "symbol": "REDINGTON",
-        "weightedAvgBuyPrice": 290
-      },
-      {
-        "alertType": "ADVISORY_EXIT",
-        "cmp": 331.3,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1795241305141",
-        "pnlPercent": 14.2,
-        "sentAt": "2026-11-21T06:08:25.141Z",
-        "symbol": "REDINGTON",
-        "weightedAvgBuyPrice": 290
-      },
-      {
-        "alertType": "ADVISORY_EXIT",
-        "cmp": 1711.7,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1795241304187",
-        "pnlPercent": 3.7,
-        "sentAt": "2026-11-21T06:08:24.187Z",
-        "symbol": "VENUSPIPES",
-        "weightedAvgBuyPrice": 1650
-      },
-      {
-        "alertType": "BUY_DIP",
-        "cmp": 524.9,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1795193227306",
-        "pnlPercent": -19.2,
-        "sentAt": "2026-11-20T16:47:07.306Z",
-        "symbol": "HDFCLIFE",
-        "weightedAvgBuyPrice": 650
-      },
-      {
-        "alertType": "ADVISORY_EXIT",
-        "cmp": 331.3,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1795192310554",
-        "pnlPercent": 14.2,
-        "sentAt": "2026-11-20T16:31:50.554Z",
-        "symbol": "REDINGTON",
-        "weightedAvgBuyPrice": 290
-      },
-      {
-        "alertType": "ADVISORY_EXIT",
-        "cmp": 1711.7,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1795192309571",
-        "pnlPercent": 3.7,
-        "sentAt": "2026-11-20T16:31:49.571Z",
-        "symbol": "VENUSPIPES",
-        "weightedAvgBuyPrice": 1650
-      },
-      {
-        "alertType": "BUY_DIP",
-        "cmp": 576.85,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1795114023876",
-        "pnlPercent": -11.3,
-        "sentAt": "2026-11-19T18:47:03.876Z",
-        "symbol": "HDFCLIFE",
-        "weightedAvgBuyPrice": 650
-      },
-      {
-        "alertType": "ADVISORY_EXIT",
-        "cmp": 343.9,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1795114022507",
-        "pnlPercent": 18.6,
-        "sentAt": "2026-11-19T18:47:02.508Z",
-        "symbol": "REDINGTON",
-        "weightedAvgBuyPrice": 290
-      },
-      {
-        "alertType": "ADVISORY_EXIT",
-        "cmp": 1772,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1795073235489",
-        "pnlPercent": 7.4,
-        "sentAt": "2026-11-19T07:27:15.489Z",
-        "symbol": "VENUSPIPES",
-        "weightedAvgBuyPrice": 1650
-      },
-      {
-        "alertType": "BUY_DIP",
-        "cmp": 524.9,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1795070015357",
-        "pnlPercent": -19.2,
-        "sentAt": "2026-11-19T06:33:35.357Z",
-        "symbol": "HDFCLIFE",
-        "weightedAvgBuyPrice": 650
-      },
-      {
-        "alertType": "ADVISORY_EXIT",
-        "cmp": 337.95,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1795070014142",
-        "pnlPercent": 16.5,
-        "sentAt": "2026-11-19T06:33:34.142Z",
-        "symbol": "REDINGTON",
-        "weightedAvgBuyPrice": 290
-      },
-      {
-        "alertType": "ADVISORY_EXIT",
-        "cmp": 1804.5,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1795023385529",
-        "pnlPercent": 9.4,
-        "sentAt": "2026-11-18T17:36:25.529Z",
-        "symbol": "VENUSPIPES",
-        "weightedAvgBuyPrice": 1650
-      },
-      {
-        "alertType": "BUY_DIP",
-        "cmp": 524.9,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1795019628961",
-        "pnlPercent": -19.2,
-        "sentAt": "2026-11-18T16:33:48.961Z",
-        "symbol": "HDFCLIFE",
-        "weightedAvgBuyPrice": 650
-      },
-      {
-        "alertType": "ADVISORY_EXIT",
-        "cmp": 338.1,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1795019627569",
-        "pnlPercent": 16.6,
-        "sentAt": "2026-11-18T16:33:47.572Z",
-        "symbol": "REDINGTON",
-        "weightedAvgBuyPrice": 290
-      },
-      {
-        "alertType": "ADVISORY_EXIT",
-        "cmp": 1787.5,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1794976935324",
-        "pnlPercent": 8.3,
-        "sentAt": "2026-11-18T04:42:15.324Z",
-        "symbol": "VENUSPIPES",
-        "weightedAvgBuyPrice": 1650
-      },
-      {
-        "alertType": "BUY_DIP",
-        "cmp": 524.9,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1794976056494",
-        "pnlPercent": -19.2,
-        "sentAt": "2026-11-18T04:27:36.494Z",
-        "symbol": "HDFCLIFE",
-        "weightedAvgBuyPrice": 650
-      },
-      {
-        "alertType": "ADVISORY_EXIT",
-        "cmp": 344.65,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1794976055171",
-        "pnlPercent": 18.8,
-        "sentAt": "2026-11-18T04:27:35.171Z",
-        "symbol": "REDINGTON",
-        "weightedAvgBuyPrice": 290
-      },
-      {
-        "alertType": "BUY_DIP",
-        "cmp": 524.9,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1794909200194",
-        "pnlPercent": -19.2,
-        "sentAt": "2026-11-17T09:53:20.194Z",
-        "symbol": "HDFCLIFE",
-        "weightedAvgBuyPrice": 650
-      },
-      {
-        "alertType": "ADVISORY_EXIT",
-        "cmp": 340.55,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1794909199642",
-        "pnlPercent": 17.4,
-        "sentAt": "2026-11-17T09:53:19.642Z",
-        "symbol": "REDINGTON",
-        "weightedAvgBuyPrice": 290
-      },
-      {
-        "alertType": "ADVISORY_EXIT",
-        "cmp": 343.2,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1794909198446",
-        "pnlPercent": 18.3,
-        "sentAt": "2026-11-17T09:53:18.446Z",
-        "symbol": "REDINGTON",
-        "weightedAvgBuyPrice": 290
-      },
-      {
-        "alertType": "ADVISORY_EXIT",
-        "cmp": 1825.9,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1794909197410",
-        "pnlPercent": 10.7,
-        "sentAt": "2026-11-17T09:53:17.410Z",
-        "symbol": "VENUSPIPES",
-        "weightedAvgBuyPrice": 1650
-      },
-      {
-        "alertType": "ADVISORY_EXIT",
-        "cmp": 1825.9,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1794844395206",
-        "pnlPercent": 10.7,
-        "sentAt": "2026-11-16T15:53:15.206Z",
-        "symbol": "VENUSPIPES",
-        "weightedAvgBuyPrice": 1650
-      },
-      {
-        "alertType": "ADVISORY_EXIT",
-        "cmp": 340.55,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1794842784637",
-        "pnlPercent": 17.4,
-        "sentAt": "2026-11-16T15:26:24.639Z",
-        "symbol": "REDINGTON",
-        "weightedAvgBuyPrice": 290
-      },
-      {
-        "alertType": "ADVISORY_EXIT",
-        "cmp": 1864,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1794799869601",
-        "pnlPercent": 13,
-        "sentAt": "2026-11-16T03:31:09.601Z",
-        "symbol": "VENUSPIPES",
-        "weightedAvgBuyPrice": 1650
-      },
-      {
-        "alertType": "BUY_DIP",
-        "cmp": 524.9,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1794799132556",
-        "pnlPercent": -19.2,
-        "sentAt": "2026-11-16T03:18:52.556Z",
-        "symbol": "HDFCLIFE",
-        "weightedAvgBuyPrice": 650
-      },
-      {
-        "alertType": "ADVISORY_EXIT",
-        "cmp": 350,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1794799131361",
-        "pnlPercent": 20.7,
-        "sentAt": "2026-11-16T03:18:51.361Z",
-        "symbol": "REDINGTON",
-        "weightedAvgBuyPrice": 290
-      },
-      {
-        "alertType": "ADVISORY_EXIT",
-        "cmp": 1866.2,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1794566936658",
-        "pnlPercent": 13.1,
-        "sentAt": "2026-11-13T10:48:56.658Z",
-        "symbol": "VENUSPIPES",
-        "weightedAvgBuyPrice": 1650
-      },
-      {
-        "alertType": "BUY_DIP",
-        "cmp": 524.9,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1794561723905",
-        "pnlPercent": -19.2,
-        "sentAt": "2026-11-13T09:22:03.905Z",
-        "symbol": "HDFCLIFE",
-        "weightedAvgBuyPrice": 650
-      },
-      {
-        "alertType": "ADVISORY_EXIT",
-        "cmp": 348.5,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1794561722526",
-        "pnlPercent": 20.2,
-        "sentAt": "2026-11-13T09:22:02.526Z",
-        "symbol": "REDINGTON",
-        "weightedAvgBuyPrice": 290
+        "id": "alt_1796286785334",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T08:33:05.334Z",
+        "symbol": "STLTECH",
+        "weightedAvgBuyPrice": 0
       }
     ],
     "createdAt": "2026-11-12T18:47:29.520Z",
@@ -708,10 +1088,256 @@
         "symbol": "INFY"
       }
     ],
+    "lastZoneBySymbol": {
+      "HOLDING_HDFCLIFE": {
+        "lastAlertCmp": 591.85,
+        "updatedAt": "2026-12-12T15:24:07.645Z",
+        "zone": "BUY_ZONE"
+      },
+      "HOLDING_PENIND": {
+        "lastAlertCmp": 177.11,
+        "updatedAt": "2026-12-08T08:30:01.874Z",
+        "zone": "SELL_ZONE"
+      },
+      "HOLDING_REDINGTON": {
+        "lastAlertCmp": 318.2,
+        "updatedAt": "2026-12-04T02:11:05.291Z",
+        "zone": "SELL_ZONE"
+      },
+      "HOLDING_TCS": {
+        "lastAlertCmp": 2675.7,
+        "updatedAt": "2026-12-08T08:30:01.874Z",
+        "zone": "SELL_ZONE"
+      },
+      "HOLDING_TDPOWERSYS": {
+        "lastAlertCmp": 676.7,
+        "updatedAt": "2026-12-04T02:11:05.291Z",
+        "zone": "SELL_ZONE"
+      },
+      "HOLDING_VENUSPIPES": {
+        "lastAlertCmp": 1763.8,
+        "updatedAt": "2026-12-04T02:11:05.291Z",
+        "zone": "SELL_ZONE"
+      },
+      "HOLDING_VISHNU": {
+        "lastAlertCmp": 527.75,
+        "updatedAt": "2026-12-04T02:11:05.291Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_ENTRY_ASTRAMICRO": {
+        "lastAlertCmp": 1749,
+        "updatedAt": "2026-12-09T09:00:51.670Z",
+        "zone": "NEUTRAL"
+      },
+      "WA_ENTRY_ELLEN": {
+        "lastAlertCmp": 272.9,
+        "updatedAt": "2026-12-12T15:09:20.716Z",
+        "zone": "BUY_ZONE"
+      },
+      "WA_ENTRY_FEDFINA": {
+        "lastAlertCmp": 130.31,
+        "updatedAt": "2026-12-04T02:11:05.291Z",
+        "zone": "BUY_ZONE"
+      },
+      "WA_ENTRY_GVT&D": {
+        "lastAlertCmp": 4138.5,
+        "updatedAt": "2026-12-11T09:04:35.829Z",
+        "zone": "BUY_ZONE"
+      },
+      "WA_ENTRY_HAPPYFORGE": {
+        "lastAlertCmp": 1904,
+        "updatedAt": "2026-12-04T02:11:05.291Z",
+        "zone": "BUY_ZONE"
+      },
+      "WA_ENTRY_JSLL": {
+        "lastAlertCmp": 353.8,
+        "updatedAt": "2026-12-04T02:11:05.291Z",
+        "zone": "BUY_ZONE"
+      },
+      "WA_ENTRY_LLOYDSME": {
+        "lastAlertCmp": 1527.3,
+        "updatedAt": "2026-12-04T02:11:05.291Z",
+        "zone": "BUY_ZONE"
+      },
+      "WA_ENTRY_MANORAMA": {
+        "lastAlertCmp": 1819,
+        "updatedAt": "2026-12-04T02:11:05.291Z",
+        "zone": "BUY_ZONE"
+      },
+      "WA_ENTRY_PWL": {
+        "lastAlertCmp": 138.33,
+        "updatedAt": "2026-12-09T07:59:53.008Z",
+        "zone": "NEUTRAL"
+      },
+      "WA_ENTRY_RRKABEL": {
+        "lastAlertCmp": 1648.7,
+        "updatedAt": "2026-12-11T09:25:30.194Z",
+        "zone": "BUY_ZONE"
+      },
+      "WA_EXIT_ADANIPORTS": {
+        "lastAlertCmp": 1921.9,
+        "updatedAt": "2026-12-04T02:11:05.291Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_BANKINDIA": {
+        "lastAlertCmp": 160.98,
+        "updatedAt": "2026-12-04T02:11:05.291Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_CCL": {
+        "lastAlertCmp": 962.55,
+        "updatedAt": "2026-12-04T02:11:05.291Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_COFORGE": {
+        "lastAlertCmp": 2065,
+        "updatedAt": "2026-12-04T02:11:05.291Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_FORCEMOT": {
+        "lastAlertCmp": 22920,
+        "updatedAt": "2026-12-04T02:11:05.291Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_GRSE": {
+        "lastAlertCmp": 2224.5,
+        "updatedAt": "2026-12-04T02:11:05.291Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_HBLENGINE": {
+        "lastAlertCmp": 742.15,
+        "updatedAt": "2026-12-04T02:11:05.291Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_HDFCBANK": {
+        "lastAlertCmp": 870.35,
+        "updatedAt": "2026-12-11T09:09:44.346Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_HERITGFOOD": {
+        "lastAlertCmp": 368.5,
+        "updatedAt": "2026-12-04T02:11:05.291Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_HINDZINC": {
+        "lastAlertCmp": 546.55,
+        "updatedAt": "2026-12-04T02:11:05.291Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_IDEAFORGE": {
+        "lastAlertCmp": 880.15,
+        "updatedAt": "2026-12-04T02:11:05.291Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_JKIL": {
+        "lastAlertCmp": 416.3,
+        "updatedAt": "2026-12-12T15:09:20.716Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_JMFINANCIL": {
+        "lastAlertCmp": 110.03,
+        "updatedAt": "2026-12-04T02:11:05.291Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_JSLL": {
+        "lastAlertCmp": 313.15,
+        "updatedAt": "2026-12-11T09:33:12.333Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_KMEW": {
+        "lastAlertCmp": 728.15,
+        "updatedAt": "2026-12-04T02:11:05.291Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_NIFTYBEES": {
+        "lastAlertCmp": 292.68,
+        "updatedAt": "2026-12-04T02:11:05.291Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_NUVAMA": {
+        "lastAlertCmp": 1745,
+        "updatedAt": "2026-12-11T09:12:09.009Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_POCL": {
+        "lastAlertCmp": 372.75,
+        "updatedAt": "2026-12-04T02:11:05.291Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_PRESTIGE": {
+        "lastAlertCmp": 1755,
+        "updatedAt": "2026-12-11T09:09:44.346Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_PRICOLLTD": {
+        "lastAlertCmp": 617.5,
+        "updatedAt": "2026-12-04T02:11:05.291Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_SAILIFE": {
+        "lastAlertCmp": 1855.6,
+        "updatedAt": "2026-12-04T02:11:05.291Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_SAMHI": {
+        "lastAlertCmp": 159.9,
+        "updatedAt": "2026-12-11T09:12:09.009Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_SANSERA": {
+        "lastAlertCmp": 5078.3,
+        "updatedAt": "2026-12-04T02:11:05.291Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_SENCO": {
+        "lastAlertCmp": 293.3,
+        "updatedAt": "2026-12-11T09:09:44.346Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_SENORES": {
+        "lastAlertCmp": 1218.3,
+        "updatedAt": "2026-12-04T02:11:05.291Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_SHRIRAMFIN": {
+        "lastAlertCmp": 903.35,
+        "updatedAt": "2026-12-11T09:33:12.333Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_SOUTHBANK": {
+        "lastAlertCmp": 54.46,
+        "updatedAt": "2026-12-04T02:11:05.291Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_STLTECH": {
+        "lastAlertCmp": 669.6,
+        "updatedAt": "2026-12-04T02:11:05.291Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_WELCORP": {
+        "lastAlertCmp": 2385.9,
+        "updatedAt": "2026-12-04T02:11:05.291Z",
+        "zone": "SELL_ZONE"
+      }
+    },
     "strategySettings": {
       "buyDipThresholdPercent": 10,
       "cooldownHours": 12,
+      "defaultStockSaturation": 30000,
       "enableTelegram": true,
+      "enableWhatsapp": true,
+      "longTermDipPercent": 10,
+      "longTermProfitPercent": 25,
+      "maxDailyAlerts": 5,
+      "notificationScope": "ALL",
+      "portfolioMode": "RIGOROUS",
+      "rigorousDipPercent": 2.5,
+      "rigorousProfitPercent": 5,
+      "rigorousStarFilter": [
+        3,
+        4,
+        5
+      ],
       "sellOnAdvisoryExit": true,
       "sellProfitThresholdPercent": 20,
       "starCapping": {
@@ -721,226 +1347,1020 @@
         "star4": 80000,
         "star5": 100000,
         "unrated": 25000
-      }
+      },
+      "usePriceScaledThresholds": true,
+      "whatsappPhone": ""
     },
     "telegram": {
       "chatId": "",
       "username": ""
     },
-    "updatedAt": "2026-11-29T09:39:45.294Z",
-    "userId": "default_user"
+    "updatedAt": "2026-12-12T15:24:07.646Z",
+    "userId": "default_user",
+    "favorites": [],
+    "excludedStocks": []
   },
   "gupta_zerodha": {
     "alertsHistory": [
       {
-        "alertType": "ADVISORY_EXIT",
-        "cmp": 334.8,
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 1915.4,
         "deliveredVia": "channel_mention",
-        "id": "alt_1795963419625",
+        "id": "alt_1796375913459",
         "pnlPercent": 0,
-        "sentAt": "2026-11-29T14:43:39.625Z",
-        "symbol": "REDINGTON",
+        "sentAt": "2026-12-04T09:18:33.459Z",
+        "symbol": "HAPPYFORGE",
         "weightedAvgBuyPrice": 0
       },
       {
         "alertType": "ADVISORY_EXIT",
-        "cmp": 2149,
+        "cmp": 731.95,
         "deliveredVia": "channel_mention",
-        "id": "alt_1795963388177",
+        "id": "alt_1796375911944",
         "pnlPercent": 0,
-        "sentAt": "2026-11-29T14:43:08.177Z",
+        "sentAt": "2026-12-04T09:18:31.944Z",
+        "symbol": "HBLENGINE",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 0,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796375910441",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T09:18:30.441Z",
+        "symbol": "NVIDIA",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 139.62,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796375904497",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T09:18:24.497Z",
+        "symbol": "PWL",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 542.25,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796375902908",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T09:18:22.908Z",
+        "symbol": "VISHNU",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 54.99,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796375901324",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T09:18:21.324Z",
+        "symbol": "SOUTHBANK",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 0,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796375900158",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T09:18:20.158Z",
+        "symbol": "SHIRAMFINANCE",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 1199,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796375898348",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T09:18:18.348Z",
+        "symbol": "SENORES",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 0,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796375896797",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T09:18:16.797Z",
+        "symbol": "REKABEL",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 0,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796375895613",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T09:18:15.613Z",
+        "symbol": "JSSL",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 538.5,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796375024234",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T09:03:44.234Z",
+        "symbol": "HINDZINC",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 365.2,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796375022827",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T09:03:42.827Z",
+        "symbol": "HERITGFOOD",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 2216.7,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796375021238",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T09:03:41.238Z",
         "symbol": "GRSE",
         "weightedAvgBuyPrice": 0
       },
       {
         "alertType": "ADVISORY_EXIT",
-        "cmp": 20179,
+        "cmp": 23065,
         "deliveredVia": "channel_mention",
-        "id": "alt_1795963386656",
+        "id": "alt_1796375019751",
         "pnlPercent": 0,
-        "sentAt": "2026-11-29T14:43:06.656Z",
+        "sentAt": "2026-12-04T09:03:39.751Z",
         "symbol": "FORCEMOT",
         "weightedAvgBuyPrice": 0
       },
       {
-        "alertType": "ADVISORY_EXIT",
-        "cmp": 926,
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 128.51,
         "deliveredVia": "channel_mention",
-        "id": "alt_1795963385289",
+        "id": "alt_1796375018544",
         "pnlPercent": 0,
-        "sentAt": "2026-11-29T14:43:05.289Z",
+        "sentAt": "2026-12-04T09:03:38.544Z",
+        "symbol": "FEDFINA",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 983.75,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796375016781",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T09:03:36.781Z",
         "symbol": "CCL",
         "weightedAvgBuyPrice": 0
       },
       {
         "alertType": "ADVISORY_EXIT",
-        "cmp": 162.5,
+        "cmp": 168.7,
         "deliveredVia": "channel_mention",
-        "id": "alt_1795963383444",
+        "id": "alt_1796375015302",
         "pnlPercent": 0,
-        "sentAt": "2026-11-29T14:43:03.444Z",
+        "sentAt": "2026-12-04T09:03:35.302Z",
         "symbol": "BANKINDIA",
         "weightedAvgBuyPrice": 0
       },
       {
         "alertType": "ADVISORY_EXIT",
-        "cmp": 1880,
+        "cmp": 1905.5,
         "deliveredVia": "channel_mention",
-        "id": "alt_1795963381965",
+        "id": "alt_1796375013722",
         "pnlPercent": 0,
-        "sentAt": "2026-11-29T14:43:01.965Z",
+        "sentAt": "2026-12-04T09:03:33.722Z",
         "symbol": "ADANIPORTS",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 676.2,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796375012238",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T09:03:32.238Z",
+        "symbol": "TDPOWERSYS",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 724.65,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796375010768",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T09:03:30.768Z",
+        "symbol": "KMEW",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 2114.3,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796375003424",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T09:03:23.424Z",
+        "symbol": "COFORGE",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 367.45,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796375001918",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T09:03:21.918Z",
+        "symbol": "POCL",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 293.39,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796375000417",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T09:03:20.417Z",
+        "symbol": "NIFTYBEES",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 108.11,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796374998979",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T09:03:18.979Z",
+        "symbol": "JMFINANCIL",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 1726.6,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796374997990",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T09:03:17.990Z",
+        "symbol": "ASTRAMICRO",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 2331.3,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796374996115",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T09:03:16.115Z",
+        "symbol": "WELCORP",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 5060.9,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796374171777",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:49:31.777Z",
+        "symbol": "SANSERA",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 1509.9,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796374170069",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:49:30.069Z",
+        "symbol": "LLOYDSME",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 1751,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796374169502",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:49:29.502Z",
+        "symbol": "VENUSPIPES",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 5060.9,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796374168847",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:49:28.847Z",
+        "symbol": "SANSERA",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 636.15,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796374164932",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:49:24.932Z",
+        "symbol": "STLTECH",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 1751,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796374164226",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:49:24.226Z",
+        "symbol": "VENUSPIPES",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 636.15,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796374162648",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:49:22.648Z",
+        "symbol": "STLTECH",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 351,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796374161882",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:49:21.882Z",
+        "symbol": "JSLL",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 351,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796374161205",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:49:21.205Z",
+        "symbol": "JSLL",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 896.5,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796374159635",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:49:19.635Z",
+        "symbol": "IDEAFORGE",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 896.5,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796374158993",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:49:18.993Z",
+        "symbol": "IDEAFORGE",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 311.45,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796374125304",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:48:45.304Z",
+        "symbol": "REDINGTON",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 621.4,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796374123793",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:48:43.793Z",
+        "symbol": "PRICOLLTD",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 1858.3,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796373235323",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T08:33:55.323Z",
+        "symbol": "SAILIFE",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 1834.5,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796356484241",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T03:54:44.241Z",
+        "symbol": "MANORAMA",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 1683,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796356266773",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T03:51:06.773Z",
+        "symbol": "RRKABEL",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 4243.2,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796355916457",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-04T03:45:16.457Z",
+        "symbol": "GVT&D",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 1904,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796332698379",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T21:18:18.379Z",
+        "symbol": "HAPPYFORGE",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 742.15,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796332696884",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T21:18:16.884Z",
+        "symbol": "HBLENGINE",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 0,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796332695376",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T21:18:15.376Z",
+        "symbol": "NVIDIA",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 138.33,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796332694052",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T21:18:14.052Z",
+        "symbol": "PWL",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 527.75,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796332692374",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T21:18:12.374Z",
+        "symbol": "VISHNU",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 54.46,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796332690875",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T21:18:10.875Z",
+        "symbol": "SOUTHBANK",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 0,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796332689376",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T21:18:09.376Z",
+        "symbol": "SHIRAMFINANCE",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 1218.3,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796332687880",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T21:18:07.880Z",
+        "symbol": "SENORES",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 0,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796332686382",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T21:18:06.382Z",
+        "symbol": "REKABEL",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 0,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796332685053",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T21:18:05.053Z",
+        "symbol": "JSSL",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 546.55,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796331808265",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T21:03:28.265Z",
+        "symbol": "HINDZINC",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 368.5,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796331806754",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T21:03:26.754Z",
+        "symbol": "HERITGFOOD",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 2224.5,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796331805278",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T21:03:25.278Z",
+        "symbol": "GRSE",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 22920,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796331803777",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T21:03:23.777Z",
+        "symbol": "FORCEMOT",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 130.31,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796331802289",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T21:03:22.289Z",
+        "symbol": "FEDFINA",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 962.55,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796331800762",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T21:03:20.762Z",
+        "symbol": "CCL",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 160.98,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796331799263",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T21:03:19.263Z",
+        "symbol": "BANKINDIA",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 1921.9,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796331797759",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T21:03:17.759Z",
+        "symbol": "ADANIPORTS",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 676.7,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796331796260",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T21:03:16.260Z",
+        "symbol": "TDPOWERSYS",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 728.15,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796331794768",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T21:03:14.768Z",
+        "symbol": "KMEW",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 2065,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796331793250",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T21:03:13.250Z",
+        "symbol": "COFORGE",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 372.75,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796331791751",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T21:03:11.751Z",
+        "symbol": "POCL",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 292.68,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796331790277",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T21:03:10.277Z",
+        "symbol": "NIFTYBEES",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 110.03,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796331788762",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T21:03:08.762Z",
+        "symbol": "JMFINANCIL",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 1748.3,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796331787443",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T21:03:07.443Z",
+        "symbol": "ASTRAMICRO",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 2385.9,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796331785838",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T21:03:05.838Z",
+        "symbol": "WELCORP",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 1527.3,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796330956035",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:49:16.035Z",
+        "symbol": "LLOYDSME",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 5078.3,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796330954373",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:49:14.373Z",
+        "symbol": "SANSERA",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 1763.8,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796330952862",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:49:12.862Z",
+        "symbol": "VENUSPIPES",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 669.6,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796330951383",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:49:11.383Z",
+        "symbol": "STLTECH",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 353.8,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796330949870",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:49:09.870Z",
+        "symbol": "JSLL",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 880.15,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796330948540",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:49:08.540Z",
+        "symbol": "IDEAFORGE",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 318.2,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796330916874",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T20:48:36.874Z",
+        "symbol": "REDINGTON",
         "weightedAvgBuyPrice": 0
       },
       {
         "alertType": "ADVISORY_EXIT",
         "cmp": 617.5,
         "deliveredVia": "channel_mention",
-        "id": "alt_1795963380423",
+        "id": "alt_1796330915377",
         "pnlPercent": 0,
-        "sentAt": "2026-11-29T14:43:00.423Z",
-        "symbol": "TDPOWERSYS",
+        "sentAt": "2026-12-03T20:48:35.377Z",
+        "symbol": "PRICOLLTD",
         "weightedAvgBuyPrice": 0
       },
       {
         "alertType": "ADVISORY_EXIT",
-        "cmp": 2071,
+        "cmp": 1855.6,
         "deliveredVia": "channel_mention",
-        "id": "alt_1795963378921",
+        "id": "alt_1796330014165",
         "pnlPercent": 0,
-        "sentAt": "2026-11-29T14:42:58.921Z",
-        "symbol": "COFORGE",
+        "sentAt": "2026-12-03T20:33:34.165Z",
+        "symbol": "SAILIFE",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 1909.8,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796288761397",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T09:06:01.397Z",
+        "symbol": "HAPPYFORGE",
         "weightedAvgBuyPrice": 0
       },
       {
         "alertType": "ADVISORY_EXIT",
-        "cmp": 356,
+        "cmp": 743.15,
         "deliveredVia": "channel_mention",
-        "id": "alt_1795963377393",
+        "id": "alt_1796288759527",
         "pnlPercent": 0,
-        "sentAt": "2026-11-29T14:42:57.393Z",
-        "symbol": "POCL",
+        "sentAt": "2026-12-03T09:05:59.527Z",
+        "symbol": "HBLENGINE",
         "weightedAvgBuyPrice": 0
       },
       {
         "alertType": "ADVISORY_EXIT",
-        "cmp": 292,
+        "cmp": 0,
         "deliveredVia": "channel_mention",
-        "id": "alt_1795963375890",
+        "id": "alt_1796288757789",
         "pnlPercent": 0,
-        "sentAt": "2026-11-29T14:42:55.890Z",
-        "symbol": "NIFTYBEES",
+        "sentAt": "2026-12-03T09:05:57.789Z",
+        "symbol": "NVIDIA",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 135.28,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796288655395",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T09:04:15.395Z",
+        "symbol": "PWL",
         "weightedAvgBuyPrice": 0
       },
       {
         "alertType": "ADVISORY_EXIT",
-        "cmp": 112.5,
+        "cmp": 528.3,
         "deliveredVia": "channel_mention",
-        "id": "alt_1795963374364",
+        "id": "alt_1796288651167",
         "pnlPercent": 0,
-        "sentAt": "2026-11-29T14:42:54.364Z",
-        "symbol": "JMFINANCIL",
+        "sentAt": "2026-12-03T09:04:11.167Z",
+        "symbol": "VISHNU",
         "weightedAvgBuyPrice": 0
       },
       {
         "alertType": "ADVISORY_EXIT",
-        "cmp": 4111.6,
+        "cmp": 528.3,
         "deliveredVia": "channel_mention",
-        "id": "alt_1795963372880",
+        "id": "alt_1796288650015",
         "pnlPercent": 0,
-        "sentAt": "2026-11-29T14:42:52.880Z",
+        "sentAt": "2026-12-03T09:04:10.015Z",
+        "symbol": "VISHNU",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 54.63,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796288645187",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T09:04:05.187Z",
+        "symbol": "SOUTHBANK",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 0,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796288640228",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T09:04:00.228Z",
+        "symbol": "SHIRAMFINANCE",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 1214.3,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796288635086",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T09:03:55.086Z",
+        "symbol": "SENORES",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 0,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796288627710",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T09:03:47.710Z",
+        "symbol": "REKABEL",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 0,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796288621915",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T09:03:41.915Z",
+        "symbol": "JSSL",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 345.4,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796287591900",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T08:46:31.900Z",
+        "symbol": "JSLL",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 866.5,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796287586156",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T08:46:26.157Z",
+        "symbol": "IDEAFORGE",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 547.55,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796287581006",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T08:46:21.006Z",
+        "symbol": "HINDZINC",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 368.55,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796287575383",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T08:46:15.383Z",
+        "symbol": "HERITGFOOD",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 2214,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796287569538",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T08:46:09.538Z",
+        "symbol": "GRSE",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 1524.9,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796287022738",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T08:37:02.738Z",
+        "symbol": "LLOYDSME",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "WHATSAPP_ENTRY",
+        "cmp": 1524.9,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796287018472",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T08:36:58.472Z",
+        "symbol": "LLOYDSME",
+        "weightedAvgBuyPrice": 0
+      },
+      {
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 5088.2,
+        "deliveredVia": "channel_mention",
+        "id": "alt_1796287017824",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T08:36:57.824Z",
         "symbol": "SANSERA",
         "weightedAvgBuyPrice": 0
       },
       {
         "alertType": "ADVISORY_EXIT",
-        "cmp": 2341.6,
+        "cmp": 5088.2,
         "deliveredVia": "channel_mention",
-        "id": "alt_1795963371369",
+        "id": "alt_1796287011643",
         "pnlPercent": 0,
-        "sentAt": "2026-11-29T14:42:51.369Z",
-        "symbol": "WELCORP",
+        "sentAt": "2026-12-03T08:36:51.643Z",
+        "symbol": "SANSERA",
         "weightedAvgBuyPrice": 0
       },
       {
-        "alertType": "RIGOROUS_BUY_DIP",
-        "cmp": 646.9,
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 1753.3,
         "deliveredVia": "channel_mention",
-        "id": "alt_1795963370527",
-        "pnlPercent": -6.2,
-        "sentAt": "2026-11-29T14:42:50.527Z",
-        "symbol": "RKFORGE",
-        "weightedAvgBuyPrice": 689.85
+        "id": "alt_1796287008710",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T08:36:48.710Z",
+        "symbol": "VENUSPIPES",
+        "weightedAvgBuyPrice": 0
       },
       {
-        "alertType": "RIGOROUS_PROFIT_BOOK",
-        "cmp": 1222.15,
+        "alertType": "ADVISORY_EXIT",
+        "cmp": 1753.3,
         "deliveredVia": "channel_mention",
-        "id": "alt_1795963367718",
-        "pnlPercent": 13.2,
-        "sentAt": "2026-11-29T14:42:47.718Z",
-        "symbol": "MOTILALOFS",
-        "weightedAvgBuyPrice": 1080
-      },
-      {
-        "alertType": "RIGOROUS_BUY_DIP",
-        "cmp": 1796.2,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1795963366210",
-        "pnlPercent": -4.2,
-        "sentAt": "2026-11-29T14:42:46.210Z",
-        "symbol": "MANORAMA",
-        "weightedAvgBuyPrice": 1875.85
-      },
-      {
-        "alertType": "RIGOROUS_BUY_DIP",
-        "cmp": 1460.4,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1795963364744",
-        "pnlPercent": -9,
-        "sentAt": "2026-11-29T14:42:44.744Z",
-        "symbol": "INTERARCH",
-        "weightedAvgBuyPrice": 1604.06
-      },
-      {
-        "alertType": "RIGOROUS_PROFIT_BOOK",
-        "cmp": 5074,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1795963363167",
-        "pnlPercent": 8.3,
-        "sentAt": "2026-11-29T14:42:43.167Z",
-        "symbol": "HAL",
-        "weightedAvgBuyPrice": 4684.8
-      },
-      {
-        "alertType": "RIGOROUS_PROFIT_BOOK",
-        "cmp": 3363,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1795963361668",
-        "pnlPercent": 19.2,
-        "sentAt": "2026-11-29T14:42:41.668Z",
-        "symbol": "GLAND",
-        "weightedAvgBuyPrice": 2820.3
-      },
-      {
-        "alertType": "RIGOROUS_BUY_DIP",
-        "cmp": 280,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1795963360151",
-        "pnlPercent": -4.3,
-        "sentAt": "2026-11-29T14:42:40.151Z",
-        "symbol": "ELLEN",
-        "weightedAvgBuyPrice": 292.6
-      },
-      {
-        "alertType": "RIGOROUS_BUY_DIP",
-        "cmp": 872.7,
-        "deliveredVia": "channel_mention",
-        "id": "alt_1795963359313",
-        "pnlPercent": -11.8,
-        "sentAt": "2026-11-29T14:42:39.313Z",
-        "symbol": "AARTIPHARM",
-        "weightedAvgBuyPrice": 989.7
+        "id": "alt_1796287006753",
+        "pnlPercent": 0,
+        "sentAt": "2026-12-03T08:36:46.753Z",
+        "symbol": "VENUSPIPES",
+        "weightedAvgBuyPrice": 0
       }
     ],
     "createdAt": "2026-11-27T10:59:59.767Z",
@@ -1462,6 +2882,228 @@
         "updatedAt": "2026-11-28T18:17:27.636Z"
       }
     ],
+    "lastZoneBySymbol": {
+      "HOLDING_HDFCBANK": {
+        "lastAlertCmp": 870.35,
+        "updatedAt": "2026-12-11T09:09:48.060Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_ENTRY_ASTRAMICRO": {
+        "lastAlertCmp": 1749,
+        "updatedAt": "2026-12-09T09:02:10.703Z",
+        "zone": "NEUTRAL"
+      },
+      "WA_ENTRY_ELLEN": {
+        "lastAlertCmp": 272.9,
+        "updatedAt": "2026-12-12T15:09:21.444Z",
+        "zone": "BUY_ZONE"
+      },
+      "WA_ENTRY_FEDFINA": {
+        "lastAlertCmp": 130.31,
+        "updatedAt": "2026-12-04T02:11:07.278Z",
+        "zone": "BUY_ZONE"
+      },
+      "WA_ENTRY_GVT&D": {
+        "lastAlertCmp": 4138.5,
+        "updatedAt": "2026-12-11T09:04:38.631Z",
+        "zone": "BUY_ZONE"
+      },
+      "WA_ENTRY_HAPPYFORGE": {
+        "lastAlertCmp": 1904,
+        "updatedAt": "2026-12-04T02:11:07.278Z",
+        "zone": "BUY_ZONE"
+      },
+      "WA_ENTRY_JSLL": {
+        "lastAlertCmp": 353.8,
+        "updatedAt": "2026-12-04T02:11:07.278Z",
+        "zone": "BUY_ZONE"
+      },
+      "WA_ENTRY_LLOYDSME": {
+        "lastAlertCmp": 1527.3,
+        "updatedAt": "2026-12-04T02:11:07.278Z",
+        "zone": "BUY_ZONE"
+      },
+      "WA_ENTRY_MANORAMA": {
+        "lastAlertCmp": 1833.3,
+        "updatedAt": "2026-12-04T03:55:18.860Z",
+        "zone": "BUY_ZONE"
+      },
+      "WA_ENTRY_PWL": {
+        "lastAlertCmp": 138.33,
+        "updatedAt": "2026-12-09T07:59:54.431Z",
+        "zone": "NEUTRAL"
+      },
+      "WA_ENTRY_RRKABEL": {
+        "lastAlertCmp": 1648.7,
+        "updatedAt": "2026-12-11T09:25:31.962Z",
+        "zone": "BUY_ZONE"
+      },
+      "WA_EXIT_ADANIPORTS": {
+        "lastAlertCmp": 1921.9,
+        "updatedAt": "2026-12-04T02:11:07.278Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_BANKINDIA": {
+        "lastAlertCmp": 160.98,
+        "updatedAt": "2026-12-04T02:11:07.278Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_CCL": {
+        "lastAlertCmp": 962.55,
+        "updatedAt": "2026-12-04T02:11:07.278Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_COFORGE": {
+        "lastAlertCmp": 2065,
+        "updatedAt": "2026-12-04T02:11:07.278Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_FORCEMOT": {
+        "lastAlertCmp": 22920,
+        "updatedAt": "2026-12-04T02:11:07.278Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_GRSE": {
+        "lastAlertCmp": 2224.5,
+        "updatedAt": "2026-12-04T02:11:07.278Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_HBLENGINE": {
+        "lastAlertCmp": 742.15,
+        "updatedAt": "2026-12-04T02:11:07.278Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_HDFCLIFE": {
+        "lastAlertCmp": 591.85,
+        "updatedAt": "2026-12-12T15:09:21.444Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_HERITGFOOD": {
+        "lastAlertCmp": 368.5,
+        "updatedAt": "2026-12-04T02:11:07.278Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_HINDZINC": {
+        "lastAlertCmp": 546.55,
+        "updatedAt": "2026-12-04T02:11:07.278Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_IDEAFORGE": {
+        "lastAlertCmp": 880.15,
+        "updatedAt": "2026-12-04T02:11:07.278Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_JKIL": {
+        "lastAlertCmp": 416.3,
+        "updatedAt": "2026-12-12T15:09:21.444Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_JMFINANCIL": {
+        "lastAlertCmp": 110.03,
+        "updatedAt": "2026-12-04T02:11:07.278Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_JSLL": {
+        "lastAlertCmp": 313.15,
+        "updatedAt": "2026-12-11T09:33:14.891Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_KMEW": {
+        "lastAlertCmp": 728.15,
+        "updatedAt": "2026-12-04T02:11:07.278Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_NIFTYBEES": {
+        "lastAlertCmp": 292.68,
+        "updatedAt": "2026-12-04T02:11:07.278Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_NUVAMA": {
+        "lastAlertCmp": 1745,
+        "updatedAt": "2026-12-11T09:12:11.129Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_POCL": {
+        "lastAlertCmp": 372.75,
+        "updatedAt": "2026-12-04T02:11:07.278Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_PRESTIGE": {
+        "lastAlertCmp": 1755,
+        "updatedAt": "2026-12-11T09:09:48.061Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_PRICOLLTD": {
+        "lastAlertCmp": 617.5,
+        "updatedAt": "2026-12-04T02:11:07.278Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_REDINGTON": {
+        "lastAlertCmp": 318.2,
+        "updatedAt": "2026-12-04T02:11:07.278Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_SAILIFE": {
+        "lastAlertCmp": 1855.6,
+        "updatedAt": "2026-12-04T02:11:07.278Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_SAMHI": {
+        "lastAlertCmp": 159.9,
+        "updatedAt": "2026-12-11T09:12:11.129Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_SANSERA": {
+        "lastAlertCmp": 5078.3,
+        "updatedAt": "2026-12-04T02:11:07.278Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_SENCO": {
+        "lastAlertCmp": 293.3,
+        "updatedAt": "2026-12-11T09:09:48.061Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_SENORES": {
+        "lastAlertCmp": 1218.3,
+        "updatedAt": "2026-12-04T02:11:07.278Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_SHRIRAMFIN": {
+        "lastAlertCmp": 903.35,
+        "updatedAt": "2026-12-11T09:33:14.891Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_SOUTHBANK": {
+        "lastAlertCmp": 54.46,
+        "updatedAt": "2026-12-04T02:11:07.278Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_STLTECH": {
+        "lastAlertCmp": 669.6,
+        "updatedAt": "2026-12-04T02:11:07.278Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_TDPOWERSYS": {
+        "lastAlertCmp": 676.7,
+        "updatedAt": "2026-12-04T02:11:07.278Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_VENUSPIPES": {
+        "lastAlertCmp": 1763.8,
+        "updatedAt": "2026-12-04T02:11:07.278Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_VISHNU": {
+        "lastAlertCmp": 527.75,
+        "updatedAt": "2026-12-04T02:11:07.278Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_WELCORP": {
+        "lastAlertCmp": 2385.9,
+        "updatedAt": "2026-12-04T02:11:07.278Z",
+        "zone": "SELL_ZONE"
+      }
+    },
     "strategySettings": {
       "buyDipThresholdPercent": 2.5,
       "cooldownHours": 12,
@@ -1471,6 +3113,7 @@
       "longTermDipPercent": 10,
       "longTermProfitPercent": 25,
       "maxDailyAlerts": 5,
+      "notificationScope": "FAVORITES_ONLY",
       "portfolioMode": "RIGOROUS",
       "rigorousDipPercent": 2.5,
       "rigorousProfitPercent": 5,
@@ -1493,17 +3136,675 @@
         "GVT&D": 800000,
         "MANORAMA": 200000
       },
+      "usePriceScaledThresholds": true,
       "whatsappPhone": ""
     },
     "telegram": {
       "chatId": "",
       "username": "BLGupta26"
     },
-    "updatedAt": "2026-11-29T14:59:39.588Z",
+    "updatedAt": "2026-12-12T15:09:21.446Z",
     "userId": "gupta_zerodha",
     "whatsapp": {
       "enabled": true,
       "phone": ""
-    }
+    },
+    "favorites": [],
+    "excludedStocks": []
+  },
+  "__test_exclude_scope_user": {
+    "createdAt": "2026-12-02T05:00:23.351Z",
+    "dematAccounts": [
+      "Zerodha",
+      "Groww",
+      "Angel One",
+      "Upstox",
+      "Fortify Demat 1",
+      "Fortify Demat 2",
+      "HDFC Sky",
+      "ICICI Direct"
+    ],
+    "email": "__test_exclude_scope_user@lowerdeal.com",
+    "excludedStocks": [
+      "INFY"
+    ],
+    "favorites": [
+      "TCS"
+    ],
+    "holdings": [
+      {
+        "avgBuyPrice": 4000,
+        "dematAccount": "Zerodha",
+        "id": "h1",
+        "investedAmount": 40000,
+        "quantity": 10,
+        "symbol": "TCS"
+      },
+      {
+        "avgBuyPrice": 2000,
+        "dematAccount": "Zerodha",
+        "id": "h2",
+        "investedAmount": 20000,
+        "quantity": 10,
+        "symbol": "INFY"
+      }
+    ],
+    "lastZoneBySymbol": {
+      "WA_ENTRY_ASTRAMICRO": {
+        "lastAlertCmp": 1749,
+        "updatedAt": "2026-12-09T09:02:20.682Z",
+        "zone": "NEUTRAL"
+      },
+      "WA_ENTRY_ELLEN": {
+        "lastAlertCmp": 272.9,
+        "updatedAt": "2026-12-12T15:09:21.771Z",
+        "zone": "BUY_ZONE"
+      },
+      "WA_ENTRY_FEDFINA": {
+        "lastAlertCmp": 130.31,
+        "updatedAt": "2026-12-04T02:11:07.683Z",
+        "zone": "BUY_ZONE"
+      },
+      "WA_ENTRY_GVT&D": {
+        "lastAlertCmp": 4138.5,
+        "updatedAt": "2026-12-11T09:04:39.199Z",
+        "zone": "BUY_ZONE"
+      },
+      "WA_ENTRY_HAPPYFORGE": {
+        "lastAlertCmp": 1904,
+        "updatedAt": "2026-12-04T02:11:07.683Z",
+        "zone": "BUY_ZONE"
+      },
+      "WA_ENTRY_JSLL": {
+        "lastAlertCmp": 353.8,
+        "updatedAt": "2026-12-04T02:11:07.683Z",
+        "zone": "BUY_ZONE"
+      },
+      "WA_ENTRY_LLOYDSME": {
+        "lastAlertCmp": 1527.3,
+        "updatedAt": "2026-12-04T02:11:07.683Z",
+        "zone": "BUY_ZONE"
+      },
+      "WA_ENTRY_MANORAMA": {
+        "lastAlertCmp": 1819,
+        "updatedAt": "2026-12-04T02:11:07.683Z",
+        "zone": "BUY_ZONE"
+      },
+      "WA_ENTRY_PWL": {
+        "lastAlertCmp": 138.33,
+        "updatedAt": "2026-12-09T07:59:54.697Z",
+        "zone": "NEUTRAL"
+      },
+      "WA_ENTRY_RRKABEL": {
+        "lastAlertCmp": 1648.7,
+        "updatedAt": "2026-12-11T09:25:32.418Z",
+        "zone": "BUY_ZONE"
+      },
+      "WA_EXIT_ADANIPORTS": {
+        "lastAlertCmp": 1921.9,
+        "updatedAt": "2026-12-04T02:11:07.683Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_BANKINDIA": {
+        "lastAlertCmp": 160.98,
+        "updatedAt": "2026-12-04T02:11:07.683Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_CCL": {
+        "lastAlertCmp": 962.55,
+        "updatedAt": "2026-12-04T02:11:07.683Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_COFORGE": {
+        "lastAlertCmp": 2065,
+        "updatedAt": "2026-12-04T02:11:07.683Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_FORCEMOT": {
+        "lastAlertCmp": 22920,
+        "updatedAt": "2026-12-04T02:11:07.683Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_GRSE": {
+        "lastAlertCmp": 2224.5,
+        "updatedAt": "2026-12-04T02:11:07.683Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_HBLENGINE": {
+        "lastAlertCmp": 742.15,
+        "updatedAt": "2026-12-04T02:11:07.683Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_HDFCBANK": {
+        "lastAlertCmp": 870.35,
+        "updatedAt": "2026-12-11T09:09:48.385Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_HDFCLIFE": {
+        "lastAlertCmp": 591.85,
+        "updatedAt": "2026-12-12T15:09:21.771Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_HERITGFOOD": {
+        "lastAlertCmp": 368.5,
+        "updatedAt": "2026-12-04T02:11:07.683Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_HINDZINC": {
+        "lastAlertCmp": 546.55,
+        "updatedAt": "2026-12-04T02:11:07.683Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_IDEAFORGE": {
+        "lastAlertCmp": 880.15,
+        "updatedAt": "2026-12-04T02:11:07.683Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_JKIL": {
+        "lastAlertCmp": 416.3,
+        "updatedAt": "2026-12-12T15:09:21.771Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_JMFINANCIL": {
+        "lastAlertCmp": 110.03,
+        "updatedAt": "2026-12-04T02:11:07.683Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_JSLL": {
+        "lastAlertCmp": 313.15,
+        "updatedAt": "2026-12-11T09:33:15.184Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_KMEW": {
+        "lastAlertCmp": 728.15,
+        "updatedAt": "2026-12-04T02:11:07.683Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_NIFTYBEES": {
+        "lastAlertCmp": 292.68,
+        "updatedAt": "2026-12-04T02:11:07.683Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_NUVAMA": {
+        "lastAlertCmp": 1745,
+        "updatedAt": "2026-12-11T09:12:11.542Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_POCL": {
+        "lastAlertCmp": 372.75,
+        "updatedAt": "2026-12-04T02:11:07.683Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_PRESTIGE": {
+        "lastAlertCmp": 1755,
+        "updatedAt": "2026-12-11T09:09:48.385Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_PRICOLLTD": {
+        "lastAlertCmp": 617.5,
+        "updatedAt": "2026-12-04T02:11:07.683Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_REDINGTON": {
+        "lastAlertCmp": 318.2,
+        "updatedAt": "2026-12-04T02:11:07.683Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_SAILIFE": {
+        "lastAlertCmp": 1855.6,
+        "updatedAt": "2026-12-04T02:11:07.683Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_SAMHI": {
+        "lastAlertCmp": 159.9,
+        "updatedAt": "2026-12-11T09:12:11.543Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_SANSERA": {
+        "lastAlertCmp": 5078.3,
+        "updatedAt": "2026-12-04T02:11:07.683Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_SENCO": {
+        "lastAlertCmp": 293.3,
+        "updatedAt": "2026-12-11T09:09:48.385Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_SENORES": {
+        "lastAlertCmp": 1218.3,
+        "updatedAt": "2026-12-04T02:11:07.683Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_SHRIRAMFIN": {
+        "lastAlertCmp": 903.35,
+        "updatedAt": "2026-12-11T09:33:15.184Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_SOUTHBANK": {
+        "lastAlertCmp": 54.46,
+        "updatedAt": "2026-12-04T02:11:07.683Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_STLTECH": {
+        "lastAlertCmp": 669.6,
+        "updatedAt": "2026-12-04T02:11:07.683Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_TDPOWERSYS": {
+        "lastAlertCmp": 676.7,
+        "updatedAt": "2026-12-04T02:11:07.683Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_VENUSPIPES": {
+        "lastAlertCmp": 1763.8,
+        "updatedAt": "2026-12-04T02:11:07.683Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_VISHNU": {
+        "lastAlertCmp": 527.75,
+        "updatedAt": "2026-12-04T02:11:07.683Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_WELCORP": {
+        "lastAlertCmp": 2385.9,
+        "updatedAt": "2026-12-04T02:11:07.683Z",
+        "zone": "SELL_ZONE"
+      }
+    },
+    "strategySettings": {
+      "buyDipThresholdPercent": 2.5,
+      "cooldownHours": 6,
+      "defaultStockSaturation": 30000,
+      "enableTelegram": false,
+      "enableWhatsapp": false,
+      "longTermDipPercent": 10,
+      "longTermProfitPercent": 25,
+      "maxDailyAlerts": 5,
+      "notificationScope": "EXCLUDE_MUTED",
+      "portfolioMode": "RIGOROUS",
+      "rigorousDipPercent": 2.5,
+      "rigorousProfitPercent": 5,
+      "rigorousStarFilter": [
+        3,
+        4,
+        5
+      ],
+      "sellOnAdvisoryExit": true,
+      "sellProfitThresholdPercent": 5,
+      "starCapping": {
+        "star1": 10000,
+        "star2": 30000,
+        "star3": 50000,
+        "star4": 80000,
+        "star5": 100000,
+        "unrated": 25000
+      },
+      "usePriceScaledThresholds": true,
+      "whatsappPhone": ""
+    },
+    "telegram": {
+      "chatId": "",
+      "username": ""
+    },
+    "updatedAt": "2026-12-12T15:09:21.773Z",
+    "userId": "__test_exclude_scope_user",
+    "alertsHistory": []
+  },
+  "uma": {
+    "createdAt": "2026-12-11T08:11:24.799Z",
+    "dematAccounts": [
+      "Zerodha",
+      "Groww",
+      "Angel One",
+      "Upstox",
+      "Fortify Demat 1",
+      "Fortify Demat 2",
+      "HDFC Sky",
+      "ICICI Direct"
+    ],
+    "email": "uma@lowerdeal.com",
+    "favorites": [
+      "GVT&D",
+      "LLOYDSME",
+      "HAPPYFORGE",
+      "MANORAMA",
+      "MOTHERSON",
+      "PWL",
+      "ASTRAMICRO",
+      "JYOTICNC"
+    ],
+    "lastZoneBySymbol": {
+      "WATCHLIST_ASTRAMICRO": {
+        "lastAlertCmp": 1794,
+        "updatedAt": "2026-12-12T12:55:31.085Z",
+        "zone": "SELL_ZONE"
+      },
+      "WATCHLIST_GVT&D": {
+        "lastAlertCmp": 4139.5,
+        "updatedAt": "2026-12-11T09:04:39.586Z",
+        "zone": "BUY_ZONE"
+      },
+      "WATCHLIST_HAPPYFORGE": {
+        "lastAlertCmp": 1860.4,
+        "updatedAt": "2026-12-11T09:04:39.586Z",
+        "zone": "BUY_ZONE"
+      },
+      "WATCHLIST_LLOYDSME": {
+        "lastAlertCmp": 1586,
+        "updatedAt": "2026-12-11T09:04:39.586Z",
+        "zone": "BUY_ZONE"
+      },
+      "WATCHLIST_MANORAMA": {
+        "lastAlertCmp": 1808.6,
+        "updatedAt": "2026-12-11T09:04:39.586Z",
+        "zone": "BUY_ZONE"
+      },
+      "WA_ENTRY_ELLEN": {
+        "lastAlertCmp": 272.9,
+        "updatedAt": "2026-12-12T15:09:22.256Z",
+        "zone": "BUY_ZONE"
+      },
+      "WA_ENTRY_FEDFINA": {
+        "lastAlertCmp": 127.12,
+        "updatedAt": "2026-12-11T09:04:39.586Z",
+        "zone": "BUY_ZONE"
+      },
+      "WA_ENTRY_GVT&D": {
+        "lastAlertCmp": 4139.3,
+        "updatedAt": "2026-12-11T09:05:43.407Z",
+        "zone": "BUY_ZONE"
+      },
+      "WA_ENTRY_HAPPYFORGE": {
+        "lastAlertCmp": 1861.7,
+        "updatedAt": "2026-12-11T09:05:43.407Z",
+        "zone": "BUY_ZONE"
+      },
+      "WA_ENTRY_JSLL": {
+        "lastAlertCmp": 312.95,
+        "updatedAt": "2026-12-11T09:04:39.586Z",
+        "zone": "BUY_ZONE"
+      },
+      "WA_ENTRY_LLOYDSME": {
+        "lastAlertCmp": 1586,
+        "updatedAt": "2026-12-11T09:05:43.407Z",
+        "zone": "BUY_ZONE"
+      },
+      "WA_ENTRY_MANORAMA": {
+        "lastAlertCmp": 1808.5,
+        "updatedAt": "2026-12-11T09:05:43.407Z",
+        "zone": "BUY_ZONE"
+      },
+      "WA_ENTRY_RRKABEL": {
+        "lastAlertCmp": 1648.7,
+        "updatedAt": "2026-12-11T09:25:32.845Z",
+        "zone": "BUY_ZONE"
+      },
+      "WA_EXIT_ADANIPORTS": {
+        "lastAlertCmp": 1871.6,
+        "updatedAt": "2026-12-11T09:04:39.586Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_BANKINDIA": {
+        "lastAlertCmp": 179.08,
+        "updatedAt": "2026-12-11T09:04:39.586Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_CCL": {
+        "lastAlertCmp": 978.3,
+        "updatedAt": "2026-12-11T09:04:39.586Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_COFORGE": {
+        "lastAlertCmp": 2258.6,
+        "updatedAt": "2026-12-11T09:04:39.586Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_FORCEMOT": {
+        "lastAlertCmp": 24545,
+        "updatedAt": "2026-12-11T09:04:39.586Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_GRSE": {
+        "lastAlertCmp": 2223.4,
+        "updatedAt": "2026-12-11T09:04:39.586Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_HBLENGINE": {
+        "lastAlertCmp": 739.5,
+        "updatedAt": "2026-12-11T09:09:48.928Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_HDFCBANK": {
+        "lastAlertCmp": 870.35,
+        "updatedAt": "2026-12-11T09:09:48.928Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_HDFCLIFE": {
+        "lastAlertCmp": 591.85,
+        "updatedAt": "2026-12-12T15:09:22.256Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_HERITGFOOD": {
+        "lastAlertCmp": 362.05,
+        "updatedAt": "2026-12-11T09:04:39.586Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_HINDZINC": {
+        "lastAlertCmp": 535.25,
+        "updatedAt": "2026-12-11T09:04:39.586Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_IDEAFORGE": {
+        "lastAlertCmp": 927.85,
+        "updatedAt": "2026-12-11T09:04:39.586Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_JKIL": {
+        "lastAlertCmp": 416.3,
+        "updatedAt": "2026-12-12T15:09:22.256Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_JMFINANCIL": {
+        "lastAlertCmp": 110.48,
+        "updatedAt": "2026-12-11T09:04:39.586Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_JSLL": {
+        "lastAlertCmp": 313.15,
+        "updatedAt": "2026-12-11T09:33:15.629Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_KMEW": {
+        "lastAlertCmp": 707,
+        "updatedAt": "2026-12-11T09:04:39.586Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_NIFTYBEES": {
+        "lastAlertCmp": 295.64,
+        "updatedAt": "2026-12-11T09:04:39.586Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_NUVAMA": {
+        "lastAlertCmp": 1745,
+        "updatedAt": "2026-12-11T09:12:13.121Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_POCL": {
+        "lastAlertCmp": 351.45,
+        "updatedAt": "2026-12-11T09:04:39.586Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_PRESTIGE": {
+        "lastAlertCmp": 1755,
+        "updatedAt": "2026-12-11T09:09:48.928Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_PRICOLLTD": {
+        "lastAlertCmp": 632.1,
+        "updatedAt": "2026-12-11T09:04:39.586Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_REDINGTON": {
+        "lastAlertCmp": 310.7,
+        "updatedAt": "2026-12-11T09:04:39.586Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_SAILIFE": {
+        "lastAlertCmp": 2012.5,
+        "updatedAt": "2026-12-11T09:04:39.586Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_SAMHI": {
+        "lastAlertCmp": 159.9,
+        "updatedAt": "2026-12-11T09:12:13.121Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_SANSERA": {
+        "lastAlertCmp": 5420,
+        "updatedAt": "2026-12-11T09:04:39.586Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_SENCO": {
+        "lastAlertCmp": 293.3,
+        "updatedAt": "2026-12-11T09:09:48.928Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_SENORES": {
+        "lastAlertCmp": 1186.6,
+        "updatedAt": "2026-12-11T09:04:39.586Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_SHRIRAMFIN": {
+        "lastAlertCmp": 903.35,
+        "updatedAt": "2026-12-11T09:33:15.629Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_SOUTHBANK": {
+        "lastAlertCmp": 56.3,
+        "updatedAt": "2026-12-11T09:04:39.586Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_STLTECH": {
+        "lastAlertCmp": 584.9,
+        "updatedAt": "2026-12-11T09:04:39.586Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_TDPOWERSYS": {
+        "lastAlertCmp": 652.35,
+        "updatedAt": "2026-12-11T09:04:39.586Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_VENUSPIPES": {
+        "lastAlertCmp": 1666.7,
+        "updatedAt": "2026-12-11T09:04:39.586Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_VISHNU": {
+        "lastAlertCmp": 554.05,
+        "updatedAt": "2026-12-11T09:04:39.586Z",
+        "zone": "SELL_ZONE"
+      },
+      "WA_EXIT_WELCORP": {
+        "lastAlertCmp": 2212.2,
+        "updatedAt": "2026-12-11T09:04:39.586Z",
+        "zone": "SELL_ZONE"
+      }
+    },
+    "strategySettings": {
+      "buyDipThresholdPercent": 2.5,
+      "cooldownHours": 6,
+      "defaultStockSaturation": 30000,
+      "enableTelegram": true,
+      "enableWhatsapp": true,
+      "longTermDipPercent": 10,
+      "longTermProfitPercent": 25,
+      "maxDailyAlerts": 5,
+      "notificationScope": "ALL",
+      "portfolioMode": "RIGOROUS",
+      "rigorousDipPercent": 2.5,
+      "rigorousProfitPercent": 5,
+      "rigorousStarFilter": [
+        3,
+        4,
+        5
+      ],
+      "sellOnAdvisoryExit": true,
+      "sellProfitThresholdPercent": 5,
+      "starCapping": {
+        "star1": 10000,
+        "star2": 30000,
+        "star3": 50000,
+        "star4": 80000,
+        "star5": 100000,
+        "unrated": 25000
+      },
+      "usePriceScaledThresholds": true,
+      "whatsappPhone": ""
+    },
+    "telegram": {
+      "chatId": "",
+      "username": ""
+    },
+    "updatedAt": "2026-12-12T15:09:22.258Z",
+    "userId": "uma",
+    "holdings": [],
+    "alertsHistory": [],
+    "excludedStocks": []
+  },
+  "vini_zerodha": {
+    "createdAt": "2026-12-12T11:30:58.067Z",
+    "dematAccounts": [
+      "Zerodha",
+      "Groww",
+      "Angel One",
+      "Upstox",
+      "Fortify Demat 1",
+      "Fortify Demat 2",
+      "HDFC Sky",
+      "ICICI Direct"
+    ],
+    "email": "vini_zerodha@lowerdeal.com",
+    "strategySettings": {
+      "buyDipThresholdPercent": 3,
+      "cooldownHours": 6,
+      "defaultStockSaturation": 30000,
+      "enableTelegram": true,
+      "enableWhatsapp": true,
+      "longTermDipPercent": 10,
+      "longTermProfitPercent": 25,
+      "maxDailyAlerts": 5,
+      "notificationScope": "ALL",
+      "portfolioMode": "RIGOROUS",
+      "rigorousDipPercent": 3,
+      "rigorousProfitPercent": 5,
+      "rigorousStarFilter": [
+        3,
+        4,
+        5
+      ],
+      "sellOnAdvisoryExit": true,
+      "sellProfitThresholdPercent": 5,
+      "starCapping": {
+        "star1": 10000,
+        "star2": 30000,
+        "star3": 50000,
+        "star4": 80000,
+        "star5": 100000,
+        "unrated": 25000
+      },
+      "usePriceScaledThresholds": true,
+      "whatsappPhone": ""
+    },
+    "telegram": {
+      "chatId": "",
+      "username": ""
+    },
+    "updatedAt": "2026-12-12T11:30:58.079Z",
+    "userId": "vini_zerodha",
+    "holdings": [],
+    "alertsHistory": [],
+    "favorites": [],
+    "excludedStocks": [],
+    "lastZoneBySymbol": {}
   }
 }
