@@ -59,12 +59,13 @@ async function main() {
     const result = await scrapeAllTrackedStocks({ symbol, limit });
     console.log(`[${new Date().toISOString()}] ✅ Stock Intel Scrape Summary:`, JSON.stringify(result, null, 2));
 
+    const raceTimeout = (p, ms = 5000) => Promise.race([p, new Promise(r => setTimeout(r, ms))]);
     try {
-      await githubActionLogger.completeAction(actionName, result || {});
+      await raceTimeout(githubActionLogger.completeAction(actionName, result || {}), 5000);
     } catch (_) {}
     try {
       if (executionTracker && typeof executionTracker.endDbUpdateExecution === 'function') {
-        await executionTracker.endDbUpdateExecution('completed', result);
+        await raceTimeout(executionTracker.endDbUpdateExecution('completed', result), 5000);
       }
     } catch (_) {}
 
