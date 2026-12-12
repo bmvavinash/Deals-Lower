@@ -2011,7 +2011,7 @@ async function saveStockIntel(symbol, intelData) {
 
   const fb = getFirebaseDB();
   if (fb) {
-    await safeFirebaseWrite(fb.ref(`stocks/stock_intel/${cleanSym}`).set(record), 4000).catch(err => {
+    await safeFirebaseWrite(fb.ref(`stocks/stock_intel/${cleanSym}`).set(record), 12000).catch(err => {
       logger.warn(`Failed syncing stock_intel for ${cleanSym} to Firebase:`, { error: err.message });
     });
   }
