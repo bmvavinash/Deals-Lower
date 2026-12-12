@@ -194,92 +194,71 @@ async function sendSingleAlert(alert, domain = 'stocks') {
   return await sendRawTelegramMessage(targetChatId, formattedText, threadId);
 }
 
+function cleanMd(str = '') {
+  return String(str || '').replace(/[_*`\[\]]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
 /**
- * Group multiple alerts into consolidated digest messages
- * Eliminates noisy spam and channel muting:
- * 1. Exits & Targets Reached (Topic: sell_trades) -> Exactly 1 message
- * 2. High-Conviction Buys (4★–5★ / WhatsApp Source of Truth) (Topic: high_conviction) -> Exactly 1 message
- * 3. Fresh Buys in Range (3★) (Topic: buy_trades) -> Exactly 1 message
- * 4. Speculative / Lower Rating Buys (<= 2★) -> BLOCKED from Telegram
+ * Group multiple alerts into at most 2 concise digest messages (1 Exit digest + 1 Buy digest):
+ * - Reduces description size: Stock Symbol | Buy/Sell Target | CMP | Explicit Source
+ * - Never exceeds 2 channel messages per evaluation sweep (even if 1 or 20 alerts trigger)
  */
 async function dispatchGroupedTradeAlerts(alerts, domain = 'stocks') {
-  if (!Array.isArray(alerts) || alerts.length === 0) return { dispatched: 0 };
+  if (!Array.isArray(alerts) || alerts.length === 0) return { dispatched: 0, batchesSent: 0 };
 
-  // If only 1 alert, send directly
-  if (alerts.length === 1) {
-    const res = await sendSingleAlert(alerts[0], domain);
-    return { dispatched: res.success ? 1 : 0 };
-  }
-
-  // 1. Group Exits & Targets
-  const exits = alerts.filter(a => 
-    a.type === 'EXIT_TRIGGERED' || a.action?.includes('SELL') || a.action?.includes('EXIT')
+  const exits = alerts.filter(a =>
+    a.zone === 'SELL_ZONE' ||
+    a.type === 'EXIT_TRIGGERED' ||
+    a.type === 'TGT1_HIT' ||
+    a.type === 'TGT2_HIT' ||
+    a.type === 'SL_HIT' ||
+    a.action?.includes('SELL') ||
+    a.action?.includes('EXIT')
   );
 
-  // 2. Group High Conviction Buys (4-5★ or WhatsApp Source of Truth)
-  const highConvictionBuys = alerts.filter(a => 
-    (a.type === 'BUY_ZONE_ENTERED' || a.action === 'BUY') && (Number(a.rating || 0) >= 4 || a.isSourceOfTruth)
-  );
-
-  // 3. Group Medium Conviction Buys (3★)
-  const mediumConvictionBuys = alerts.filter(a => 
-    (a.type === 'BUY_ZONE_ENTERED' || a.action === 'BUY') && Number(a.rating || 0) === 3 && !a.isSourceOfTruth
+  const buys = alerts.filter(a =>
+    !exits.includes(a) &&
+    (a.zone === 'BUY_ZONE' || a.type === 'BUY_ZONE_ENTERED' || a.action === 'BUY' || a.action === 'REINITIATE') &&
+    (Number(a.rating || 0) >= 3 || a.isSourceOfTruth)
   );
 
   let totalDispatched = 0;
+  const nowStr = new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' });
 
-  // Dispatch Exits Group (At most 1 message to sell_trades)
+  // 1. Consolidated Exits & Targets Digest (sell_trades topic -> max 1 message)
   if (exits.length > 0) {
     const dest = resolveDestination(domain, 'sell_trades');
     if (dest.isConfigured) {
-      let msg = `🎯 *TARGETS & EXIT LEVELS MET (${exits.length} Stocks)*\n`;
-      msg += `━━━━━━━━━━━━━━━━━━━━━━\n`;
-      exits.slice(0, 8).forEach(e => {
-        msg += `• *${e.symbol}* (${e.companyName || e.symbol})\n`;
-        msg += `  Exit Level: ₹${e.level || '-'} | *CMP: ₹${e.currentCMP}* ✅\n`;
-        msg += `  Source: _${e.source || 'Advisory'}_\n\n`;
+      let msg = `🎯 *SELL / EXIT ZONE (${exits.length})*\n`;
+      exits.slice(0, 15).forEach(e => {
+        const tgt = e.level ? `₹${e.level}` : '-';
+        const src = cleanMd(e.source || 'Advisory');
+        const tag = e.type === 'SL_HIT' ? 'SL' : e.type === 'TGT2_HIT' ? 'T2' : e.type === 'TGT1_HIT' ? 'T1' : 'Exit';
+        msg += `• *${e.symbol}* | ${tag}: ${tgt} | CMP: ₹${e.currentCMP} | _${src}_\n`;
       });
-      if (exits.length > 8) msg += `_...and ${exits.length - 8} more exits._\n`;
-      msg += `━━━━━━━━━━━━━━━━━━━━━━\n🕒 _${new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' })}_`;
+      if (exits.length > 15) msg += `_+${exits.length - 15} more exits_\n`;
+      msg += `🕒 ${nowStr} IST`;
 
       const res = await sendRawTelegramMessage(dest.targetChatId, msg, dest.threadId);
       if (res.success) totalDispatched++;
     }
   }
 
-  // Dispatch High Conviction Buys (At most 1 message to high_conviction)
-  if (highConvictionBuys.length > 0) {
-    const dest = resolveDestination(domain, 'high_conviction');
+  // 2. Consolidated Buy Zone Digest (high_conviction if any >=4★/WhatsApp SoT else buy_trades -> max 1 message)
+  if (buys.length > 0) {
+    const hasHighConv = buys.some(b => Number(b.rating || 0) >= 4 || b.isSourceOfTruth);
+    const topicCategory = hasHighConv ? 'high_conviction' : 'buy_trades';
+    const dest = resolveDestination(domain, topicCategory);
     if (dest.isConfigured) {
-      let msg = `⭐ *HIGH CONVICTION BUY CALLS (${highConvictionBuys.length} Stocks In Range)*\n`;
-      msg += `━━━━━━━━━━━━━━━━━━━━━━\n`;
-      highConvictionBuys.slice(0, 8).forEach(b => {
-        const stars = b.isSourceOfTruth ? '⭐ WhatsApp Source of Truth' : '⭐'.repeat(Math.min(5, Number(b.rating || 4)));
-        msg += `• *${b.symbol}* [${stars}]\n`;
-        msg += `  Buy Upto: ₹${b.level || '-'} | *CMP: ₹${b.currentCMP}* 🚀\n`;
-        msg += `  Source: _${b.source || 'Advisory'}_\n\n`;
+      let msg = `🟢 *BUY ZONE (${buys.length})*\n`;
+      buys.slice(0, 15).forEach(b => {
+        const tgt = b.level ? `₹${b.level}` : '-';
+        const src = cleanMd(b.source || 'Advisory');
+        const ratingBadge = Number(b.rating || 0) > 0 ? ` ${b.rating}★` : '';
+        msg += `• *${b.symbol}*${ratingBadge} | Buy ≤ ${tgt} | CMP: ₹${b.currentCMP} | _${src}_\n`;
       });
-      if (highConvictionBuys.length > 8) msg += `_...and ${highConvictionBuys.length - 8} more calls._\n`;
-      msg += `━━━━━━━━━━━━━━━━━━━━━━\n🕒 _${new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' })}_`;
-
-      const res = await sendRawTelegramMessage(dest.targetChatId, msg, dest.threadId);
-      if (res.success) totalDispatched++;
-    }
-  }
-
-  // Dispatch Medium Conviction Buys (At most 1 message to buy_trades)
-  if (mediumConvictionBuys.length > 0) {
-    const dest = resolveDestination(domain, 'buy_trades');
-    if (dest.isConfigured) {
-      let msg = `🟢 *FRESH BUY OPPORTUNITIES (3★ In Range)*\n`;
-      msg += `━━━━━━━━━━━━━━━━━━━━━━\n`;
-      mediumConvictionBuys.slice(0, 8).forEach(b => {
-        msg += `• *${b.symbol}* (${b.companyName || b.symbol}) [⭐⭐⭐]\n`;
-        msg += `  Buy Upto: ₹${b.level || '-'} | *CMP: ₹${b.currentCMP}*\n`;
-        msg += `  Source: _${b.source || 'Advisory'}_\n\n`;
-      });
-      if (mediumConvictionBuys.length > 8) msg += `_...and ${mediumConvictionBuys.length - 8} more calls._\n`;
-      msg += `━━━━━━━━━━━━━━━━━━━━━━\n🕒 _${new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' })}_`;
+      if (buys.length > 15) msg += `_+${buys.length - 15} more buys_\n`;
+      msg += `🕒 ${nowStr} IST`;
 
       const res = await sendRawTelegramMessage(dest.targetChatId, msg, dest.threadId);
       if (res.success) totalDispatched++;
@@ -290,13 +269,12 @@ async function dispatchGroupedTradeAlerts(alerts, domain = 'stocks') {
     totalAlertsGrouped: alerts.length,
     batchesSent: totalDispatched,
     exitsCount: exits.length,
-    highConvictionCount: highConvictionBuys.length,
-    mediumConvictionCount: mediumConvictionBuys.length
+    buysCount: buys.length
   };
 }
 
 /**
- * Dispatch notification for a new or updated WhatsApp advisory (1st Priority Source of Truth)
+ * Dispatch concise notification for a new or updated WhatsApp advisory (1st Priority Source of Truth)
  */
 async function dispatchWhatsAppAdvisoryAlert(signal, domain = 'stocks') {
   if (!signal || !signal.symbol) return { success: false };
@@ -304,32 +282,23 @@ async function dispatchWhatsAppAdvisoryAlert(signal, domain = 'stocks') {
   const symbol = signal.symbol.toUpperCase();
   const action = (signal.action || '').toUpperCase();
   const rating = Number(signal.rating || 0);
-  const cmp = signal.currentCMP ? `₹${signal.currentCMP}` : 'Fetching...';
+  const cmp = signal.currentCMP ? `₹${signal.currentCMP}` : '-';
   const level = signal.entryPrice || signal.entryMax || signal.entryMin || signal.target1 || '-';
   const isExit = action.includes('SELL') || action.includes('EXIT');
+  const src = cleanMd(signal.source || 'SOIC 3yr Research');
 
-  let category = isExit ? 'sell_trades' : (rating >= 4 || signal.isSourceOfTruth ? 'high_conviction' : 'buy_trades');
+  const category = isExit ? 'sell_trades' : (rating >= 4 || signal.isSourceOfTruth ? 'high_conviction' : 'buy_trades');
   const dest = resolveDestination(domain, category);
   if (!dest.isConfigured) return { success: false, reason: 'NOT_CONFIGURED' };
 
   const badgeEmoji = isExit ? '🚨' : rating >= 4 ? '⭐' : '🟢';
-  let title = isExit ? `WHATSAPP EXIT ADVISORY: ${symbol}` : `NEW WHATSAPP ADVISORY: ${symbol}`;
-  if (signal.rawText && /rating\s+upgrade|upgraded\s+to/i.test(signal.rawText)) {
-    title = `⭐ WHATSAPP RATING / RANGE UPGRADE: ${symbol}`;
-  }
+  const note = signal.rawText ? cleanMd(signal.rawText).slice(0, 120) : '';
+  const targetLabel = isExit ? `Exit: ₹${level}` : `Buy ≤ ₹${level}`;
 
-  let text = `${badgeEmoji} *${title}*\n` +
-    `━━━━━━━━━━━━━━━━━━━━━━\n` +
-    `• *Stock*: *${symbol}* (${signal.companyName || symbol})\n` +
-    `• *Action*: *${action}*\n` +
-    `• *Advisory Level*: ₹${level}\n` +
-    `• *Live CMP*: ${cmp}\n` +
-    (rating ? `• *Star Rating*: ⭐ ${rating}\n` : '') +
-    (signal.sender ? `• *Advisor*: ${signal.sender.trim()}\n` : '') +
-    `• *Raw Advisory*:\n_${(signal.rawText || '').trim()}_\n` +
-    `━━━━━━━━━━━━━━━━━━━━━━\n` +
-    `👑 _1st Priority Source of Truth (SOIC Research)_\n` +
-    `🕒 _${new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' })}_`;
+  let text = `${badgeEmoji} *${symbol}* — *${action}*${rating ? ` (${rating}★)` : ''}\n` +
+    `${targetLabel} | CMP: ${cmp}\n` +
+    `Source: _${src}_` +
+    (note ? `\n_${note}_` : '');
 
   return await sendRawTelegramMessage(dest.targetChatId, text, dest.threadId);
 }

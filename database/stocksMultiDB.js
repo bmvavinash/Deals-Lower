@@ -11,10 +11,15 @@ const LOCAL_DB_PATH = path.join(__dirname, 'backups', 'stocks_local_db.json');
 let memoryDB = {
   signals: {},
   rawMessages: {},
+  deletedRawMessages: {},
   clarifications: {},
   insights: [],
   notifications: [],
   sheetSnapshots: {},
+  alertCooldowns: {},
+  stockIntel: {},
+  researchWebsites: {},
+  intelSeenEvents: {},
   whatsappScrapeStatus: {
     'SOIC 3yr Research': {
       groupName: 'SOIC 3yr Research',
@@ -127,21 +132,72 @@ function sortRawMessagesDesc(list) {
   });
 }
 
+function buildRawMessageDedupKey(m) {
+  const rawChat = String(m?.chatTitle || m?.source || '')
+    .toLowerCase()
+    .replace(/\(telegram fwd\)/gi, '')
+    .replace(/^(whatsapp|telegram fwd|telegram):\s*/i, '')
+    .trim();
+  const sender = String(m?.sender || '').toLowerCase().trim();
+  const normText = String(m?.text || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const ms = new Date(m?.timestamp || m?.storedAt || 0).getTime();
+  const minuteBucket = Number.isFinite(ms) && ms > 0 ? Math.floor(ms / 60000) : 'nodate';
+  return `${rawChat}|${sender}|${minuteBucket}|${normText}`;
+}
+
+function buildRawMessageLooseKey(m) {
+  const rawChat = String(m?.chatTitle || m?.source || '')
+    .toLowerCase()
+    .replace(/\(telegram fwd\)/gi, '')
+    .replace(/^(whatsapp|telegram fwd|telegram):\s*/i, '')
+    .trim();
+  const normText = String(m?.text || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  if (!normText || normText.length < 25) return null;
+  return `${rawChat}|${normText}`;
+}
+
+function pickRicherRawMessage(existing, candidate) {
+  const score = (item) => {
+    let s = 0;
+    if (String(item?.id || '').startsWith('WA_MSG_')) s += 4;
+    if (item?.isTradeSignal) s += 3;
+    if (Array.isArray(item?.matchedSymbols) && item.matchedSymbols.length > 0) s += 2;
+    if (item?.header) s += 1;
+    return s;
+  };
+  return score(candidate) > score(existing) ? candidate : existing;
+}
+
 /**
  * Save raw inbound message for permanent audit trail (deduplicated to avoid redundant writes)
  */
 async function saveRawMessage(msgData) {
-  const id = msgData.id || `MSG_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
-  const existing = memoryDB.rawMessages ? memoryDB.rawMessages[id] : null;
-  const nextTimestamp = msgData.timestamp || existing?.timestamp || new Date().toISOString();
+  if (!memoryDB.rawMessages) memoryDB.rawMessages = {};
+  const nextTimestamp = msgData.timestamp || new Date().toISOString();
+  const candidate = { ...msgData, timestamp: nextTimestamp };
+  const dedupKey = buildRawMessageDedupKey(candidate);
+
+  // Check by exact ID OR by canonical dedup key so locale variations never create duplicate records
+  let id = msgData.id || `MSG_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
+  if (isDeletedRawMessage({ ...candidate, id })) {
+    return null;
+  }
+  let existing = memoryDB.rawMessages[id] || null;
+
+  if (!existing) {
+    const matchedEntry = Object.values(memoryDB.rawMessages).find(item => item && buildRawMessageDedupKey(item) === dedupKey);
+    if (matchedEntry) {
+      id = matchedEntry.id;
+      existing = matchedEntry;
+    }
+  }
 
   // Skip redundant disk/Firebase writes when deterministic message payload hasn't changed
   if (
     existing &&
     existing.text === msgData.text &&
-    existing.header === msgData.header &&
-    existing.timestamp === nextTimestamp &&
-    JSON.stringify(existing.matchedSymbols || []) === JSON.stringify(msgData.matchedSymbols || [])
+    (existing.matchedSymbols || []).join(',') === (msgData.matchedSymbols || []).join(',') &&
+    Boolean(existing.isTradeSignal) === Boolean(msgData.isTradeSignal)
   ) {
     return existing;
   }
@@ -150,18 +206,17 @@ async function saveRawMessage(msgData) {
     ...(existing || {}),
     ...msgData,
     id,
-    timestamp: nextTimestamp,
+    timestamp: existing?.timestamp || nextTimestamp,
     storedAt: existing?.storedAt || new Date().toISOString(),
     updatedAt: new Date().toISOString()
   };
 
-  if (!memoryDB.rawMessages) memoryDB.rawMessages = {};
   memoryDB.rawMessages[id] = record;
 
-  // Prune memory cache to latest 200 raw messages
+  // Prune memory cache to latest 500 unique raw messages
   const allRaw = Object.values(memoryDB.rawMessages);
-  if (allRaw.length > 200) {
-    const kept = sortRawMessagesDesc(allRaw).slice(0, 200);
+  if (allRaw.length > 500) {
+    const kept = sortRawMessagesDesc(allRaw).slice(0, 500);
     memoryDB.rawMessages = {};
     for (const item of kept) {
       memoryDB.rawMessages[item.id] = item;
@@ -182,16 +237,45 @@ async function saveRawMessage(msgData) {
   return record;
 }
 
+function normalizeFuzzyWaText(text) {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/https?:\/\/\S+/g, u => u.split('?')[0])
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function isDeletedRawMessage(msgOrId) {
+  const map = memoryDB.deletedRawMessages || {};
+  if (typeof msgOrId === 'string') {
+    return Boolean(map[msgOrId]);
+  }
+  if (!msgOrId) return false;
+  if (msgOrId.id && map[msgOrId.id]) return true;
+  if (msgOrId.text) {
+    const sigKey = `SIGTXT_${normalizeFuzzyWaText(msgOrId.text).slice(0, 120)}`;
+    const exactEntry = map[sigKey];
+    if (exactEntry && exactEntry.chatTitle === (msgOrId.chatTitle || msgOrId.source || '') && exactEntry.timestamp === msgOrId.timestamp) {
+      return true;
+    }
+    if (msgOrId.id && String(msgOrId.id).startsWith('SIG_ARCHIVE_') && map[msgOrId.id]) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Fetch raw inbound messages sorted strictly descending by timestamp (latest first).
- * Filters out legacy random MSG_* duplicates when deterministic WA_MSG_* records exist.
+ * Strictly deduplicates locale/header variants & re-scrapes using canonical normalized keys.
  */
-async function getRawMessages(limit = 60, sourceFilter = null) {
+async function getRawMessages(limit = 300, sourceFilter = null) {
   const fb = getFirebaseDB();
   if (fb) {
     try {
       const snap = await safeFirebaseRead(
-        fb.ref('stocks/raw_messages').orderByChild('timestamp').limitToLast(Math.max(limit * 2, 160)).once('value'),
+        fb.ref('stocks/raw_messages').orderByChild('timestamp').limitToLast(Math.max(limit * 2, 400)).once('value'),
         2500
       );
       const val = snap ? snap.val() : null;
@@ -203,25 +287,356 @@ async function getRawMessages(limit = 60, sourceFilter = null) {
     }
   }
 
-  let list = Object.values(memoryDB.rawMessages || {});
-  // Deduplicate messages with identical text and timestamp
-  const seenMsgKeys = new Set();
-  list = list.filter(m => {
-    if (!m || !m.text) return false;
-    const key = `${m.timestamp || ''}_${m.text.trim().slice(0, 50)}`;
-    if (seenMsgKeys.has(key)) return false;
-    seenMsgKeys.add(key);
-    return true;
-  });
+  let list = Object.values(memoryDB.rawMessages || {}).filter(m => !isDeletedRawMessage(m));
+  // Remove accidental shopping deals leak from Deals Global
+  list = list.filter(m => !/deals global|dealshubglobal/i.test(m.source || m.chatTitle || ''));
+
+  const dedupedByKey = new Map();
+  for (const m of list) {
+    if (!m || !m.text) continue;
+    const key = buildRawMessageDedupKey(m);
+    const prev = dedupedByKey.get(key);
+    dedupedByKey.set(key, prev ? pickRicherRawMessage(prev, m) : m);
+  }
+
+  list = Array.from(dedupedByKey.values());
 
   if (sourceFilter) {
     const q = sourceFilter.toLowerCase();
     list = list.filter(m =>
       (m.source && m.source.toLowerCase().includes(q)) ||
-      (m.sourceType && m.sourceType.toLowerCase().includes(q))
+      (m.sourceType && m.sourceType.toLowerCase().includes(q)) ||
+      (q === 'whatsapp' && (m.sourceType === 'telegram_forward' || (m.source || '').toLowerCase().includes('telegram fwd') || (m.source || '').toLowerCase().includes('via telegram')))
     );
   }
   return sortRawMessagesDesc(list).slice(0, limit);
+}
+
+/**
+ * Purge duplicate WhatsApp / rawMessages permanently from memoryDB, local JSON backup & Firebase RTDB.
+ * Reads full Firebase stocks/raw_messages node so legacy MSG_* duplicates & Deals Global leaks are purged cleanly.
+ */
+async function purgeDuplicateRawMessages() {
+  if (!memoryDB.rawMessages) memoryDB.rawMessages = {};
+  if (!memoryDB.deletedRawMessages) memoryDB.deletedRawMessages = {};
+
+  const fb = getFirebaseDB();
+  let combinedMap = { ...(memoryDB.rawMessages || {}) };
+  let totalFetched = Object.keys(combinedMap).length;
+
+  if (fb) {
+    try {
+      const snap = await safeFirebaseRead(fb.ref('stocks/raw_messages').once('value'), 10000);
+      const val = snap ? snap.val() : null;
+      if (val && typeof val === 'object') {
+        combinedMap = { ...val, ...combinedMap };
+        totalFetched = Object.keys(combinedMap).length;
+      }
+    } catch (e) {
+      logger.warn('Could not fetch full raw_messages from Firebase during purge, using memory cache:', { error: e.message });
+    }
+  }
+
+  const allEntries = Object.values(combinedMap);
+  const keptByKey = new Map();
+  const keptByLooseGroup = new Map();
+  const duplicateIds = [];
+
+  // Process WA_MSG_/TG_FWD_ & newest first
+  const sorted = sortRawMessagesDesc([...allEntries]);
+  for (const m of sorted) {
+    if (!m || !m.text || isDeletedRawMessage(m)) {
+      if (m?.id) duplicateIds.push(m.id);
+      continue;
+    }
+    if (/deals global|dealshubglobal/i.test(m.source || m.chatTitle || '')) {
+      if (m?.id) duplicateIds.push(m.id);
+      continue;
+    }
+
+    const key = buildRawMessageDedupKey(m);
+    const loose = buildRawMessageLooseKey(m);
+
+    if (keptByKey.has(key)) {
+      const prev = keptByKey.get(key);
+      const winner = pickRicherRawMessage(prev, m);
+      const loser = winner === prev ? m : prev;
+      keptByKey.set(key, winner);
+      if (loser?.id) duplicateIds.push(loser.id);
+      continue;
+    }
+
+    // Legacy MSG_* duplicates repeating the exact same text inside the same chat group across 3-min intervals
+    if (loose && keptByLooseGroup.has(loose)) {
+      const prev = keptByLooseGroup.get(loose);
+      const isEitherLegacy = String(prev?.id || '').startsWith('MSG_') || String(m?.id || '').startsWith('MSG_');
+      if (isEitherLegacy) {
+        const winner = pickRicherRawMessage(prev, m);
+        const loser = winner === prev ? m : prev;
+        if (winner !== prev) {
+          keptByKey.set(buildRawMessageDedupKey(winner), winner);
+          keptByLooseGroup.set(loose, winner);
+        }
+        if (loser?.id) duplicateIds.push(loser.id);
+        continue;
+      }
+    }
+
+    keptByKey.set(key, m);
+    if (loose) keptByLooseGroup.set(loose, m);
+  }
+
+  const nextMap = {};
+  for (const winner of sortRawMessagesDesc(Array.from(keptByKey.values())).slice(0, 500)) {
+    nextMap[winner.id] = winner;
+  }
+  memoryDB.rawMessages = nextMap;
+  persistLocalDB();
+
+  if (fb && duplicateIds.length > 0) {
+    try {
+      const idsToDelete = Array.from(new Set(duplicateIds)).filter(dupId => dupId && !nextMap[dupId]);
+      // Batch Firebase RTDB null removals in chunks of 400 to avoid oversized writes
+      for (let i = 0; i < idsToDelete.length; i += 400) {
+        const chunk = idsToDelete.slice(i, i + 400);
+        const updates = {};
+        chunk.forEach(dupId => {
+          updates[`stocks/raw_messages/${dupId}`] = null;
+        });
+        await safeFirebaseWrite(fb.ref().update(updates), 8000);
+      }
+    } catch (fbErr) {
+      logger.warn('Firebase duplicate raw_messages purge warning:', { error: fbErr.message });
+    }
+  }
+
+  return {
+    beforeCount: totalFetched,
+    afterCount: Object.keys(nextMap).length,
+    removedCount: Math.max(0, totalFetched - Object.keys(nextMap).length)
+  };
+}
+
+/**
+ * Delete a single WhatsApp / raw message permanently (supports both rawMessages and SIG_ARCHIVE_* items)
+ */
+async function deleteRawMessage(id, meta = {}) {
+  if (!id || typeof id !== 'string') {
+    throw new Error('Message ID is required');
+  }
+  const cleanId = id.trim();
+  if (!memoryDB.rawMessages) memoryDB.rawMessages = {};
+  if (!memoryDB.deletedRawMessages) memoryDB.deletedRawMessages = {};
+
+  const existing = memoryDB.rawMessages[cleanId] || null;
+  if (existing) {
+    delete memoryDB.rawMessages[cleanId];
+  }
+
+  const tombstone = {
+    id: cleanId,
+    chatTitle: existing?.chatTitle || existing?.source || meta.chatTitle || '',
+    timestamp: existing?.timestamp || meta.timestamp || '',
+    deletedAt: new Date().toISOString()
+  };
+  memoryDB.deletedRawMessages[cleanId] = tombstone;
+
+  if (meta.text || existing?.text) {
+    const sigKey = `SIGTXT_${normalizeFuzzyWaText(meta.text || existing?.text).slice(0, 120)}`;
+    memoryDB.deletedRawMessages[sigKey] = tombstone;
+  }
+
+  // Prune tombstone log cleanly to last 1000
+  const tombKeys = Object.keys(memoryDB.deletedRawMessages);
+  if (tombKeys.length > 1000) {
+    tombKeys.slice(0, tombKeys.length - 1000).forEach(k => delete memoryDB.deletedRawMessages[k]);
+  }
+  persistLocalDB();
+
+  const fb = getFirebaseDB();
+  if (fb) {
+    try {
+      const updates = {
+        [`stocks/raw_messages/${cleanId}`]: null,
+        [`stocks/deleted_raw_messages/${cleanId}`]: tombstone
+      };
+      await safeFirebaseWrite(fb.ref().update(updates), 6000);
+    } catch (fbErr) {
+      logger.warn('Firebase deleteRawMessage warning:', { error: fbErr.message });
+    }
+  }
+
+  return { id: cleanId, deleted: true };
+}
+
+/**
+ * Delete multiple WhatsApp / raw messages in one batch
+ */
+async function deleteRawMessagesBulk(items = []) {
+  if (!Array.isArray(items) || items.length === 0) {
+    return { deletedCount: 0, deletedIds: [] };
+  }
+  if (!memoryDB.rawMessages) memoryDB.rawMessages = {};
+  if (!memoryDB.deletedRawMessages) memoryDB.deletedRawMessages = {};
+
+  const updates = {};
+  const deletedIds = [];
+
+  for (const item of items) {
+    const cleanId = typeof item === 'string' ? item.trim() : String(item?.id || '').trim();
+    if (!cleanId) continue;
+    const existing = memoryDB.rawMessages[cleanId] || null;
+    if (existing) delete memoryDB.rawMessages[cleanId];
+
+    const tombstone = {
+      id: cleanId,
+      chatTitle: existing?.chatTitle || existing?.source || item?.chatTitle || '',
+      timestamp: existing?.timestamp || item?.timestamp || '',
+      deletedAt: new Date().toISOString()
+    };
+    memoryDB.deletedRawMessages[cleanId] = tombstone;
+    updates[`stocks/raw_messages/${cleanId}`] = null;
+    updates[`stocks/deleted_raw_messages/${cleanId}`] = tombstone;
+    deletedIds.push(cleanId);
+  }
+
+  persistLocalDB();
+
+  const fb = getFirebaseDB();
+  if (fb && Object.keys(updates).length > 0) {
+    try {
+      const keys = Object.keys(updates);
+      for (let i = 0; i < keys.length; i += 400) {
+        const chunkUpdates = {};
+        keys.slice(i, i + 400).forEach(k => { chunkUpdates[k] = updates[k]; });
+        await safeFirebaseWrite(fb.ref().update(chunkUpdates), 8000);
+      }
+    } catch (fbErr) {
+      logger.warn('Firebase deleteRawMessagesBulk warning:', { error: fbErr.message });
+    }
+  }
+
+  return { deletedCount: deletedIds.length, deletedIds };
+}
+
+/**
+ * Scan WhatsApp messages (rawMessages + archived signals) to suggest duplicates & non-advisory noise for cleanup
+ */
+async function findWhatsAppDuplicatesAndNoise() {
+  const rawList = await getRawMessages(500, 'whatsapp');
+  const existingTexts = new Set(rawList.map(m => normalizeFuzzyWaText(m.text)));
+  const allSigs = await getAllSignals().catch(() => []);
+  const combined = [...rawList];
+
+  for (const s of allSigs) {
+    const src = (s.source || '').toLowerCase();
+    if (!src.includes('whatsapp') || !s.rawText) continue;
+    const archiveId = `SIG_ARCHIVE_${s.id}`;
+    if (isDeletedRawMessage(archiveId)) continue;
+    const norm = normalizeFuzzyWaText(s.rawText);
+    if (!norm || existingTexts.has(norm)) continue;
+    existingTexts.add(norm);
+    combined.push({
+      id: archiveId,
+      chatTitle: s.whatsappGroup === 'Watchlist' || src.includes('watchlist') ? 'Watchlist model' : 'SOIC 3yr Research',
+      source: s.source,
+      sender: s.sender || 'Archive',
+      text: s.rawText,
+      timestamp: s.timestamp || s.updatedAt || new Date().toISOString(),
+      isTradeSignal: true,
+      fromSignalArchive: true
+    });
+  }
+
+  const normalizedCombined = combined.map(m => ({
+    ...m,
+    chatTitle: String(m.chatTitle || m.source || 'WhatsApp').replace(/^WhatsApp:\s*/i, '').trim() || 'WhatsApp'
+  }));
+
+  // 1. Detect duplicate/cross-posted text groups
+  const byFuzzy = new Map();
+  for (const m of normalizedCombined) {
+    const k = normalizeFuzzyWaText(m.text);
+    if (!k) continue;
+    if (!byFuzzy.has(k)) byFuzzy.set(k, []);
+    byFuzzy.get(k).push(m);
+  }
+
+  const groupPriorityScore = (m) => {
+    let score = 0;
+    const chat = (m.chatTitle || '').toLowerCase();
+    if (chat.includes('soic') || chat.includes('watchlist')) score += 10;
+    if (String(m.id || '').startsWith('WA_MSG_')) score += 5;
+    if (m.isTradeSignal) score += 3;
+    if (!m.fromSignalArchive) score += 2;
+    return score;
+  };
+
+  const duplicateGroups = [];
+  const dupSuggestedIds = new Set();
+
+  for (const [normKey, items] of byFuzzy.entries()) {
+    if (items.length < 2) continue;
+    const sorted = [...items].sort((a, b) => {
+      const pDiff = groupPriorityScore(b) - groupPriorityScore(a);
+      if (pDiff !== 0) return pDiff;
+      return (new Date(b.timestamp || 0).getTime() || 0) - (new Date(a.timestamp || 0).getTime() || 0);
+    });
+    const keep = sorted[0];
+    const remove = sorted.slice(1);
+    remove.forEach(r => dupSuggestedIds.add(r.id));
+    duplicateGroups.push({
+      key: normKey.slice(0, 80),
+      count: items.length,
+      keep: {
+        id: keep.id,
+        chatTitle: keep.chatTitle,
+        sender: keep.sender || keep.chatTitle,
+        timestamp: keep.timestamp,
+        preview: (keep.text || '').slice(0, 110)
+      },
+      duplicates: remove.map(r => ({
+        id: r.id,
+        chatTitle: r.chatTitle,
+        sender: r.sender || r.chatTitle,
+        timestamp: r.timestamp,
+        preview: (r.text || '').slice(0, 110),
+        reason: r.chatTitle !== keep.chatTitle
+          ? `Cross-posted duplicate (already in ${keep.chatTitle})`
+          : (String(r.id || '').startsWith('MSG_') ? 'Legacy repeated scraper record' : 'Repeated identical message')
+      }))
+    });
+  }
+
+  // 2. Detect personal chat / wrong non-advisory noise (not already in dupSuggestedIds)
+  const noiseSuggestions = normalizedCombined
+    .filter(m => !dupSuggestedIds.has(m.id))
+    .filter(m => {
+      const chat = (m.chatTitle || '').toLowerCase();
+      const txt = (m.text || '').trim();
+      const isPersonalChat = chat === 'avinash' || (!chat.includes('soic') && !chat.includes('watchlist') && !chat.includes('telegram'));
+      const isShortNonSignal = !m.isTradeSignal && (txt.length < 35 || /^(ok|hi|hello|photo|video|sticker|yes|no|thanks|thx)\b/i.test(txt));
+      return (isPersonalChat && !m.isTradeSignal) || isShortNonSignal;
+    })
+    .map(m => ({
+      id: m.id,
+      chatTitle: m.chatTitle,
+      sender: m.sender || m.chatTitle,
+      timestamp: m.timestamp,
+      preview: (m.text || '').slice(0, 110),
+      reason: (m.chatTitle || '').toLowerCase() === 'avinash'
+        ? 'Personal chat message ("Avinash") — not a research group'
+        : 'Short / non-advisory chatter'
+    }));
+
+  const totalDuplicateCopies = duplicateGroups.reduce((s, g) => s + g.duplicates.length, 0);
+  return {
+    totalScanned: normalizedCombined.length,
+    duplicateGroups,
+    totalDuplicateCopies,
+    noiseSuggestions,
+    totalSuggestedDeletions: totalDuplicateCopies + noiseSuggestions.length
+  };
 }
 
 /**
@@ -467,9 +882,10 @@ function getWhatsAppStockStates(signals) {
 function getDeterministicSignalId(sig) {
   const sym = (sig.symbol || '').toUpperCase().trim().replace(/[^A-Z0-9_-]/g, '');
   const src = (sig.source || '').toLowerCase();
+  const waGrp = (sig.whatsappGroup || '').toLowerCase();
   const grp = (sig.whatsappGroup || sig.sourceGroup || '').toLowerCase();
 
-  if (src.includes('whatsapp') || grp) {
+  if (src.includes('whatsapp') || waGrp || grp === 'soic' || (grp === 'watchlist' && !src.includes('google sheet'))) {
     if (grp === 'watchlist' || src.includes('watchlist model') || src.includes('wa_watchlist')) {
       return `WA_WATCHLIST_${sym}`;
     }
@@ -510,7 +926,8 @@ async function saveSignals(signals) {
     // If incoming message from WhatsApp is an EXIT, immediately expire ALL existing BUY signals for this symbol
     if (isIncomingWA && isIncomingExit) {
       Object.values(memoryDB.signals || {}).forEach(existing => {
-        if (existing.symbol?.toUpperCase() === sym && (existing.action === 'BUY' || existing.action === 'ACCUMULATE')) {
+        const exAct = (existing.action || '').toUpperCase();
+        if (existing.symbol?.toUpperCase() === sym && (exAct === 'BUY' || exAct === 'ACCUMULATE' || exAct === 'REINITIATE')) {
           existing.isExpired = true;
           existing.status = 'EXPIRED';
           existing.statusReason = `Buy expired: WhatsApp exit call issued (${sig.action} @ ₹${sig.entryPrice || sig.target1 || 'market'}) unless reinitiated in WhatsApp`;
@@ -603,6 +1020,7 @@ async function saveSignals(signals) {
       lastStatusChangedAt: isStateChanged ? new Date().toISOString() : (existing ? existing.lastStatusChangedAt : null),
       statusChanged: isStateChanged,
       lastNotifiedStatus: sig.lastNotifiedStatus || (existing ? existing.lastNotifiedStatus : null),
+      lastNotifiedZone: sig.lastNotifiedZone || (existing ? existing.lastNotifiedZone : null),
       lastNotifiedAt: sig.lastNotifiedAt || (existing ? existing.lastNotifiedAt : null),
       lastNotifiedMsgHash: sig.lastNotifiedMsgHash || (existing ? existing.lastNotifiedMsgHash : null),
       lastCrossedAt,
@@ -701,6 +1119,7 @@ function isBogusTicker(sym) {
   if (s.length < 2 || s.length > 15 || s.includes(' ')) return true;
   if (s === 'NA' || s === 'N/A' || s.startsWith('#N/A')) return true;
   if (s.startsWith('WHEREWEEXPECT') || s.startsWith('MAXQTY') || s === 'FAST' || s === 'NOW' || s === 'MAXQUANTITY') return true;
+  if (['STOCLTOSELL', 'STOCKSTOSELL', 'STOCKTOSELL', 'SHARESTOSELL', 'STOCKSTOBUY', 'INDIAN', 'WATCHLISTALERT'].includes(s)) return true;
   return false;
 }
 
@@ -765,6 +1184,12 @@ async function getAllSignals(filters = {}) {
     return true;
   });
 
+  // Register valid catalog stocks for dynamic subset symbol matching across WhatsApp & Telegram parsers
+  try {
+    const { registerKnownStocks } = require('../services/marketQuoteService');
+    registerKnownStocks(signalsList);
+  } catch (_) {}
+
   // Compute real-time WhatsApp state per symbol (Exit vs. Reinitiate)
   const waStockStates = getWhatsAppStockStates(signalsList);
 
@@ -786,8 +1211,9 @@ async function getAllSignals(filters = {}) {
     const waState = waStockStates.get(sym);
     if (waState) {
       if (waState.isExpired) {
-        // Once WhatsApp issues an exit, ALL BUY calls for this stock are expired unless reinitiated in WhatsApp
-        if (s.action === 'BUY' || s.action === 'ACCUMULATE') {
+        // Once WhatsApp issues an exit, ALL BUY / REINITIATE calls for this stock are expired unless reinitiated in WhatsApp
+        const sAct = (s.action || '').toUpperCase();
+        if (sAct === 'BUY' || sAct === 'ACCUMULATE' || sAct === 'REINITIATE') {
           if (!isExpired || status !== 'EXPIRED') {
             isExpired = true;
             status = 'EXPIRED';
@@ -1282,14 +1708,51 @@ async function getNotifications(limit = 50) {
 }
 
 /**
- * Persistent Alert Cooldowns (survives process restarts & deployments)
+ * Persistent Alert Cooldowns (survives process restarts, Render & Local PC sync via Firebase)
  * Default 12 hours cooldown per symbol_condition to eliminate notification noise
  */
+let lastCooldownSyncMs = 0;
+
+function sanitizeCooldownKey(key = '') {
+  return String(key || '').replace(/[.$#\[\]\/]/g, '_');
+}
+
+async function syncAlertCooldownsFromFirebase(force = false) {
+  const now = Date.now();
+  if (!force && now - lastCooldownSyncMs < 45000) {
+    return memoryDB.alertCooldowns || {};
+  }
+  const fb = getFirebaseDB();
+  if (!fb) return memoryDB.alertCooldowns || {};
+
+  lastCooldownSyncMs = now;
+  try {
+    const snap = await safeFirebaseRead(fb.ref('stocks/alert_cooldowns').once('value'), 2000);
+    const val = snap ? snap.val() : null;
+    if (val && typeof val === 'object') {
+      if (!memoryDB.alertCooldowns) memoryDB.alertCooldowns = {};
+      for (const [k, ts] of Object.entries(val)) {
+        const numTs = Number(ts) || 0;
+        if (numTs > (memoryDB.alertCooldowns[k] || 0)) {
+          memoryDB.alertCooldowns[k] = numTs;
+        }
+      }
+    }
+  } catch (e) {
+    logger.debug('Could not sync alertCooldowns from Firebase:', { error: e.message });
+  }
+  return memoryDB.alertCooldowns || {};
+}
+
 function isAlertOnCooldown(cooldownKey, cooldownMs = 12 * 60 * 60 * 1000) {
   if (!memoryDB.alertCooldowns) {
     memoryDB.alertCooldowns = {};
   }
-  const lastSent = memoryDB.alertCooldowns[cooldownKey] || 0;
+  const safeKey = sanitizeCooldownKey(cooldownKey);
+  const lastSent = Math.max(
+    Number(memoryDB.alertCooldowns[cooldownKey] || 0),
+    Number(memoryDB.alertCooldowns[safeKey] || 0)
+  );
   return (Date.now() - lastSent) < cooldownMs;
 }
 
@@ -1297,14 +1760,319 @@ function recordAlertSent(cooldownKey) {
   if (!memoryDB.alertCooldowns) {
     memoryDB.alertCooldowns = {};
   }
-  memoryDB.alertCooldowns[cooldownKey] = Date.now();
+  const safeKey = sanitizeCooldownKey(cooldownKey);
+  const ts = Date.now();
+  memoryDB.alertCooldowns[cooldownKey] = ts;
+  memoryDB.alertCooldowns[safeKey] = ts;
   persistLocalDB();
+
+  const fb = getFirebaseDB();
+  if (fb) {
+    try {
+      fb.ref(`stocks/alert_cooldowns/${safeKey}`).set(ts).catch(() => {});
+    } catch (_) {}
+  }
+}
+
+const DEFAULT_RESEARCH_WEBSITES = [
+  {
+    id: 'site_screener',
+    name: 'Screener.in',
+    urlTemplate: 'https://www.screener.in/company/{SYMBOL}/consolidated/',
+    fallbackUrlTemplate: 'https://www.screener.in/company/{SYMBOL}/',
+    category: 'Fundamentals & Ratios',
+    description: 'M.Cap, P/E, ROE, ROCE, Quarterly Sales/Profit progression, Shareholding & Pros/Cons',
+    scraperType: 'screener',
+    builtIn: true,
+    enabled: true
+  },
+  {
+    id: 'site_tijori',
+    name: 'Tijori Finance',
+    urlTemplate: 'https://www.tijorifinance.com/company/{SLUG}/',
+    category: 'Operational & Revenue Mix (Zerodha)',
+    description: 'Segment revenue mix, operational metrics, market share & triggers',
+    scraperType: 'generic',
+    builtIn: true,
+    enabled: true
+  },
+  {
+    id: 'site_trendlyne',
+    name: 'Trendlyne',
+    urlTemplate: 'https://trendlyne.com/equity/{SYMBOL}/stock-analysis/',
+    category: 'DVM Scores & Analyst Forecasts',
+    description: 'Durability, Valuation, Momentum scores, shareholding shifts & events',
+    scraperType: 'generic',
+    builtIn: true,
+    enabled: true
+  },
+  {
+    id: 'site_tickertape',
+    name: 'Tickertape',
+    urlTemplate: 'https://www.tickertape.in/stocks/{SLUG}',
+    category: 'Valuation & Forecasts',
+    description: 'Analyst forecasts, peer comparison, checklists & corporate actions',
+    scraperType: 'generic',
+    builtIn: true,
+    enabled: true
+  },
+  {
+    id: 'site_corp_news',
+    name: 'Corporate Filings & News (M&A / Transitions)',
+    urlTemplate: 'https://news.google.com/rss/search?q={QUERY}+acquisition+OR+merger+OR+CEO+OR+CFO+OR+order+OR+results+stock&hl=en-IN&gl=IN&ceid=IN:en',
+    category: 'Transitions & Acquisitions',
+    description: 'Real-time acquisitions, buyouts, CEO/CFO transitions, order wins & corporate actions',
+    scraperType: 'news_rss',
+    builtIn: true,
+    enabled: true
+  },
+  {
+    id: 'site_nse',
+    name: 'NSE India / MarketsMojo',
+    urlTemplate: 'https://www.nseindia.com/get-quotes/equity?symbol={SYMBOL}',
+    category: 'Exchange Filings & Internal View',
+    description: 'Official NSE corporate announcements, board meetings & price bands',
+    scraperType: 'generic',
+    builtIn: true,
+    enabled: true
+  }
+];
+
+function stripUndefinedDeep(obj) {
+  if (Array.isArray(obj)) {
+    return obj.map(stripUndefinedDeep).filter(v => v !== undefined);
+  }
+  if (obj && typeof obj === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(obj)) {
+      if (v === undefined) continue;
+      out[k] = stripUndefinedDeep(v);
+    }
+    return out;
+  }
+  return obj;
+}
+
+function ensureDefaultResearchWebsites() {
+  if (!memoryDB.researchWebsites || typeof memoryDB.researchWebsites !== 'object') {
+    memoryDB.researchWebsites = {};
+  }
+  let seeded = false;
+  for (const defSite of DEFAULT_RESEARCH_WEBSITES) {
+    if (!memoryDB.researchWebsites[defSite.id]) {
+      memoryDB.researchWebsites[defSite.id] = {
+        ...defSite,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        lastScrapedAt: null
+      };
+      seeded = true;
+    }
+  }
+  if (seeded) persistLocalDB();
+  return memoryDB.researchWebsites;
+}
+
+async function getResearchWebsites() {
+  ensureDefaultResearchWebsites();
+  const fb = getFirebaseDB();
+  if (fb) {
+    try {
+      const snap = await safeFirebaseRead(fb.ref('stocks/research_websites').once('value'), 2000);
+      const val = snap ? snap.val() : null;
+      if (val && typeof val === 'object') {
+        memoryDB.researchWebsites = { ...memoryDB.researchWebsites, ...val };
+        persistLocalDB();
+      } else {
+        fb.ref('stocks/research_websites').set(stripUndefinedDeep(memoryDB.researchWebsites)).catch(() => {});
+      }
+    } catch (e) {
+      logger.debug('Could not read research_websites from Firebase, returning cache:', { error: e.message });
+    }
+  }
+  return Object.values(memoryDB.researchWebsites).sort((a, b) => {
+    if (Boolean(a.builtIn) !== Boolean(b.builtIn)) return a.builtIn ? -1 : 1;
+    return String(a.name || '').localeCompare(String(b.name || ''));
+  });
+}
+
+async function saveResearchWebsite(siteInput = {}) {
+  ensureDefaultResearchWebsites();
+  const name = String(siteInput.name || '').trim();
+  const urlTemplate = String(siteInput.urlTemplate || siteInput.url || '').trim();
+  if (!name || !urlTemplate) {
+    throw new Error('Website name and URL template are required');
+  }
+  if (!/^https?:\/\//i.test(urlTemplate)) {
+    throw new Error('Website URL template must start with http:// or https://');
+  }
+
+  const rawId = siteInput.id || `site_custom_${name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 32)}_${Date.now().toString(36)}`;
+  const id = sanitizeCooldownKey(rawId);
+  const existing = memoryDB.researchWebsites[id] || {};
+  const record = stripUndefinedDeep({
+    ...existing,
+    id,
+    name,
+    urlTemplate,
+    fallbackUrlTemplate: siteInput.fallbackUrlTemplate || existing.fallbackUrlTemplate || null,
+    category: String(siteInput.category || existing.category || 'Custom Research').trim(),
+    description: String(siteInput.description || existing.description || 'User-configured stock research website').trim(),
+    scraperType: siteInput.scraperType || existing.scraperType || (/rss|news\.google/i.test(urlTemplate) ? 'news_rss' : 'generic'),
+    builtIn: Boolean(existing.builtIn),
+    enabled: siteInput.enabled !== undefined ? Boolean(siteInput.enabled) : (existing.enabled !== undefined ? Boolean(existing.enabled) : true),
+    lastScrapedAt: siteInput.lastScrapedAt || existing.lastScrapedAt || null,
+    createdAt: existing.createdAt || new Date().toISOString(),
+    updatedAt: new Date().toISOString()
+  });
+
+  memoryDB.researchWebsites[id] = record;
+  persistLocalDB();
+
+  const fb = getFirebaseDB();
+  if (fb) {
+    await safeFirebaseWrite(fb.ref(`stocks/research_websites/${id}`).set(record), 3500).catch(err => {
+      logger.warn('Failed syncing research website to Firebase:', { error: err.message });
+    });
+  }
+  return record;
+}
+
+async function deleteResearchWebsite(id) {
+  ensureDefaultResearchWebsites();
+  const safeId = sanitizeCooldownKey(id);
+  const existing = memoryDB.researchWebsites[safeId];
+  if (!existing) return { deleted: false, reason: 'NOT_FOUND' };
+  if (existing.builtIn) {
+    throw new Error('Built-in research websites cannot be deleted; disable them instead.');
+  }
+
+  delete memoryDB.researchWebsites[safeId];
+  persistLocalDB();
+  const fb = getFirebaseDB();
+  if (fb) {
+    await safeFirebaseWrite(fb.ref(`stocks/research_websites/${safeId}`).remove(), 3500).catch(() => {});
+  }
+  return { deleted: true, id: safeId };
+}
+
+async function getAllStockIntel() {
+  if (!memoryDB.stockIntel || typeof memoryDB.stockIntel !== 'object') {
+    memoryDB.stockIntel = {};
+  }
+  const fb = getFirebaseDB();
+  if (fb) {
+    try {
+      const snap = await safeFirebaseRead(fb.ref('stocks/stock_intel').once('value'), 3000);
+      const val = snap ? snap.val() : null;
+      if (val && typeof val === 'object') {
+        memoryDB.stockIntel = { ...memoryDB.stockIntel, ...val };
+        persistLocalDB();
+      }
+    } catch (e) {
+      logger.debug('Could not read stock_intel from Firebase, returning cache:', { error: e.message });
+    }
+  }
+  return memoryDB.stockIntel;
+}
+
+async function getStockIntel(symbol) {
+  const cleanSym = sanitizeCooldownKey(String(symbol || '').toUpperCase().trim());
+  if (!cleanSym) return null;
+  if (!memoryDB.stockIntel) memoryDB.stockIntel = {};
+  const fb = getFirebaseDB();
+  if (fb) {
+    try {
+      const snap = await safeFirebaseRead(fb.ref(`stocks/stock_intel/${cleanSym}`).once('value'), 2500);
+      const val = snap ? snap.val() : null;
+      if (val) {
+        memoryDB.stockIntel[cleanSym] = val;
+        persistLocalDB();
+        return val;
+      }
+    } catch (_) {}
+  }
+  return memoryDB.stockIntel[cleanSym] || null;
+}
+
+async function saveStockIntel(symbol, intelData) {
+  const cleanSym = sanitizeCooldownKey(String(symbol || '').toUpperCase().trim());
+  if (!cleanSym || !intelData) return null;
+  if (!memoryDB.stockIntel) memoryDB.stockIntel = {};
+
+  const record = stripUndefinedDeep({
+    ...intelData,
+    symbol: String(symbol || cleanSym).toUpperCase().trim(),
+    updatedAt: new Date().toISOString()
+  });
+
+  memoryDB.stockIntel[cleanSym] = record;
+  persistLocalDB();
+
+  const fb = getFirebaseDB();
+  if (fb) {
+    await safeFirebaseWrite(fb.ref(`stocks/stock_intel/${cleanSym}`).set(record), 4000).catch(err => {
+      logger.warn(`Failed syncing stock_intel for ${cleanSym} to Firebase:`, { error: err.message });
+    });
+  }
+  return record;
+}
+
+let lastSeenEventsSyncMs = 0;
+
+async function syncIntelSeenEventsFromFirebase(force = false) {
+  const now = Date.now();
+  if (!force && now - lastSeenEventsSyncMs < 45000) {
+    return memoryDB.intelSeenEvents || {};
+  }
+  if (!memoryDB.intelSeenEvents) memoryDB.intelSeenEvents = {};
+  const fb = getFirebaseDB();
+  if (!fb) return memoryDB.intelSeenEvents;
+  lastSeenEventsSyncMs = now;
+  try {
+    const snap = await safeFirebaseRead(fb.ref('stocks/intel_seen_events').once('value'), 2500);
+    const val = snap ? snap.val() : null;
+    if (val && typeof val === 'object') {
+      memoryDB.intelSeenEvents = { ...memoryDB.intelSeenEvents, ...val };
+    }
+  } catch (_) {}
+  return memoryDB.intelSeenEvents;
+}
+
+function isIntelEventNotified(eventHash) {
+  if (!memoryDB.intelSeenEvents) memoryDB.intelSeenEvents = {};
+  const safeKey = sanitizeCooldownKey(eventHash);
+  return Boolean(memoryDB.intelSeenEvents[safeKey]);
+}
+
+function recordIntelEventNotified(eventHash, meta = {}) {
+  if (!memoryDB.intelSeenEvents) memoryDB.intelSeenEvents = {};
+  const safeKey = sanitizeCooldownKey(eventHash);
+  const payload = stripUndefinedDeep({
+    ...meta,
+    eventHash: safeKey,
+    notifiedAt: new Date().toISOString()
+  });
+  memoryDB.intelSeenEvents[safeKey] = payload;
+  persistLocalDB();
+
+  const fb = getFirebaseDB();
+  if (fb) {
+    try {
+      fb.ref(`stocks/intel_seen_events/${safeKey}`).set(payload).catch(() => {});
+    } catch (_) {}
+  }
 }
 
 module.exports = {
   getSourcePriority,
   saveRawMessage,
   getRawMessages,
+  purgeDuplicateRawMessages,
+  deleteRawMessage,
+  deleteRawMessagesBulk,
+  findWhatsAppDuplicatesAndNoise,
+  isDeletedRawMessage,
   saveSheetSnapshots,
   getSheetSnapshots,
   saveWhatsAppScrapeStatus,
@@ -1318,8 +2086,19 @@ module.exports = {
   getBestInsights,
   saveNotification,
   getNotifications,
+  syncAlertCooldownsFromFirebase,
   isAlertOnCooldown,
   recordAlertSent,
+  DEFAULT_RESEARCH_WEBSITES,
+  getResearchWebsites,
+  saveResearchWebsite,
+  deleteResearchWebsite,
+  getAllStockIntel,
+  getStockIntel,
+  saveStockIntel,
+  syncIntelSeenEventsFromFirebase,
+  isIntelEventNotified,
+  recordIntelEventNotified,
   persistLocalDB,
   getFirebaseDB,
   getWhatsAppStockStates,

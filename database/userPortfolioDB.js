@@ -34,17 +34,18 @@ const DEFAULT_STRATEGY_SETTINGS = {
     star1: 10000,  // ₹10,000 for 1-star
     unrated: 25000 // ₹25,000 for unrated
   },
-  // Rigorous Mode: 2% to 3% dip buys, +5% surge sells for 3★, 4★, 5★ stocks
-  rigorousDipPercent: 2.5,        // 2% - 3% dip threshold for accumulation
-  rigorousProfitPercent: 5.0,     // 5% gain threshold for profit booking
+  // Rigorous Mode: price-tiered defaults (3% dip / 5% surge default for >= ₹1,000 stocks, scaled higher for low-priced stocks)
+  rigorousDipPercent: 3.0,        // Default 3% dip threshold for accumulation
+  rigorousProfitPercent: 5.0,     // Default 5% gain threshold for profit booking
+  usePriceScaledThresholds: true, // Scale percentage thresholds dynamically by share price tier in Rigorous Mode
   rigorousStarFilter: [3, 4, 5],  // Applicable to 3★, 4★, 5★ stocks
   
-  // Long-Term Mode: Focus on entry zone & deep value accumulation
+  // Long-Term Mode: Strict state-transition alerts (NON_BUY -> BUY_ZONE, NON_SELL -> SELL_ZONE)
   longTermDipPercent: 10.0,
   longTermProfitPercent: 25.0,
 
   // General thresholds (backwards compatible)
-  buyDipThresholdPercent: 2.5,
+  buyDipThresholdPercent: 3.0,
   sellProfitThresholdPercent: 5.0,
   sellOnAdvisoryExit: true,     // Inviolable: Alert sell on WhatsApp/Advisory SELL / EXIT regardless of mode
   notificationScope: 'ALL',     // 'ALL' | 'FAVORITES_AND_HOLDINGS' | 'FAVORITES_ONLY'
@@ -308,6 +309,9 @@ async function getUserPortfolio(userId = 'default_user', options = {}) {
       dematAccounts: [...DEFAULT_DEMAT_ACCOUNTS],
       strategySettings: { ...DEFAULT_STRATEGY_SETTINGS },
       holdings: [],
+      favorites: [],
+      excludedStocks: [],
+      lastZoneBySymbol: {},
       alertsHistory: [],
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString()
@@ -359,6 +363,14 @@ async function getUserPortfolio(userId = 'default_user', options = {}) {
 
   if (!Array.isArray(portfolio.favorites)) {
     portfolio.favorites = [];
+  }
+
+  if (!Array.isArray(portfolio.excludedStocks)) {
+    portfolio.excludedStocks = [];
+  }
+
+  if (!portfolio.lastZoneBySymbol || typeof portfolio.lastZoneBySymbol !== 'object') {
+    portfolio.lastZoneBySymbol = {};
   }
 
   return portfolio;
@@ -738,7 +750,7 @@ async function recordUserAlert(userId, alertRecord) {
     cmp: Number(alertRecord.cmp) || 0,
     weightedAvgBuyPrice: Number(alertRecord.weightedAvgBuyPrice) || 0,
     pnlPercent: Number(alertRecord.pnlPercent) || 0,
-    deliveredVia: alertRecord.deliveredVia || 'channel_mention',
+    deliveredVia: alertRecord.deliveredVia || 'personal_dm',
     sentAt: new Date().toISOString()
   });
 
@@ -747,6 +759,58 @@ async function recordUserAlert(userId, alertRecord) {
     portfolio.alertsHistory = portfolio.alertsHistory.slice(0, 100);
   }
 
+  return saveUserPortfolio(userId, portfolio);
+}
+
+/**
+ * Atomically persist zone transition states and newly sent alert records in one DB write.
+ * Prevents repeated same-zone firing and eliminates 20x redundant Firebase writes per cycle.
+ */
+async function updateUserZoneStates(userId = 'default_user', zoneUpdates = {}, newAlertRecords = []) {
+  const hasZoneUpdates = zoneUpdates && Object.keys(zoneUpdates).length > 0;
+  const hasNewAlerts = Array.isArray(newAlertRecords) && newAlertRecords.length > 0;
+  if (!hasZoneUpdates && !hasNewAlerts) return null;
+
+  const portfolio = await getUserPortfolio(userId);
+  if (!portfolio.lastZoneBySymbol || typeof portfolio.lastZoneBySymbol !== 'object') {
+    portfolio.lastZoneBySymbol = {};
+  }
+
+  let changed = false;
+  if (hasZoneUpdates) {
+    for (const [key, nextState] of Object.entries(zoneUpdates)) {
+      const prev = portfolio.lastZoneBySymbol[key];
+      const nextZone = nextState?.zone || 'NEUTRAL';
+      const nextCmp = Number(nextState?.lastAlertCmp || 0);
+      if (!prev || prev.zone !== nextZone || (nextCmp > 0 && Number(prev.lastAlertCmp || 0) !== nextCmp)) {
+        portfolio.lastZoneBySymbol[key] = {
+          zone: nextZone,
+          lastAlertCmp: nextCmp > 0 ? nextCmp : Number(prev?.lastAlertCmp || 0),
+          updatedAt: nextState?.updatedAt || new Date().toISOString()
+        };
+        changed = true;
+      }
+    }
+  }
+
+  if (hasNewAlerts) {
+    if (!Array.isArray(portfolio.alertsHistory)) portfolio.alertsHistory = [];
+    const nowIso = new Date().toISOString();
+    const formatted = newAlertRecords.map((alertRecord, idx) => ({
+      id: `alt_${Date.now()}_${idx}`,
+      symbol: alertRecord.symbol || '',
+      alertType: alertRecord.alertType || '',
+      cmp: Number(alertRecord.cmp) || 0,
+      weightedAvgBuyPrice: Number(alertRecord.weightedAvgBuyPrice) || 0,
+      pnlPercent: Number(alertRecord.pnlPercent) || 0,
+      deliveredVia: alertRecord.deliveredVia || 'personal_dm',
+      sentAt: nowIso
+    }));
+    portfolio.alertsHistory = [...formatted, ...portfolio.alertsHistory].slice(0, 100);
+    changed = true;
+  }
+
+  if (!changed) return portfolio;
   return saveUserPortfolio(userId, portfolio);
 }
 
@@ -779,13 +843,18 @@ async function toggleUserFavorite(userId = 'default_user', symbol) {
   } else {
     portfolio.favorites.push(cleanSymbol);
     added = true;
+    // Keep favorites and excluded (de-starred/muted) mutually exclusive
+    if (Array.isArray(portfolio.excludedStocks)) {
+      portfolio.excludedStocks = portfolio.excludedStocks.filter(s => s !== cleanSymbol);
+    }
   }
 
   await saveUserPortfolio(userId, portfolio);
   return {
     symbol: cleanSymbol,
     isFavorite: added,
-    favorites: portfolio.favorites
+    favorites: portfolio.favorites,
+    excludedStocks: Array.isArray(portfolio.excludedStocks) ? portfolio.excludedStocks : []
   };
 }
 
@@ -803,9 +872,84 @@ async function setUserFavorites(userId = 'default_user', favorites = []) {
 
   const portfolio = await getUserPortfolio(userId);
   portfolio.favorites = uniqueFavorites;
+  if (Array.isArray(portfolio.excludedStocks) && uniqueFavorites.length > 0) {
+    const favSet = new Set(uniqueFavorites);
+    portfolio.excludedStocks = portfolio.excludedStocks.filter(s => !favSet.has(s));
+  }
   await saveUserPortfolio(userId, portfolio);
   return {
+    favorites: portfolio.favorites,
+    excludedStocks: Array.isArray(portfolio.excludedStocks) ? portfolio.excludedStocks : []
+  };
+}
+
+/**
+ * Get user de-starred / muted (excluded) stock symbols
+ */
+async function getUserExcludedStocks(userId = 'default_user') {
+  const portfolio = await getUserPortfolio(userId);
+  return Array.isArray(portfolio.excludedStocks) ? portfolio.excludedStocks : [];
+}
+
+/**
+ * Toggle de-starred / muted (excluded) status for a stock symbol
+ */
+async function toggleUserExcludedStock(userId = 'default_user', symbol) {
+  if (!symbol || typeof symbol !== 'string') {
+    throw new Error('Stock symbol is required');
+  }
+  const cleanSymbol = symbol.toUpperCase().trim();
+  const portfolio = await getUserPortfolio(userId);
+  if (!Array.isArray(portfolio.excludedStocks)) {
+    portfolio.excludedStocks = [];
+  }
+  if (!Array.isArray(portfolio.favorites)) {
+    portfolio.favorites = [];
+  }
+
+  const index = portfolio.excludedStocks.indexOf(cleanSymbol);
+  let excluded = false;
+  if (index > -1) {
+    portfolio.excludedStocks.splice(index, 1);
+    excluded = false;
+  } else {
+    portfolio.excludedStocks.push(cleanSymbol);
+    excluded = true;
+    // De-starring / muting automatically removes from starred favorites
+    portfolio.favorites = portfolio.favorites.filter(s => s !== cleanSymbol);
+  }
+
+  await saveUserPortfolio(userId, portfolio);
+  return {
+    symbol: cleanSymbol,
+    isExcluded: excluded,
+    excludedStocks: portfolio.excludedStocks,
     favorites: portfolio.favorites
+  };
+}
+
+/**
+ * Set full user excluded (de-starred / muted) stocks list
+ */
+async function setUserExcludedStocks(userId = 'default_user', excludedStocks = []) {
+  if (!Array.isArray(excludedStocks)) {
+    throw new Error('Excluded stocks must be an array of symbols');
+  }
+  const cleanExcluded = excludedStocks
+    .map(s => String(s || '').toUpperCase().trim())
+    .filter(Boolean);
+  const uniqueExcluded = Array.from(new Set(cleanExcluded));
+
+  const portfolio = await getUserPortfolio(userId);
+  portfolio.excludedStocks = uniqueExcluded;
+  if (Array.isArray(portfolio.favorites) && uniqueExcluded.length > 0) {
+    const excSet = new Set(uniqueExcluded);
+    portfolio.favorites = portfolio.favorites.filter(s => !excSet.has(s));
+  }
+  await saveUserPortfolio(userId, portfolio);
+  return {
+    excludedStocks: portfolio.excludedStocks,
+    favorites: Array.isArray(portfolio.favorites) ? portfolio.favorites : []
   };
 }
 
@@ -822,9 +966,13 @@ module.exports = {
   getTelegramChatIdForUsername,
   getAllUserPortfolios,
   recordUserAlert,
+  updateUserZoneStates,
   getUserFavorites,
   toggleUserFavorite,
   setUserFavorites,
+  getUserExcludedStocks,
+  toggleUserExcludedStock,
+  setUserExcludedStocks,
   setStockSaturation,
   ensureFirebaseInitialized,
   initRealtimeSync,

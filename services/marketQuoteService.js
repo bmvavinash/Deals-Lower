@@ -157,6 +157,45 @@ const COMPANY_TICKER_MAP = {
   'viyash': 'VIYASH',
   'windlas': 'WINDLAS',
   'windlas biotech': 'WINDLAS',
+
+  // Insurance, Jewellery, Real Estate, Infra & Listed Watchlist / Sheet Picks
+  'hdfc life': 'HDFCLIFE',
+  'hdfc life insurance': 'HDFCLIFE',
+  'hdfc life insurance company': 'HDFCLIFE',
+  'hdfclife': 'HDFCLIFE',
+  'senco': 'SENCO',
+  'senco gold': 'SENCO',
+  'senco gold limited': 'SENCO',
+  'prestige': 'PRESTIGE',
+  'prestige estates': 'PRESTIGE',
+  'prestige estates projects': 'PRESTIGE',
+  'jkil': 'JKIL',
+  'j kumar': 'JKIL',
+  'j kumar infraprojects': 'JKIL',
+  'blue jet': 'BLUEJET',
+  'blue jet healthcare': 'BLUEJET',
+  'fedfina': 'FEDFINA',
+  'fedbank': 'FEDFINA',
+  'fedbank financial': 'FEDFINA',
+  'goodluck': 'GOODLUCK',
+  'goodluck india': 'GOODLUCK',
+  'pennar': 'PENIND',
+  'pennar industries': 'PENIND',
+  'penind': 'PENIND',
+  'timetechno': 'TIMETECHNO',
+  'time techno': 'TIMETECHNO',
+  'time technoplast': 'TIMETECHNO',
+  'happy forging': 'HAPPYFORGE',
+  'happy forgings': 'HAPPYFORGE',
+  're kabel': 'RRKABEL',
+  'rr kabel': 'RRKABEL',
+  'shiram finance': 'SHRIRAMFIN',
+  'shriram finance': 'SHRIRAMFIN',
+  'jeena sikho': 'JSLL',
+  'jssl': 'JSLL',
+  'senoras pharma': 'SENORES',
+  'senores pharma': 'SENORES',
+  'senores': 'SENORES',
   
   // High volume stocks & bluechips
   'reliance': 'RELIANCE',
@@ -249,33 +288,182 @@ function hasTokenOverlap(queryName, targetName) {
   return qTokens.some(tok => tKey.includes(tok) || tCompact.includes(tok));
 }
 
+const MATCH_STOP_WORDS = new Set([
+  'ltd', 'limited', 'india', 'ind', 'corp', 'corporation', 'inc', 'co', 'company',
+  'and', 'the', 'of', 'private', 'pvt', 'llp'
+]);
+
+// Dynamic runtime catalog of known stocks (symbols + company names from signals & user portfolios)
+const knownStockCatalog = new Map(); // symbol -> Set<cleanedVariant>
+
+function addCatalogEntry(symbol, variantName) {
+  const sym = String(symbol || '').toUpperCase().trim();
+  if (!sym || sym.length < 2 || /^\d+$/.test(sym)) return;
+  if (!knownStockCatalog.has(sym)) {
+    knownStockCatalog.set(sym, new Set([cleanCompanyKey(sym)]));
+  }
+  const vClean = cleanCompanyKey(variantName);
+  if (vClean && vClean.length >= 2) {
+    knownStockCatalog.get(sym).add(vClean);
+  }
+}
+
+// Seed catalog from static alias map immediately on boot
+for (const [alias, sym] of Object.entries(COMPANY_TICKER_MAP)) {
+  addCatalogEntry(sym, alias);
+}
+
 /**
- * Normalizes user/advisor company text to standard NSE symbol.
- * Returns { symbol, isMapped, note }
+ * Register known stocks (e.g. from stocksMultiDB signals / userPortfolioDB holdings)
+ * so subset name matching automatically handles any stock in the user's universe.
  */
-function normalizeSymbol(rawName) {
+function registerKnownStocks(items = []) {
+  if (!Array.isArray(items)) return;
+  for (const item of items) {
+    if (!item || !item.symbol) continue;
+    addCatalogEntry(item.symbol, item.companyName || item.symbol);
+  }
+}
+
+function getSignificantTokens(cleanedStr) {
+  return (cleanedStr || '')
+    .split(' ')
+    .filter(t => t.length >= 2 && !MATCH_STOP_WORDS.has(t));
+}
+
+function tokenMatches(qTok, candTok, candCompact) {
+  if (qTok === candTok) return 2; // exact token match
+  if (qTok.length >= 4 && candTok.length >= 4 && (candTok.startsWith(qTok) || qTok.startsWith(candTok))) {
+    return 1.5; // strong prefix subset match (e.g. "micro" vs "microwave", "indust" vs "industrial")
+  }
+  if (qTok.length >= 3 && candCompact && candCompact.includes(qTok)) {
+    return 1.25; // compact ticker substring (e.g. "hdfc"+"life" inside "hdfclife")
+  }
+  return 0;
+}
+
+/**
+ * Normalizes user/advisor company text to standard NSE symbol using:
+ * 1. Exact alias or exact ticker match
+ * 2. Highest-specificity token subset match (e.g. "Hdfc life" -> HDFCLIFE over HDFCBANK)
+ * 3. Unique single-symbol subset fallback ("Prestige estates" -> PRESTIGE when no other PRESTIGE stock exists)
+ * Returns { symbol, isMapped, matchedAlias, matchType }
+ */
+function normalizeSymbol(rawName, extraCatalog = []) {
   if (!rawName) return { symbol: null, isMapped: false };
+  if (Array.isArray(extraCatalog) && extraCatalog.length > 0) {
+    registerKnownStocks(extraCatalog);
+  }
+
   const cleaned = cleanCompanyKey(rawName);
   if (!cleaned || cleaned.length < 2) {
     return { symbol: null, isMapped: false };
   }
 
-  if (COMPANY_TICKER_MAP[cleaned]) {
-    return { symbol: COMPANY_TICKER_MAP[cleaned], isMapped: true };
+  // Reject pure generic single keywords before doing fuzzy subset resolution
+  if (NON_STOCK_CANDIDATES.has(cleaned)) {
+    return { symbol: null, isMapped: false };
   }
 
-  // Check word-boundary phrase matches in dictionary (prevents 'below' matching 'bel')
-  const words = cleaned.split(' ');
-  for (const [key, sym] of Object.entries(COMPANY_TICKER_MAP)) {
-    const escKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const keyBoundaryRe = new RegExp(`(?:^|\\s)${escKey}(?:$|\\s)`);
-    if (keyBoundaryRe.test(cleaned)) {
-      return { symbol: sym, isMapped: true, matchedAlias: key };
+  // 1. Exact key match in dictionary
+  if (COMPANY_TICKER_MAP[cleaned]) {
+    return { symbol: COMPANY_TICKER_MAP[cleaned], isMapped: true, matchType: 'exact_map' };
+  }
+
+  // 2. Exact compact ticker match in dictionary or runtime catalog (e.g. "JKIL", "SENCO", "HDFCLIFE", "GVT&D")
+  const uppercaseDirect = rawName.trim().toUpperCase().replace(/[^A-Z0-9&-]/g, '');
+  if (uppercaseDirect.length >= 2 && knownStockCatalog.has(uppercaseDirect)) {
+    return { symbol: uppercaseDirect, isMapped: true, matchType: 'exact_ticker' };
+  }
+
+  // 3. Score all distinct symbols across knownStockCatalog + COMPANY_TICKER_MAP by specificity & subset match
+  const qTokens = getSignificantTokens(cleaned);
+  const qCompact = cleaned.replace(/\s+/g, '');
+
+  if (qTokens.length > 0) {
+    const scoresBySymbol = new Map(); // symbol -> { score, matchedCount, allQueryMatched, variant }
+
+    for (const [sym, variants] of knownStockCatalog.entries()) {
+      const symLower = cleanCompanyKey(sym);
+      const symCompact = symLower.replace(/\s+/g, '');
+      let bestForSym = null;
+
+      for (const variant of variants) {
+        const vTokens = getSignificantTokens(variant);
+        const vCompact = variant.replace(/\s+/g, '');
+
+        // Count how many distinct query tokens match this variant or symbol
+        let matchedQTokens = 0;
+        let tokenScore = 0;
+        for (const qt of qTokens) {
+          let bestTok = tokenMatches(qt, symCompact, symCompact);
+          for (const vt of vTokens) {
+            const sc = tokenMatches(qt, vt, vCompact);
+            if (sc > bestTok) bestTok = sc;
+          }
+          if (bestTok > 0) {
+            matchedQTokens++;
+            tokenScore += bestTok;
+          }
+        }
+
+        if (matchedQTokens === 0) continue;
+
+        const allQueryMatched = matchedQTokens === qTokens.length;
+        const allVariantMatched = vTokens.length > 0 && vTokens.every(vt =>
+          qTokens.some(qt => tokenMatches(qt, vt, qCompact) > 0)
+        );
+        const primaryMatch = tokenMatches(qTokens[0], vTokens[0] || symCompact, symCompact) > 0;
+
+        // Calculate composite score prioritizing:
+        // (a) all query tokens matched > partial subset
+        // (b) exact word matches over prefix/compact
+        // (c) compact/variant similarity (fewer extra unshared tokens)
+        let score = 0;
+        if (variant === cleaned) {
+          score = 1000;
+        } else if (allQueryMatched && allVariantMatched) {
+          score = 800 + tokenScore * 20;
+        } else if (allQueryMatched) {
+          const extraVariantToks = Math.max(0, vTokens.length - matchedQTokens);
+          score = 500 + tokenScore * 20 - extraVariantToks * 3;
+        } else if (primaryMatch && qTokens[0].length >= 4) {
+          // Subset fallback candidate (e.g. "Prestige estates" matching "PRESTIGE" where "estates" isn't in short ticker name)
+          score = 150 + tokenScore * 20 + (symCompact.startsWith(qTokens[0]) ? 15 : 0);
+        } else if (allVariantMatched && variant.length >= 4) {
+          score = 120 + tokenScore * 15;
+        }
+
+        if (score > 0 && (!bestForSym || score > bestForSym.score)) {
+          bestForSym = { symbol: sym, score, matchedQTokens, allQueryMatched, variant };
+        }
+      }
+
+      if (bestForSym) {
+        scoresBySymbol.set(sym, bestForSym);
+      }
     }
-    if (cleaned.length >= 4 && key.length > cleaned.length) {
-      const escClean = cleaned.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      if (new RegExp(`(?:^|\\s)${escClean}(?:$|\\s)`).test(key) && words.length >= 1) {
-        return { symbol: sym, isMapped: true, matchedAlias: key };
+
+    if (scoresBySymbol.size > 0) {
+      const ranked = Array.from(scoresBySymbol.values()).sort((a, b) => b.score - a.score);
+      const top = ranked[0];
+      const second = ranked[1] || null;
+
+      // Accept when:
+      // 1. All query tokens matched cleanly AND top strictly outranks any competing ticker
+      // 2. OR only ONE distinct symbol in the entire universe matched the subset ("no other related names present")
+      // 3. OR top clearly beat second on matched token count (e.g. HDFCLIFE 2/2 vs HDFCBANK 1/2)
+      const isUniqueRelatedMatch = ranked.length === 1 && top.score >= 150;
+      const isClearSubsetWinner = top.allQueryMatched && (!second || top.matchedQTokens > second.matchedQTokens || top.score >= second.score + 10);
+      const isDominantMultiTokenWinner = top.matchedQTokens >= 2 && (!second || top.matchedQTokens > second.matchedQTokens);
+
+      if (isClearSubsetWinner || isUniqueRelatedMatch || isDominantMultiTokenWinner) {
+        return {
+          symbol: top.symbol,
+          isMapped: true,
+          matchedAlias: top.variant,
+          matchType: isClearSubsetWinner ? 'subset_exact' : 'unique_subset'
+        };
       }
     }
   }
@@ -521,17 +709,24 @@ function evaluateSignalWithCMP(signal, quote) {
   let stopLossDistance = null;
 
   const action = (signal.action || 'BUY').toUpperCase();
+  const isExitAction = action === 'SELL' || action === 'EXIT' || action === 'COMPLETE_EXIT' || action === 'PARTIAL_EXIT' || action === 'REMOVED_FROM_WATCHLIST' || signal.isExitCall;
   const entry = Number(signal.entryPrice || signal.entryMax || signal.entryMin || signal.cmpAtCall);
   const target1 = Number(signal.target1 || (signal.targets && signal.targets[0]));
   const target2 = Number(signal.target2 || (signal.targets && signal.targets[1]));
   const stopLoss = Number(signal.stopLoss);
 
-  if (ltp && entry) {
+  // Immediate exit/sell calls without a threshold price (e.g. "Stocks to sell: Hdfc life, Senco gold")
+  if (isExitAction && (!entry || entry <= 0) && !target1) {
+    status = 'TRIGGERED';
+    statusReason = 'Immediate WhatsApp / Advisory exit active';
+  }
+
+  if (ltp && (entry || isExitAction)) {
     if (signal.isExpired || signal.status === 'EXPIRED') {
-      pnlPercent = Number((((ltp - entry) / entry) * 100).toFixed(2));
+      pnlPercent = entry ? Number((((ltp - entry) / entry) * 100).toFixed(2)) : 0;
       status = 'EXPIRED';
       statusReason = signal.statusReason || `Buy expired: WhatsApp exit call issued`;
-    } else if (action === 'BUY') {
+    } else if (action === 'BUY' || action === 'REINITIATE') {
       pnlPercent = Number((((ltp - entry) / entry) * 100).toFixed(2));
       
       // Target hit check
@@ -551,11 +746,32 @@ function evaluateSignalWithCMP(signal, quote) {
         status = 'ABOVE_ENTRY';
         statusReason = `Above recommended buy ceiling (CMP ₹${ltp} > ₹${signal.entryMax})`;
       }
-    } else if (action === 'SELL' || action === 'EXIT') {
-      const exitThreshold = Number(signal.entryMin || signal.entryPrice || signal.target1);
-      if (exitThreshold && ltp >= exitThreshold) {
+    } else if (isExitAction) {
+      const explicitDir = (signal.exitDirection || '').toUpperCase();
+      const inferredUpto = explicitDir === 'UPTO' ||
+        (!explicitDir && signal.entryMax && !signal.entryMin) ||
+        /\b(?:sell\s+(?:range\s+)?(?:upto|up\s*to|below)|^(?:upto|up\s*to|below)\s+\d)/im.test(signal.rawText || '');
+
+      const exitThreshold = Number(
+        inferredUpto
+          ? (signal.entryMax || signal.entryPrice || signal.target1 || 0)
+          : (signal.entryMin || signal.entryPrice || signal.target1 || 0)
+      );
+
+      if (!exitThreshold || exitThreshold <= 0) {
         status = 'TRIGGERED';
-        statusReason = `Exit condition met: CMP ₹${ltp} is above ₹${exitThreshold}`;
+        statusReason = 'Immediate WhatsApp / Advisory exit triggered';
+      } else if (inferredUpto) {
+        if (ltp <= exitThreshold) {
+          status = 'TRIGGERED';
+          statusReason = `Sell range met: CMP ₹${ltp} <= sell ceiling ₹${exitThreshold}`;
+        } else {
+          status = 'MONITORING';
+          statusReason = `Waiting for CMP ₹${ltp} to fall within sell ceiling ₹${exitThreshold}`;
+        }
+      } else if (ltp >= exitThreshold) {
+        status = 'TRIGGERED';
+        statusReason = `Exit condition met: CMP ₹${ltp} >= ₹${exitThreshold}`;
       } else {
         status = 'MONITORING';
         statusReason = `Waiting for CMP ₹${ltp} to reach exit level ₹${exitThreshold}`;
@@ -603,6 +819,7 @@ function evaluateSignalWithCMP(signal, quote) {
     currentCMP: ltp,
     cmpUpdatedAt: quote?.updatedAt || null,
     dayChangePercent: quote?.dayChangePercent || null,
+    previousStatus: signal.status || null,
     status,
     statusReason,
     pnlPercent,
@@ -621,6 +838,7 @@ function clearQuoteCache() {
 
 module.exports = {
   normalizeSymbol,
+  registerKnownStocks,
   getLiveQuote,
   evaluateSignalWithCMP,
   resolveTickerFromWeb,

@@ -3,7 +3,8 @@ const {
   getUserPortfolio, 
   getAllUserPortfolios, 
   getTelegramChatIdForUsername, 
-  recordUserAlert 
+  recordUserAlert,
+  updateUserZoneStates
 } = require('../database/userPortfolioDB');
 const { getBestInsights, getAllSignals } = require('../database/stocksMultiDB');
 const { getLiveQuote } = require('./marketQuoteService');
@@ -13,12 +14,114 @@ const constants = require('../config/constants');
 
 const logger = getModuleLogger('userPortfolioAlertService');
 
+const ZONE_HYSTERESIS_PCT = 1.5;
+
+// Single-flight lock + minimum 60s interval between multi-user evaluation dispatches
+let evalAllInFlight = null;
+let lastEvalAllMs = 0;
+const MIN_EVAL_ALL_INTERVAL_MS = 60 * 1000;
+
+function cleanMdText(str = '') {
+  return String(str || '').replace(/[_*`\[\]]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
 /**
  * Format currency in Indian format
  */
 function formatINR(num) {
   if (num === null || num === undefined || isNaN(num)) return '₹0';
   return '₹' + Number(num).toLocaleString('en-IN', { maximumFractionDigits: 1 });
+}
+
+/**
+ * Compute price-tiered percentage thresholds.
+ * - Normal / LONG_TERM mode: wide zone boundaries, stepPct = 0 (strictly zone transition only).
+ * - Regular / RIGOROUS mode: scales dip/profit/step thresholds by share price tier so low-priced
+ *   stocks (e.g. ₹10) aren't noisy on 3% ticks while high-priced stocks (e.g. ₹5000) use 3%/5% default.
+ */
+function getPriceScaledThresholds(price, settings = {}, portfolioMode = 'RIGOROUS') {
+  const mode = String(portfolioMode || settings.portfolioMode || 'RIGOROUS').toUpperCase();
+  if (mode !== 'RIGOROUS') {
+    return {
+      dipPct: Number(settings.longTermDipPercent || 10.0),
+      profitPct: Number(settings.longTermProfitPercent || 25.0),
+      stepPct: 0
+    };
+  }
+
+  const baseDip = Number(settings.rigorousDipPercent || settings.buyDipThresholdPercent || 3.0);
+  const baseProfit = Number(settings.rigorousProfitPercent || settings.sellProfitThresholdPercent || 5.0);
+  const useScaled = settings.usePriceScaledThresholds !== false;
+  const numPrice = Number(price || 0);
+
+  if (!useScaled || !numPrice || numPrice <= 0) {
+    return { dipPct: baseDip, profitPct: baseProfit, stepPct: Math.max(3.0, baseDip) };
+  }
+
+  if (numPrice <= 50) {
+    return { dipPct: Math.max(baseDip, 10.0), profitPct: Math.max(baseProfit, 15.0), stepPct: 8.0 };
+  }
+  if (numPrice <= 200) {
+    return { dipPct: Math.max(baseDip, 5.0), profitPct: Math.max(baseProfit, 10.0), stepPct: 5.0 };
+  }
+  if (numPrice <= 1000) {
+    return { dipPct: Math.max(baseDip, 4.0), profitPct: Math.max(baseProfit, 6.0), stepPct: 3.5 };
+  }
+  return { dipPct: baseDip, profitPct: baseProfit, stepPct: Math.max(3.0, baseDip) };
+}
+
+/**
+ * Determine whether an alert should fire based on canonical zone transitions and
+ * (in RIGOROUS mode only) full price-scaled intra-zone steps.
+ * NEVER re-triggers simply because CMP remains flat inside the same Buy or Sell zone.
+ */
+function evaluateZoneTrigger({
+  zoneKey,
+  targetZone,
+  cmp,
+  portfolioMode,
+  stepPct = 0,
+  cooldownMs = 6 * 60 * 60 * 1000,
+  alertsHistory = [],
+  symbol,
+  alertType,
+  allowRigorousSteps = false,
+  zoneMap = {},
+  now = Date.now()
+}) {
+  const prevState = zoneMap[zoneKey] || null;
+  const prevZone = prevState ? prevState.zone : null;
+  const lastAlertCmp = Number(prevState?.lastAlertCmp || 0);
+
+  // 1. State / zone transition (e.g. null/NEUTRAL -> BUY_ZONE or SELL_ZONE): always fire
+  if (prevZone !== targetZone) {
+    return { shouldTrigger: true, reason: 'ZONE_TRANSITION', prevZone };
+  }
+
+  // 2. Normal (LONG_TERM) mode or non-stepping zones (advisory exit, WA entry, watchlist):
+  // strictly stay silent while in the same zone.
+  if (portfolioMode !== 'RIGOROUS' || !allowRigorousSteps || !stepPct || stepPct <= 0 || lastAlertCmp <= 0) {
+    return { shouldTrigger: false, reason: 'SAME_ZONE_SILENT', prevZone };
+  }
+
+  // 3. Regular (RIGOROUS) mode holding step check:
+  // Must have moved a full price-scaled step past lastAlertCmp AND respected cooldown.
+  const recentAlert = (alertsHistory || []).find(a =>
+    a.symbol === symbol &&
+    a.alertType === alertType &&
+    (now - new Date(a.sentAt).getTime()) < cooldownMs
+  );
+  if (recentAlert) {
+    return { shouldTrigger: false, reason: 'COOLDOWN_ACTIVE', prevZone };
+  }
+
+  const stepReached = targetZone === 'BUY_ZONE'
+    ? (cmp <= lastAlertCmp * (1 - stepPct / 100))
+    : (cmp >= lastAlertCmp * (1 + stepPct / 100));
+
+  return stepReached
+    ? { shouldTrigger: true, reason: 'RIGOROUS_STEP', prevZone }
+    : { shouldTrigger: false, reason: 'SAME_ZONE_NO_STEP', prevZone };
 }
 
 /**
@@ -32,13 +135,17 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
     const portfolio = await getUserPortfolio(userId);
     const holdings = portfolio.holdings || [];
     const favorites = Array.isArray(portfolio.favorites) ? portfolio.favorites : [];
+    const excludedStocks = Array.isArray(portfolio.excludedStocks) ? portfolio.excludedStocks : [];
     const settings = portfolio.strategySettings || {};
     const starCapping = settings.starCapping || {};
-    const notificationScope = ['ALL', 'FAVORITES_AND_HOLDINGS', 'FAVORITES_ONLY'].includes(settings.notificationScope)
+    const notificationScope = ['ALL', 'EXCLUDE_MUTED', 'FAVORITES_AND_HOLDINGS', 'FAVORITES_ONLY'].includes(settings.notificationScope)
       ? settings.notificationScope
       : 'ALL';
     const favoriteSet = new Set(
       favorites.map(f => String(f || '').toUpperCase().trim()).filter(Boolean)
+    );
+    const excludedSet = new Set(
+      excludedStocks.map(f => String(f || '').toUpperCase().trim()).filter(Boolean)
     );
 
     if (holdings.length === 0 && favorites.length === 0) {
@@ -47,6 +154,10 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
         notificationScope,
         totalHoldings: 0,
         totalFavorites: 0,
+        totalExcluded: excludedStocks.length,
+        excludedStocks,
+        suppressedByScopeCount: 0,
+        suppressedByMuteCount: 0,
         aggregatedPositions: [],
         favoritePositions: [],
         triggeredAlerts: [],
@@ -67,6 +178,12 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
       if (ins.symbol) insightMap.set(ins.symbol.toUpperCase().trim(), ins);
     });
 
+    const isExitLike = (s) => {
+      if (!s) return false;
+      const a = String(s.action || '').toUpperCase();
+      return Boolean(s.isExitCall || s.status === 'TRIGGERED' || a.includes('SELL') || a.includes('EXIT') || a.includes('REMOVED'));
+    };
+
     const signalMap = new Map();
     (allSignals || []).forEach(sig => {
       if (!sig.symbol) return;
@@ -78,7 +195,21 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
         const existingRating = Number(existing.rating || existing.consensusRating || 0);
         const newRating = Number(sig.rating || sig.consensusRating || 0);
         const bestRating = Math.max(existingRating, newRating);
-        if (newRating > existingRating || (newRating === existingRating && (sig.isSourceOfTruth || (sig.sourcePriority && sig.sourcePriority < existing.sourcePriority)))) {
+
+        const exPrio = Number(existing.sourcePriority || (existing.isSourceOfTruth ? 1 : 3));
+        const newPrio = Number(sig.sourcePriority || (sig.isSourceOfTruth ? 1 : 3));
+        const exIsExit = isExitLike(existing);
+        const newIsExit = isExitLike(sig);
+
+        // Priority: Active Exit > Non-expired Source of Truth (WhatsApp) > Higher Star Rating
+        const newWins =
+          (!existing.isExpired && sig.isExpired ? false :
+          (existing.isExpired && !sig.isExpired ? true :
+          (!exIsExit && newIsExit ? true :
+          (exIsExit && !newIsExit ? false :
+          (newPrio !== exPrio ? newPrio < exPrio : newRating > existingRating)))));
+
+        if (newWins) {
           signalMap.set(k, { ...existing, ...sig, rating: bestRating });
         } else {
           signalMap.set(k, { ...existing, rating: bestRating });
@@ -123,6 +254,10 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
 
     const aggregatedPositions = [];
     const triggeredAlerts = [];
+    const zoneMap = (portfolio.lastZoneBySymbol && typeof portfolio.lastZoneBySymbol === 'object')
+      ? portfolio.lastZoneBySymbol
+      : {};
+    const pendingZoneResets = {};
     const cooldownMs = (settings.cooldownHours || 6) * 60 * 60 * 1000;
     const now = Date.now();
     const portfolioMode = String(settings.portfolioMode || 'RIGOROUS').toUpperCase(); // 'RIGOROUS' | 'LONG_TERM'
@@ -241,6 +376,7 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
         advisoryAction,
         source: scraped?.source || 'Advisory',
         isFavorite: favoriteSet.has(sym),
+        isExcluded: excludedSet.has(sym),
         strategyStatus: isSaturated ? 'SATURATED' : 'HOLD'
       };
 
@@ -250,223 +386,157 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
       // it irrespective of the stock position or the modes."
       // Triggers immediately regardless of P&L, saturation, or portfolioMode!
       // ──────────────────────────────────────────────────────────────────────────
+      const holdingSource = scraped?.source || 'Portfolio Cost vs CMP';
+      const holdingZoneKey = `HOLDING_${sym}`;
+
       if (isAdvisoryExit && cmp > 0) {
         positionSummary.strategyStatus = 'ADVISORY_EXIT';
-        const recentExitAlert = (portfolio.alertsHistory || []).find(a => 
-          a.symbol === sym && 
-          a.alertType === 'ADVISORY_EXIT' && 
-          (now - new Date(a.sentAt).getTime()) < cooldownMs
-        );
+        const { shouldTrigger } = evaluateZoneTrigger({
+          zoneKey: holdingZoneKey,
+          targetZone: 'SELL_ZONE',
+          cmp,
+          portfolioMode,
+          cooldownMs,
+          alertsHistory: portfolio.alertsHistory,
+          symbol: sym,
+          alertType: 'ADVISORY_EXIT',
+          allowRigorousSteps: false,
+          zoneMap,
+          now
+        });
 
-        if (!recentExitAlert || options.forceCheck) {
+        if (shouldTrigger) {
           const gainPercentStr = pnlPercent >= 0 ? `+${pnlPercent.toFixed(1)}%` : `${pnlPercent.toFixed(1)}%`;
           const exitAlert = {
             userId,
             symbol: sym,
             alertType: 'ADVISORY_EXIT',
+            zoneKey: holdingZoneKey,
+            targetZone: 'SELL_ZONE',
             priority: 'HIGH',
             isWhatsappEntryOrExit: true,
-            source: scraped?.source || 'WhatsApp / Advisory',
+            source: holdingSource,
             starRating,
             cmp,
+            entryPrice: Number(scraped?.entryPrice || scraped?.entryMin || weightedAvgBuy || 0),
             weightedAvgBuyPrice: positionSummary.weightedAvgBuyPrice,
             pnlPercent: positionSummary.pnlPercent,
             pnlAmount: positionSummary.pnlAmount,
             totalInvested: positionSummary.totalInvested,
             dematAccounts: pos.accounts,
             portfolioMode,
-            title: `🚨 [CRITICAL EXIT CALL] ADVISORY EXIT: ${sym}`,
-            message: `*${sym}* advisory signal has transitioned to *${advisoryStatus}* (${advisoryAction || 'EXIT'})!\n` +
-              `• *Live CMP*: ${formatINR(cmp)} (Avg Buy: ${formatINR(weightedAvgBuy)})\n` +
-              `• *Your P&L*: ${gainPercentStr} (${formatINR(pnlAmount)})\n` +
-              `• *Accounts Holding*: ${pos.accounts.join(', ')}\n` +
-              `• *Active Mode*: ${portfolioMode === 'RIGOROUS' ? '⚡ Rigorous' : '🛡️ Long-Term'}\n` +
-              `• *Action*: Immediate exit/review recommended irrespective of position or profit.`
+            title: `${sym} EXIT (${gainPercentStr})`,
+            message: `*${sym}* Exit Call | Avg: ${formatINR(weightedAvgBuy)} | CMP: ${formatINR(cmp)} (${gainPercentStr}) | Src: ${holdingSource}`
           };
           triggeredAlerts.push(exitAlert);
         }
       }
 
-      // If not an exit call, evaluate mode-specific Dip Buys and Profit Sells:
+      // If not an exit call, evaluate mode-specific Dip Buys and Profit Sells using price-scaled thresholds:
       if (!isAdvisoryExit && cmp > 0) {
-        if (portfolioMode === 'RIGOROUS') {
-          // ──────────────────────────────────────────────────────────────────────────
-          // RIGOROUS MODE:
-          // 1. Buy notification triggered whenever stock is reduced by 2% to 3%
-          //    UNTIL the saturation point (e.g. ₹30k) is reached.
-          // 2. Sell notification triggered whenever stock is increasing by 5%.
-          // 3. Targeted for 5, 4, 3-star stocks.
-          // ──────────────────────────────────────────────────────────────────────────
-          const rigorousStarFilter = settings.rigorousStarFilter || [3, 4, 5];
-          const isStarEligible = rigorousStarFilter.includes(starRating) || starRating === 0;
-          const dipThreshold = Number(settings.rigorousDipPercent || settings.buyDipThresholdPercent || 2.5); // 2% - 3% dip
-          const surgeThreshold = Number(settings.rigorousProfitPercent || settings.sellProfitThresholdPercent || 5.0); // +5% surge
+        const refPrice = weightedAvgBuy > 0 ? weightedAvgBuy : cmp;
+        const { dipPct, profitPct, stepPct } = getPriceScaledThresholds(refPrice, settings, portfolioMode);
+        const rigorousStarFilter = settings.rigorousStarFilter || [3, 4, 5];
+        const isStarEligible = portfolioMode !== 'RIGOROUS' || rigorousStarFilter.includes(starRating) || starRating === 0;
 
-          // Check Rigorous DIP / BUY:
-          if (isStarEligible && pnlPercent <= -dipThreshold) {
-            if (!isSaturated) {
-              positionSummary.strategyStatus = 'BUY_DIP';
-              const dipPercentAbs = Math.abs(pnlPercent).toFixed(1);
+        if (isStarEligible && pnlPercent <= -dipPct && !isSaturated) {
+          positionSummary.strategyStatus = 'BUY_DIP';
+          const dipPercentAbs = Math.abs(pnlPercent).toFixed(1);
+          const alertType = portfolioMode === 'RIGOROUS' ? 'RIGOROUS_BUY_DIP' : 'LONG_TERM_ACCUMULATE';
+          const { shouldTrigger } = evaluateZoneTrigger({
+            zoneKey: holdingZoneKey,
+            targetZone: 'BUY_ZONE',
+            cmp,
+            portfolioMode,
+            stepPct,
+            cooldownMs,
+            alertsHistory: portfolio.alertsHistory,
+            symbol: sym,
+            alertType,
+            allowRigorousSteps: true,
+            zoneMap,
+            now
+          });
 
-              // Cooldown with tiered dip step check:
-              // If price dropped further by >= 2% below previous alert, trigger next accumulation tranche
-              const recentAlert = (portfolio.alertsHistory || []).find(a => 
-                a.symbol === sym && 
-                a.alertType === 'RIGOROUS_BUY_DIP' && 
-                (now - new Date(a.sentAt).getTime()) < cooldownMs
-              );
-
-              const priceDippedFurther = recentAlert && recentAlert.cmp ? (cmp <= Number(recentAlert.cmp) * 0.98) : false;
-
-              if (!recentAlert || priceDippedFurther || options.forceCheck) {
-                const suggestedTranche = Math.min(saturationRemaining, Math.max(Math.round(cmp), Math.round(effectiveSaturation * 0.2)));
-                const alert = {
-                  userId,
-                  symbol: sym,
-                  alertType: 'RIGOROUS_BUY_DIP',
-                  starRating,
-                  cmp,
-                  weightedAvgBuyPrice: positionSummary.weightedAvgBuyPrice,
-                  pnlPercent: positionSummary.pnlPercent,
-                  totalInvested: positionSummary.totalInvested,
-                  effectiveSaturation,
-                  saturationRemaining,
-                  saturationPercent,
-                  suggestedTranche,
-                  dematAccounts: pos.accounts,
-                  portfolioMode: 'RIGOROUS',
-                  title: `⚡ [RIGOROUS MODE] BUY DIP: ${sym} (${starRating}★ | -${dipPercentAbs}%)`,
-                  message: `*${sym}* has reduced by *-${dipPercentAbs}%* below your average cost price!\n` +
-                    `• *Live CMP*: ${formatINR(cmp)} (Avg Cost: ${formatINR(weightedAvgBuy)})\n` +
-                    `• *Conviction*: ${starRating}★ Stock\n` +
-                    `• *Current Invested*: ${formatINR(pos.totalInvested)} / ${formatINR(effectiveSaturation)} Saturation (${saturationPercent}% filled)\n` +
-                    `• *Room Under Saturation*: ${formatINR(saturationRemaining)}\n` +
-                    `• *Suggested Accumulation Tranche*: ~${formatINR(suggestedTranche)}\n` +
-                    `• *Accounts Holding*: ${pos.accounts.join(', ')}\n` +
-                    `• *Mode*: ⚡ Rigorous Accumulation`
-                };
-                triggeredAlerts.push(alert);
-              }
-            } else {
-              // Saturation point reached: Stop buying alerts!
-              positionSummary.strategyStatus = 'SATURATED';
-            }
+          if (shouldTrigger) {
+            const targetBuyPrice = Number((refPrice * (1 - dipPct / 100)).toFixed(1));
+            const suggestedTranche = Math.min(saturationRemaining, Math.max(Math.round(cmp), Math.round(effectiveSaturation * (portfolioMode === 'RIGOROUS' ? 0.2 : 0.25))));
+            const alert = {
+              userId,
+              symbol: sym,
+              alertType,
+              zoneKey: holdingZoneKey,
+              targetZone: 'BUY_ZONE',
+              source: holdingSource,
+              starRating,
+              cmp,
+              entryPrice: targetBuyPrice,
+              weightedAvgBuyPrice: positionSummary.weightedAvgBuyPrice,
+              pnlPercent: positionSummary.pnlPercent,
+              totalInvested: positionSummary.totalInvested,
+              effectiveSaturation,
+              saturationRemaining,
+              saturationPercent,
+              suggestedTranche,
+              dematAccounts: pos.accounts,
+              portfolioMode,
+              title: `${sym} BUY DIP (-${dipPercentAbs}%)`,
+              message: `*${sym}* Buy Dip ≤ ${formatINR(targetBuyPrice)} (-${dipPercentAbs}%) | CMP: ${formatINR(cmp)} | Src: ${holdingSource}`
+            };
+            triggeredAlerts.push(alert);
           }
+        } else if (isStarEligible && pnlPercent <= -dipPct && isSaturated) {
+          positionSummary.strategyStatus = 'SATURATED';
+        } else if (pnlPercent >= profitPct && pos.totalQuantity > 0) {
+          positionSummary.strategyStatus = 'SELL_PROFIT';
+          const gainPercentStr = `+${pnlPercent.toFixed(1)}%`;
+          const alertType = portfolioMode === 'RIGOROUS' ? 'RIGOROUS_PROFIT_BOOK' : 'LONG_TERM_TARGET';
+          const { shouldTrigger } = evaluateZoneTrigger({
+            zoneKey: holdingZoneKey,
+            targetZone: 'SELL_ZONE',
+            cmp,
+            portfolioMode,
+            stepPct,
+            cooldownMs,
+            alertsHistory: portfolio.alertsHistory,
+            symbol: sym,
+            alertType,
+            allowRigorousSteps: true,
+            zoneMap,
+            now
+          });
 
-          // Check Rigorous SURGE / SELL:
-          if (pnlPercent >= surgeThreshold && pos.totalQuantity > 0) {
-            positionSummary.strategyStatus = 'SELL_PROFIT';
-            const gainPercentStr = `+${pnlPercent.toFixed(1)}%`;
-
-            const recentAlert = (portfolio.alertsHistory || []).find(a => 
-              a.symbol === sym && 
-              a.alertType === 'RIGOROUS_PROFIT_BOOK' && 
-              (now - new Date(a.sentAt).getTime()) < cooldownMs
-            );
-
-            const surgedFurther = recentAlert && recentAlert.cmp ? (cmp >= Number(recentAlert.cmp) * 1.03) : false;
-
-            if (!recentAlert || surgedFurther || options.forceCheck) {
-              const alert = {
-                userId,
-                symbol: sym,
-                alertType: 'RIGOROUS_PROFIT_BOOK',
-                starRating,
-                cmp,
-                weightedAvgBuyPrice: positionSummary.weightedAvgBuyPrice,
-                pnlPercent: positionSummary.pnlPercent,
-                pnlAmount: positionSummary.pnlAmount,
-                totalInvested: positionSummary.totalInvested,
-                dematAccounts: pos.accounts,
-                portfolioMode: 'RIGOROUS',
-                title: `🎯 [RIGOROUS MODE] SELL / +5% SURGE: ${sym} (${gainPercentStr})`,
-                message: `*${sym}* has surged by *${gainPercentStr}* above your cost price!\n` +
-                  `• *Live CMP*: ${formatINR(cmp)} (Avg Buy: ${formatINR(weightedAvgBuy)})\n` +
-                  `• *Unrealized Gain*: ${gainPercentStr} (${formatINR(pnlAmount)})\n` +
-                  `• *Total Current Value*: ${formatINR(currentMarketValue)} on ${formatINR(pos.totalInvested)} invested\n` +
-                  `• *Accounts Holding*: ${pos.accounts.join(', ')}\n` +
-                  `• *Action*: Consider booking partial/full swing profits.`
-              };
-              triggeredAlerts.push(alert);
-            }
+          if (shouldTrigger) {
+            const targetSellPrice = Number((refPrice * (1 + profitPct / 100)).toFixed(1));
+            const alert = {
+              userId,
+              symbol: sym,
+              alertType,
+              zoneKey: holdingZoneKey,
+              targetZone: 'SELL_ZONE',
+              source: holdingSource,
+              starRating,
+              cmp,
+              target1: targetSellPrice,
+              weightedAvgBuyPrice: positionSummary.weightedAvgBuyPrice,
+              pnlPercent: positionSummary.pnlPercent,
+              pnlAmount: positionSummary.pnlAmount,
+              totalInvested: positionSummary.totalInvested,
+              dematAccounts: pos.accounts,
+              portfolioMode,
+              title: `${sym} SELL TARGET (${gainPercentStr})`,
+              message: `*${sym}* Profit Target ≥ ${formatINR(targetSellPrice)} (${gainPercentStr}) | CMP: ${formatINR(cmp)} | Src: ${holdingSource}`
+            };
+            triggeredAlerts.push(alert);
           }
         } else {
-          // ──────────────────────────────────────────────────────────────────────────
-          // LONG-TERM ACCUMULATION MODE:
-          // Gradual micro-dip (2-3%) and micro-surge (+5%) alerts are NOT required.
-          // Focuses on entry positions and deep accumulation under saturation point.
-          // ──────────────────────────────────────────────────────────────────────────
-          const longTermDip = Number(settings.longTermDipPercent || 10.0);
-          const longTermProfit = Number(settings.longTermProfitPercent || 25.0);
-
-          if (pnlPercent <= -longTermDip && !isSaturated) {
-            positionSummary.strategyStatus = 'BUY_DIP';
-            const dipPercentAbs = Math.abs(pnlPercent).toFixed(1);
-
-            const recentAlert = (portfolio.alertsHistory || []).find(a => 
-              a.symbol === sym && 
-              a.alertType === 'LONG_TERM_ACCUMULATE' && 
-              (now - new Date(a.sentAt).getTime()) < cooldownMs
-            );
-
-            if (!recentAlert || options.forceCheck) {
-              const suggestedTranche = Math.min(saturationRemaining, Math.max(Math.round(cmp), Math.round(effectiveSaturation * 0.25)));
-              const alert = {
-                userId,
-                symbol: sym,
-                alertType: 'LONG_TERM_ACCUMULATE',
-                starRating,
-                cmp,
-                weightedAvgBuyPrice: positionSummary.weightedAvgBuyPrice,
-                pnlPercent: positionSummary.pnlPercent,
-                totalInvested: positionSummary.totalInvested,
-                effectiveSaturation,
-                saturationRemaining,
-                saturationPercent,
-                suggestedTranche,
-                dematAccounts: pos.accounts,
-                portfolioMode: 'LONG_TERM',
-                title: `🛡️ [LONG-TERM] DEEP ACCUMULATION DIP: ${sym} (${starRating}★ | -${dipPercentAbs}%)`,
-                message: `*${sym}* is available at a deep *-${dipPercentAbs}%* discount for long-term compounding!\n` +
-                  `• *Live CMP*: ${formatINR(cmp)} (Avg Cost: ${formatINR(weightedAvgBuy)})\n` +
-                  `• *Current Invested*: ${formatINR(pos.totalInvested)} / ${formatINR(effectiveSaturation)} Saturation (${saturationPercent}% filled)\n` +
-                  `• *Room Remaining*: ${formatINR(saturationRemaining)}\n` +
-                  `• *Suggested Tranche*: ~${formatINR(suggestedTranche)}\n` +
-                  `• *Mode*: 🛡️ Long-Term Accumulation`
-              };
-              triggeredAlerts.push(alert);
-            }
-          } else if (pnlPercent >= longTermProfit && pos.totalQuantity > 0) {
-            positionSummary.strategyStatus = 'SELL_PROFIT';
-            const gainPercentStr = `+${pnlPercent.toFixed(1)}%`;
-
-            const recentAlert = (portfolio.alertsHistory || []).find(a => 
-              a.symbol === sym && 
-              a.alertType === 'LONG_TERM_TARGET' && 
-              (now - new Date(a.sentAt).getTime()) < cooldownMs
-            );
-
-            if (!recentAlert || options.forceCheck) {
-              const alert = {
-                userId,
-                symbol: sym,
-                alertType: 'LONG_TERM_TARGET',
-                starRating,
-                cmp,
-                weightedAvgBuyPrice: positionSummary.weightedAvgBuyPrice,
-                pnlPercent: positionSummary.pnlPercent,
-                pnlAmount: positionSummary.pnlAmount,
-                totalInvested: positionSummary.totalInvested,
-                dematAccounts: pos.accounts,
-                portfolioMode: 'LONG_TERM',
-                title: `🎯 [LONG-TERM] MAJOR PROFIT MILESTONE: ${sym} (${gainPercentStr})`,
-                message: `*${sym}* has achieved a major long-term milestone of *${gainPercentStr}*!\n` +
-                  `• *Live CMP*: ${formatINR(cmp)} (Avg Cost: ${formatINR(weightedAvgBuy)})\n` +
-                  `• *P&L*: ${gainPercentStr} (${formatINR(pnlAmount)})\n` +
-                  `• *Current Value*: ${formatINR(currentMarketValue)} on ${formatINR(pos.totalInvested)} invested\n` +
-                  `• *Action*: Long-term target achieved. Review rebalancing.`
-              };
-              triggeredAlerts.push(alert);
+          // Neutral check with 1.5% hysteresis before resetting zone back to NEUTRAL
+          const prevZone = zoneMap[holdingZoneKey]?.zone;
+          if (prevZone && prevZone !== 'NEUTRAL') {
+            const clearBuy = prevZone === 'BUY_ZONE' && pnlPercent > (-dipPct + ZONE_HYSTERESIS_PCT);
+            const clearSell = prevZone === 'SELL_ZONE' && pnlPercent < (profitPct - ZONE_HYSTERESIS_PCT);
+            if (clearBuy || clearSell) {
+              pendingZoneResets[holdingZoneKey] = { zone: 'NEUTRAL', lastAlertCmp: 0 };
             }
           }
         }
@@ -535,63 +605,84 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
       };
       favoritePositions.push(favSummary);
 
-      // Check Watchlist Entry Alert (e.g. when price is in Buy Range or Safe Zone)
-      const isInBuyRange = status === 'IN_BUY_RANGE' || status === 'NEAR_BUY' || (entryPrice > 0 && cmp > 0 && cmp <= entryPrice * 1.02);
-      if (isInBuyRange && cmp > 0) {
-        const recentAlert = (portfolio.alertsHistory || []).find(a => 
-          a.symbol === favSym && 
-          a.alertType === 'WATCHLIST_BUY_ZONE' && 
-          (now - new Date(a.sentAt).getTime()) < cooldownMs
-        );
+      const favSource = scraped?.source || 'Portfolio Watchlist';
+      const favZoneKey = `WATCHLIST_${favSym}`;
 
-        if (!recentAlert || options.forceCheck) {
-          const alert = {
+      // Check Watchlist Entry Alert (strictly zone transition ONLY)
+      const isInBuyRange = status === 'IN_BUY_RANGE' || status === 'NEAR_BUY' || (entryPrice > 0 && cmp > 0 && cmp <= entryPrice);
+      const isTargetOrExit = status === 'NEAR_TARGET' || status === 'TARGET_MET' || status === 'TGT1_HIT' || status === 'TGT2_HIT' || action.includes('EXIT') || action.includes('SELL');
+
+      if (isTargetOrExit && cmp > 0) {
+        const { shouldTrigger } = evaluateZoneTrigger({
+          zoneKey: favZoneKey,
+          targetZone: 'SELL_ZONE',
+          cmp,
+          portfolioMode,
+          cooldownMs,
+          alertsHistory: portfolio.alertsHistory,
+          symbol: favSym,
+          alertType: 'WATCHLIST_TARGET_ALERT',
+          allowRigorousSteps: false,
+          zoneMap,
+          now
+        });
+
+        if (shouldTrigger) {
+          triggeredAlerts.push({
+            userId,
+            symbol: favSym,
+            alertType: 'WATCHLIST_TARGET_ALERT',
+            zoneKey: favZoneKey,
+            targetZone: 'SELL_ZONE',
+            source: favSource,
+            starRating,
+            cmp,
+            target1,
+            isFavorite: true,
+            title: `${favSym} WATCHLIST TARGET/EXIT`,
+            message: `*${favSym}* Target/Exit ${target1 > 0 ? `≥ ${formatINR(target1)}` : ''} | CMP: ${formatINR(cmp)} | Src: ${favSource}`
+          });
+        }
+      } else if (isInBuyRange && cmp > 0) {
+        const { shouldTrigger } = evaluateZoneTrigger({
+          zoneKey: favZoneKey,
+          targetZone: 'BUY_ZONE',
+          cmp,
+          portfolioMode,
+          cooldownMs,
+          alertsHistory: portfolio.alertsHistory,
+          symbol: favSym,
+          alertType: 'WATCHLIST_BUY_ZONE',
+          allowRigorousSteps: false,
+          zoneMap,
+          now
+        });
+
+        if (shouldTrigger) {
+          triggeredAlerts.push({
             userId,
             symbol: favSym,
             alertType: 'WATCHLIST_BUY_ZONE',
+            zoneKey: favZoneKey,
+            targetZone: 'BUY_ZONE',
+            source: favSource,
             starRating,
             cmp,
             entryPrice,
             target1,
             isFavorite: true,
-            title: `⭐ [WATCHLIST FAVORITE] IN BUY RANGE: ${favSym} (${starRating}★)`,
-            message: `*${favSym}* (Your Watchlist Favorite) is currently in the *Safe Buy Range*!\n` +
-              `• *Live CMP*: ${formatINR(cmp)}\n` +
-              `• *Target*: ${target1 > 0 ? formatINR(target1) : 'Open'}\n` +
-              `• *Conviction*: ${starRating}★\n` +
-              `• *Status*: ${status}\n` +
-              `• *Action*: Opportunity to initiate accumulation.`
-          };
-          triggeredAlerts.push(alert);
+            title: `${favSym} WATCHLIST BUY`,
+            message: `*${favSym}* Watchlist Buy ≤ ${entryPrice > 0 ? formatINR(entryPrice) : '-'} | CMP: ${formatINR(cmp)} | Src: ${favSource}`
+          });
         }
-      }
-
-      // Check Watchlist Target / Exit Alert
-      const isTargetOrExit = status === 'NEAR_TARGET' || status === 'TARGET_MET' || action.includes('EXIT') || action.includes('SELL');
-      if (isTargetOrExit && cmp > 0) {
-        const recentAlert = (portfolio.alertsHistory || []).find(a => 
-          a.symbol === favSym && 
-          a.alertType === 'WATCHLIST_TARGET_ALERT' && 
-          (now - new Date(a.sentAt).getTime()) < cooldownMs
-        );
-
-        if (!recentAlert || options.forceCheck) {
-          const alert = {
-            userId,
-            symbol: favSym,
-            alertType: 'WATCHLIST_TARGET_ALERT',
-            starRating,
-            cmp,
-            target1,
-            isFavorite: true,
-            title: `🎯 [WATCHLIST FAVORITE] TARGET / EXIT ALERT: ${favSym}`,
-            message: `*${favSym}* (Your Watchlist Favorite) is approaching its Target or Advisory Exit!\n` +
-              `• *Live CMP*: ${formatINR(cmp)}\n` +
-              `• *Target*: ${target1 > 0 ? formatINR(target1) : 'Open'}\n` +
-              `• *Status*: ${status} (${action || 'EXIT'})\n` +
-              `• *Action*: Review price levels for execution.`
-          };
-          triggeredAlerts.push(alert);
+      } else if (cmp > 0) {
+        const prevFavZone = zoneMap[favZoneKey]?.zone;
+        if (prevFavZone && prevFavZone !== 'NEUTRAL') {
+          const outOfBuy = prevFavZone === 'BUY_ZONE' && entryPrice > 0 && cmp > entryPrice * (1 + ZONE_HYSTERESIS_PCT / 100);
+          const outOfSell = prevFavZone === 'SELL_ZONE' && !isTargetOrExit;
+          if (outOfBuy || outOfSell) {
+            pendingZoneResets[favZoneKey] = { zone: 'NEUTRAL', lastAlertCmp: 0 };
+          }
         }
       }
     }
@@ -599,9 +690,7 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
 
     // ──────────────────────────────────────────────────────────────────────────
     // 3c. Universal WhatsApp Entry & Advisory Exit Check across all active signals
-    // Requirement:
-    // 1. "whenever an exit notification is provided, you should trigger it irrespective of the stock position or the modes."
-    // 2. "entry and Exits via whatsapp should be coming on all notification scopes"
+    // Strictly state-transition only (NON_BUY -> BUY_ZONE, NON_SELL -> SELL_ZONE)
     // ──────────────────────────────────────────────────────────────────────────
     const allSignalsList = [...insightMap.values(), ...signalMap.values()];
     const seenExitSymbols = new Set(aggregatedPositions.map(p => p.symbol));
@@ -613,6 +702,7 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
 
       const act = (sig.action || '').toUpperCase();
       const st = sig.status || '';
+      const sigSource = sig.source || 'SOIC 3yr Research';
       const isWhatsappSignal = Boolean(sig.isSourceOfTruth || (sig.source || '').toLowerCase().includes('whatsapp'));
       const isExit = st === 'TRIGGERED' || 
                      act.includes('EXIT') || 
@@ -624,35 +714,42 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
         if (seenExitSymbols.has(sym)) continue;
         seenExitSymbols.add(sym);
         const cmp = Number(sig.currentCMP || 0);
+        if (cmp <= 0) continue;
         const star = Number(sig.rating || sig.consensusRating || 0);
+        const waExitKey = `WA_EXIT_${sym}`;
 
-        const recentExit = (portfolio.alertsHistory || []).find(a => 
-          a.symbol === sym && 
-          a.alertType === 'ADVISORY_EXIT' && 
-          (now - new Date(a.sentAt).getTime()) < cooldownMs
-        );
+        const { shouldTrigger } = evaluateZoneTrigger({
+          zoneKey: waExitKey,
+          targetZone: 'SELL_ZONE',
+          cmp,
+          portfolioMode,
+          cooldownMs,
+          alertsHistory: portfolio.alertsHistory,
+          symbol: sym,
+          alertType: 'ADVISORY_EXIT',
+          allowRigorousSteps: false,
+          zoneMap,
+          now
+        });
 
-        if (!recentExit || options.forceCheck) {
-          const exitAlert = {
+        if (shouldTrigger) {
+          triggeredAlerts.push({
             userId,
             symbol: sym,
             alertType: 'ADVISORY_EXIT',
+            zoneKey: waExitKey,
+            targetZone: 'SELL_ZONE',
             priority: 'HIGH',
             isWhatsappEntryOrExit: true,
-            source: sig.source || 'WhatsApp / Advisory',
+            source: sigSource,
             starRating: star,
             cmp,
+            entryPrice: Number(sig.entryPrice || sig.entryMin || 0),
             dematAccounts: [],
             portfolioMode,
-            title: `🚨 [CRITICAL EXIT CALL] ADVISORY EXIT: ${sym}`,
-            message: `*${sym}* has received an official advisory *${act || 'EXIT'}* call (${st})!\n` +
-              `• *Live CMP*: ${formatINR(cmp)}\n` +
-              `• *Conviction*: ${star > 0 ? `${star}★` : 'Advisory'}\n` +
-              `• *Source*: ${sig.source || 'WhatsApp / Advisory'}\n` +
-              `• *Active Mode*: ${portfolioMode === 'RIGOROUS' ? '⚡ Rigorous' : '🛡️ Long-Term'}\n` +
-              `• *Action*: Universal exit notification triggered across all modes & scopes.`
-          };
-          triggeredAlerts.push(exitAlert);
+            title: `${sym} ADVISORY EXIT`,
+            message: `*${sym}* Advisory ${act || 'EXIT'} | CMP: ${formatINR(cmp)} | Src: ${sigSource}`
+          });
         }
         continue;
       }
@@ -662,46 +759,57 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
       if (isWhatsappSignal && isBuyEntry && !seenWaEntrySymbols.has(sym)) {
         const cmp = Number(sig.currentCMP || 0);
         const buyCeiling = Number(sig.entryMax || sig.entryPrice || 0);
-        const inEntryZone = st === 'IN_BUY_RANGE' || st === 'NEAR_BUY' || (buyCeiling > 0 && cmp > 0 && cmp <= buyCeiling * 1.02);
+        const waEntryKey = `WA_ENTRY_${sym}`;
+        const prevEntryZone = zoneMap[waEntryKey]?.zone;
+        const inEntryZone = st === 'IN_BUY_RANGE' || st === 'NEAR_BUY' || (buyCeiling > 0 && cmp > 0 && cmp <= buyCeiling);
 
         if (inEntryZone && cmp > 0) {
           seenWaEntrySymbols.add(sym);
           const star = Number(sig.rating || sig.consensusRating || 0);
-          const recentEntry = (portfolio.alertsHistory || []).find(a =>
-            a.symbol === sym &&
-            a.alertType === 'WHATSAPP_ENTRY' &&
-            (now - new Date(a.sentAt).getTime()) < cooldownMs
-          );
+          const { shouldTrigger } = evaluateZoneTrigger({
+            zoneKey: waEntryKey,
+            targetZone: 'BUY_ZONE',
+            cmp,
+            portfolioMode,
+            cooldownMs,
+            alertsHistory: portfolio.alertsHistory,
+            symbol: sym,
+            alertType: 'WHATSAPP_ENTRY',
+            allowRigorousSteps: false,
+            zoneMap,
+            now
+          });
 
-          if (!recentEntry || options.forceCheck) {
-            const discountPct = buyCeiling > 0 ? (((buyCeiling - cmp) / buyCeiling) * 100).toFixed(1) : null;
-            const entryAlert = {
+          if (shouldTrigger) {
+            triggeredAlerts.push({
               userId,
               symbol: sym,
               alertType: 'WHATSAPP_ENTRY',
+              zoneKey: waEntryKey,
+              targetZone: 'BUY_ZONE',
               priority: 'HIGH',
               isWhatsappEntryOrExit: true,
-              source: sig.source || 'WhatsApp Research',
+              source: sigSource,
               starRating: star,
               cmp,
               entryPrice: buyCeiling,
               dematAccounts: [],
               portfolioMode,
-              title: `🟢 [WHATSAPP ENTRY CALL] BUY ZONE: ${sym}${star > 0 ? ` (${star}★)` : ''}`,
-              message: `*${sym}* is in active WhatsApp Research *Buy Entry Zone*!\n` +
-                `• *Live CMP*: ${formatINR(cmp)}${buyCeiling > 0 ? ` (Buy Upto: ${formatINR(buyCeiling)}${discountPct && Number(discountPct) > 0 ? ` | ${discountPct}% discount` : ''})` : ''}\n` +
-                `• *Conviction*: ${star > 0 ? `${star}★` : 'WhatsApp Signal'}\n` +
-                `• *Source*: ${sig.source || 'WhatsApp Research'}\n` +
-                `• *Action*: WhatsApp Entry alert delivered across all notification scopes.`
-            };
-            triggeredAlerts.push(entryAlert);
+              title: `${sym} WA ENTRY`,
+              message: `*${sym}* Buy ≤ ${buyCeiling > 0 ? formatINR(buyCeiling) : '-'} | CMP: ${formatINR(cmp)} | Src: ${sigSource}`
+            });
           }
+        } else if (prevEntryZone && prevEntryZone !== 'NEUTRAL' && buyCeiling > 0 && cmp > buyCeiling * (1 + ZONE_HYSTERESIS_PCT / 100)) {
+          pendingZoneResets[waEntryKey] = { zone: 'NEUTRAL', lastAlertCmp: 0 };
         }
       }
     }
 
-    // 3d. Apply User-Specific Notification Scope Filtering ('ALL' | 'FAVORITES_AND_HOLDINGS' | 'FAVORITES_ONLY')
-    // Rule: Entry & Exit alerts from WhatsApp ALWAYS come through on all notification scopes.
+    // 3d. Apply User-Specific Notification Scope Filtering:
+    //   'ALL'                    -> All triggered notifications
+    //   'EXCLUDE_MUTED'          -> All notifications EXCEPT explicitly de-starred / muted stocks
+    //   'FAVORITES_AND_HOLDINGS' -> Starred Favorites + Holdings + WhatsApp Entry/Exit
+    //   'FAVORITES_ONLY'         -> Starred Favorites + WhatsApp Entry/Exit
     const ownedSet = new Set(Array.from(symbolMap.keys()));
     const annotatedAlerts = triggeredAlerts.map(a => {
       const sym = (a.symbol || '').toUpperCase().trim();
@@ -717,6 +825,7 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
       return {
         ...a,
         isFavorite: Boolean(a.isFavorite || favoriteSet.has(sym)),
+        isExcluded: excludedSet.has(sym),
         isWhatsappEntryOrExit: bypassScope
       };
     });
@@ -726,21 +835,57 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
       scopedAlerts = annotatedAlerts.filter(a => a.isFavorite || a.isWhatsappEntryOrExit);
     } else if (notificationScope === 'FAVORITES_AND_HOLDINGS') {
       scopedAlerts = annotatedAlerts.filter(a => a.isFavorite || ownedSet.has((a.symbol || '').toUpperCase().trim()) || a.isWhatsappEntryOrExit);
+    } else if (notificationScope === 'EXCLUDE_MUTED') {
+      scopedAlerts = annotatedAlerts.filter(a => !a.isExcluded);
     }
 
     const suppressedByScopeCount = annotatedAlerts.length - scopedAlerts.length;
+    const suppressedByMuteCount = notificationScope === 'EXCLUDE_MUTED' ? suppressedByScopeCount : 0;
     if (suppressedByScopeCount > 0) {
       logger.info(`[Scope Filter] User ${userId} (${notificationScope}): Kept ${scopedAlerts.length}/${annotatedAlerts.length} alerts (${suppressedByScopeCount} filtered out).`);
     }
 
-    // 4. Dispatch Telegram Notifications (if enabled and requested)
+    // 4. Dispatch Telegram Notifications ONLY to user's personal DM (never channel topics)
+    let telegramDelivery = { delivered: false, deliveredAlerts: [] };
     if (options.dispatchTelegram && settings.enableTelegram && scopedAlerts.length > 0) {
-      await dispatchUserTelegramAlerts(portfolio, scopedAlerts);
+      telegramDelivery = await dispatchUserTelegramAlerts(portfolio, scopedAlerts);
     }
 
     // 5. Dispatch WhatsApp Notifications with Anti-Spam (if enabled and requested)
     if (options.dispatchWhatsapp !== false && settings.enableWhatsapp && scopedAlerts.length > 0) {
       await dispatchUserWhatsappAlerts(portfolio, scopedAlerts, options);
+    }
+
+    // 6. Atomically persist NEUTRAL resets + transitioned zone locks for notified alerts
+    if (options.dispatchTelegram || options.persistZoneTransitions) {
+      const zoneUpdates = { ...pendingZoneResets };
+      const deliveredRecords = [];
+      const notifiedSet = telegramDelivery.delivered
+        ? new Set(telegramDelivery.deliveredAlerts.map(a => `${a.symbol}_${a.alertType}`))
+        : new Set(scopedAlerts.map(a => `${a.symbol}_${a.alertType}`));
+
+      for (const a of scopedAlerts) {
+        if (a.zoneKey && a.targetZone && notifiedSet.has(`${a.symbol}_${a.alertType}`)) {
+          zoneUpdates[a.zoneKey] = {
+            zone: a.targetZone,
+            lastAlertCmp: Number(a.cmp || 0),
+            updatedAt: new Date().toISOString()
+          };
+          if (telegramDelivery.delivered) {
+            deliveredRecords.push({
+              symbol: a.symbol,
+              alertType: a.alertType,
+              cmp: a.cmp,
+              weightedAvgBuyPrice: a.weightedAvgBuyPrice,
+              pnlPercent: a.pnlPercent,
+              deliveredVia: 'personal_dm'
+            });
+          }
+        }
+      }
+      if (Object.keys(zoneUpdates).length > 0 || deliveredRecords.length > 0) {
+        await updateUserZoneStates(userId, zoneUpdates, deliveredRecords);
+      }
     }
 
     // Portfolio Totals
@@ -752,8 +897,10 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
     return {
       userId,
       notificationScope,
+      excludedStocks,
       allTriggeredAlertsCount: annotatedAlerts.length,
       suppressedByScopeCount,
+      suppressedByMuteCount,
       portfolioSummary: {
         totalInvested: Math.round(totalInvestedAll),
         totalCurrentValue: Math.round(totalCurrentValueAll),
@@ -761,6 +908,7 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
         totalPnlPercent: Math.round(totalPnlPercentAll * 10) / 10,
         totalHoldingsCount: holdings.length,
         totalFavoritesCount: favorites.length,
+        totalExcludedCount: excludedStocks.length,
         uniqueStocksCount: aggregatedPositions.length
       },
       aggregatedPositions,
@@ -775,13 +923,13 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
 }
 
 /**
- * Dispatch Telegram Notifications to User
- * Pattern (from User Q&A Answer 1):
- * 1. Direct message to user's Telegram chatId (if user started the bot with their username).
- * 2. Fallback to tagging @username in Telegram channel/topic (@dealsequity).
+ * Dispatch Merged Personal Telegram DM Notifications (Max 1-2 concise digest messages).
+ * CRITICAL REQUIREMENT:
+ * User-specific alerts MUST ONLY go to the user's personal Telegram chatId.
+ * NEVER post or @mention user-specific alerts inside shared @dealsequity Buy/Sell topics!
  */
 async function dispatchUserTelegramAlerts(portfolio, alerts = []) {
-  if (!alerts || alerts.length === 0) return;
+  if (!alerts || alerts.length === 0) return { delivered: false, messagesSent: 0, deliveredAlerts: [] };
 
   const rawUsername = portfolio.telegram?.username || '';
   const cleanUsername = rawUsername.replace(/^@/, '').trim();
@@ -789,77 +937,123 @@ async function dispatchUserTelegramAlerts(portfolio, alerts = []) {
   const discoveredChatId = cleanUsername ? getTelegramChatIdForUsername(cleanUsername) : null;
   const targetChatId = configuredChatId || discoveredChatId;
 
-  const bot = getBot();
+  if (!targetChatId) {
+    logger.info(`[Strict Channel Isolation] No personal Telegram chatId linked for user ${portfolio.userId}. Suppressing ${alerts.length} user alert(s) instead of posting to @dealsequity channel.`);
+    return { delivered: false, reason: 'NO_PERSONAL_CHAT_ID', messagesSent: 0, deliveredAlerts: [] };
+  }
 
-  for (const alert of alerts) {
-    let delivered = false;
+  const buyAlerts = alerts.filter(a =>
+    a.targetZone === 'BUY_ZONE' || (a.alertType || '').includes('BUY') || a.alertType === 'WHATSAPP_ENTRY'
+  );
+  const sellAlerts = alerts.filter(a => !buyAlerts.includes(a));
 
-    // A. Direct Bot Message (if chat_id is available)
-    if (targetChatId) {
-      try {
-        const directText = `${alert.title}\n\n${alert.message}\n\n_Sent to your personal Stocks Portfolio Alert Hub_`;
-        const dmRes = await sendRawTelegramMessage(targetChatId, directText);
-        if (dmRes.success) {
-          delivered = true;
-          logger.info(`Delivered direct Telegram alert to user ${portfolio.userId} (chatId: ${targetChatId})`, { symbol: alert.symbol });
-        }
-      } catch (dmErr) {
-        logger.warn(`Failed direct message to chatId ${targetChatId}, falling back to channel topic: ${dmErr.message}`);
-      }
+  const formatAlertLine = (a) => {
+    const src = cleanMdText(a.source || 'Advisory');
+    const cmpStr = formatINR(a.cmp);
+    if (buyAlerts.includes(a)) {
+      const targetStr = a.entryPrice > 0 ? `Buy ≤ ${formatINR(a.entryPrice)}` : 'Buy Zone';
+      const extra = a.pnlPercent ? ` (${Number(a.pnlPercent).toFixed(1)}%)` : '';
+      return `• *${a.symbol}* | ${targetStr}${extra} | CMP: ${cmpStr} | _${src}_`;
     }
+    const targetVal = a.target1 || a.entryPrice || 0;
+    const targetStr = targetVal > 0 ? `Target: ${formatINR(targetVal)}` : (a.alertType === 'ADVISORY_EXIT' ? 'Advisory Exit' : 'Sell Zone');
+    const extra = a.pnlPercent ? ` (${a.pnlPercent >= 0 ? '+' : ''}${Number(a.pnlPercent).toFixed(1)}%)` : '';
+    return `• *${a.symbol}* | ${targetStr}${extra} | CMP: ${cmpStr} | _${src}_`;
+  };
 
-    // B. Fallback: Tag @username in the Stocks Channel Topic (@dealsequity)
-    if (!delivered) {
-      const mentionTag = cleanUsername ? `@${cleanUsername}` : `User ${portfolio.userId.replace(/_/g, ' ')}`;
-      const rawText = `${alert.title}\n\n${alert.message}\n\n📢 Attention: ${mentionTag} (Personal Portfolio Alert)`;
-      // Clean underscores to prevent Telegram Markdown 400 Bad Request parser error
-      const channelText = rawText.replace(/_/g, ' ');
-      
-      const threadId = (alert.alertType === 'BUY_DIP' || alert.alertType === 'WHATSAPP_ENTRY' || (alert.alertType || '').includes('BUY')) ? 3 : 4; // Thread 3 = buy_trades, Thread 4 = sell_trades
-      const channelResult = await sendRawTelegramMessage('@dealsequity', channelText, threadId);
-      if (channelResult.success) {
-        delivered = true;
-        logger.info(`Dispatched fallback Telegram alert to @dealsequity thread ${threadId} for ${mentionTag}`);
+  const modeBadge = (portfolio.strategySettings?.portfolioMode || 'RIGOROUS') === 'RIGOROUS' ? '⚡ Rigorous' : '🛡️ Long-Term';
+  const userLabel = cleanMdText(portfolio.userId);
+  const nowStr = new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' });
+
+  const sections = [];
+  if (buyAlerts.length > 0) {
+    sections.push(`🟢 *Buy (${buyAlerts.length})*\n${buyAlerts.map(formatAlertLine).join('\n')}`);
+  }
+  if (sellAlerts.length > 0) {
+    sections.push(`🎯 *Sell / Exits (${sellAlerts.length})*\n${sellAlerts.map(formatAlertLine).join('\n')}`);
+  }
+
+  const header = `📊 *Portfolio Alerts (${userLabel} | ${modeBadge})*\n`;
+  const footer = `\n🕒 ${nowStr} IST`;
+  const fullMessage = header + sections.join('\n\n') + footer;
+
+  // Split into max 2 concise DM messages only if fullMessage approaches Telegram 4096-char limit
+  const chunks = [];
+  if (fullMessage.length <= 3600 || sections.length < 2) {
+    chunks.push(fullMessage.slice(0, 4000));
+  } else {
+    chunks.push((header + sections[0] + footer).slice(0, 4000));
+    chunks.push((header + sections[1] + footer).slice(0, 4000));
+  }
+
+  let messagesSent = 0;
+  for (const msg of chunks) {
+    try {
+      const dmRes = await sendRawTelegramMessage(targetChatId, msg);
+      if (dmRes.success) {
+        messagesSent++;
       }
-    }
-
-    // Record alert in history to enforce 12h cooldown
-    if (delivered) {
-      await recordUserAlert(portfolio.userId, {
-        symbol: alert.symbol,
-        alertType: alert.alertType,
-        cmp: alert.cmp,
-        weightedAvgBuyPrice: alert.weightedAvgBuyPrice,
-        pnlPercent: alert.pnlPercent,
-        deliveredVia: targetChatId ? 'direct_bot' : 'channel_mention'
-      });
+    } catch (dmErr) {
+      logger.warn(`Failed personal Telegram DM to chatId ${targetChatId} for user ${portfolio.userId}: ${dmErr.message}`);
     }
   }
+
+  if (messagesSent > 0) {
+    logger.info(`Delivered ${messagesSent} merged personal DM message(s) (${alerts.length} alerts) to ${portfolio.userId} (chatId: ${targetChatId})`);
+  }
+
+  return {
+    delivered: messagesSent > 0,
+    messagesSent,
+    deliveredAlerts: messagesSent > 0 ? alerts : []
+  };
 }
 
 /**
- * Evaluate all registered users' portfolios
+ * Evaluate all registered users' portfolios with single-flight mutex and 60s throttle
  */
 async function evaluateAllUsersPortfolios(options = { dispatchTelegram: true }) {
-  const portfolios = await getAllUserPortfolios();
-  logger.info(`Starting portfolio evaluation across ${portfolios.length} registered user profiles...`);
-
-  const results = [];
-  for (const p of portfolios) {
-    try {
-      const evalResult = await evaluateUserPortfolio(p.userId, options);
-      results.push(evalResult);
-    } catch (err) {
-      logger.warn(`Failed evaluating portfolio for user ${p.userId}:`, { error: err.message });
-    }
+  const now = Date.now();
+  if (!options.forceCheck && evalAllInFlight) {
+    return evalAllInFlight;
+  }
+  if (!options.forceCheck && options.dispatchTelegram && (now - lastEvalAllMs) < MIN_EVAL_ALL_INTERVAL_MS) {
+    logger.debug('[Portfolio Alerts] Skipping duplicate multi-user evaluation within 60s throttle.');
+    return [];
   }
 
-  return results;
+  const runEval = async () => {
+    lastEvalAllMs = Date.now();
+    const portfolios = await getAllUserPortfolios();
+    logger.info(`Starting portfolio evaluation across ${portfolios.length} registered user profiles...`);
+
+    const results = [];
+    for (const p of portfolios) {
+      try {
+        const evalResult = await evaluateUserPortfolio(p.userId, options);
+        results.push(evalResult);
+      } catch (err) {
+        logger.warn(`Failed evaluating portfolio for user ${p.userId}:`, { error: err.message });
+      }
+    }
+    return results;
+  };
+
+  if (options.forceCheck) {
+    return runEval();
+  }
+
+  evalAllInFlight = runEval().finally(() => {
+    evalAllInFlight = null;
+  });
+  return evalAllInFlight;
 }
 
 module.exports = {
   evaluateUserPortfolio,
   evaluateAllUsersPortfolios,
   dispatchUserTelegramAlerts,
-  dispatchUserWhatsappAlerts
+  dispatchUserWhatsappAlerts,
+  getPriceScaledThresholds,
+  evaluateZoneTrigger
 };

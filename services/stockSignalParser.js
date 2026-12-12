@@ -57,8 +57,9 @@ const NON_TICKER_BLACKLIST = new Set([
   'ABOVE', 'BELOW', 'UPTO', 'SECTOR', 'AUTOSECTOR', 'GLOBAL', 'WATCHLIST', 'PRICE',
   'TARGET', 'STAR', 'STARS', 'RATING', 'LEVEL', 'PRICEUPTO', 'BUYUPTO', 'SELLABOVE',
   'ADDITION', 'ADDITIONS', 'NEWADDITION', 'REMOVAL', 'REMOVALS', 'CONVICTION', 'INDIA',
-  'INDIAWATCHLIST', 'GLOBALWATCHLIST', 'WATCHLISTMODEL', 'MODELWATCHLIST',
-  'LOW', 'MEDIUM', 'HIGH', 'FULL', 'COMPLETE', 'PARTIAL', '50SELL', 'STOCKSTOBUY'
+  'INDIA', 'INDIAN', 'INDIAWATCHLIST', 'GLOBALWATCHLIST', 'WATCHLISTMODEL', 'MODELWATCHLIST',
+  'WATCHLISTALERT', 'LOW', 'MEDIUM', 'HIGH', 'FULL', 'COMPLETE', 'PARTIAL', '50SELL',
+  'STOCKSTOBUY', 'STOCKSTOSELL', 'STOCKTOSELL', 'STOCLTOSELL', 'SHARESTOSELL'
 ]);
 
 /**
@@ -139,6 +140,7 @@ function parseStockMessage(rawText, meta = {}) {
     companyName: null,
     action: null,
     price: null,
+    sellDirection: null,
     rating: null,
     conviction: null,
     target: null,
@@ -161,15 +163,32 @@ function parseStockMessage(rawText, meta = {}) {
       // Reject non-ticker words or deals chatter
       if (!symbol || symbol.length < 2 || symbol.length > 15 || NON_TICKER_BLACKLIST.has(symbol) || symbol.includes('WHEREWEEXPECT') || symbol.includes('MAXQTY')) {
         logger.debug(`Rejected non-ticker candidate: "${symbol}"`);
-        currentItem = { companyName: null, action: null, price: null, rating: null, conviction: null, target: null, stopLoss: null, horizon: null, rawLines: [] };
+        currentItem = { companyName: null, action: null, price: null, sellDirection: null, rating: null, conviction: null, target: null, stopLoss: null, horizon: null, rawLines: [] };
         return;
       }
 
       const action = currentItem.action || defaultAction || 'WATCH';
       const price = currentItem.price;
-      const rawText = currentItem.rawLines.join('\n');
+      const rawItemText = currentItem.rawLines.join('\n');
       const isExitCall = ['SELL', 'EXIT', 'COMPLETE_EXIT', 'PARTIAL_EXIT', 'REMOVED_FROM_WATCHLIST'].includes(action);
-      const isReinitiateCall = action === 'REINITIATE' || /reinitiate|re-initiate|re-enter|fresh\s+buy/i.test(rawText);
+      const isReinitiateCall = action === 'REINITIATE' || /reinitiate|re-initiate|re-enter|fresh\s+buy/i.test(rawItemText);
+      const exitDir = isExitCall
+        ? (currentItem.sellDirection || (price ? (/upto|up\s*to|below/i.test(rawItemText) ? 'UPTO' : 'ABOVE') : 'IMMEDIATE'))
+        : null;
+
+      let entryMin = null;
+      let entryMax = null;
+      if (isExitCall) {
+        if (exitDir === 'UPTO') {
+          entryMax = price;
+        } else {
+          entryMin = price;
+        }
+      } else if (action === 'BUY' || action === 'REINITIATE') {
+        entryMax = price;
+      } else {
+        entryMin = price;
+      }
 
       signals.push({
         id: generateSignalId(symbol, action, price, meta.timestamp, meta.source),
@@ -179,8 +198,9 @@ function parseStockMessage(rawText, meta = {}) {
         action,
         callType: currentItem.horizon ? currentItem.horizon.toUpperCase() : 'SWING',
         entryPrice: price,
-        entryMin: (action === 'BUY' || action === 'REINITIATE') ? null : price,
-        entryMax: (action === 'BUY' || action === 'REINITIATE') ? price : null,
+        entryMin,
+        entryMax,
+        exitDirection: exitDir,
         target1: currentItem.target || (isExitCall ? price : null),
         stopLoss: currentItem.stopLoss || null,
         rating: currentItem.rating,
@@ -193,7 +213,7 @@ function parseStockMessage(rawText, meta = {}) {
         source: meta.source || 'WhatsApp',
         sender: meta.sender || 'Unknown',
         timestamp: meta.timestamp || new Date().toISOString(),
-        rawText,
+        rawText: rawItemText,
         confidence: normalized.isMapped ? 0.95 : 0.70
       });
     }
@@ -202,6 +222,7 @@ function parseStockMessage(rawText, meta = {}) {
       companyName: null,
       action: null,
       price: null,
+      sellDirection: null,
       rating: null,
       conviction: null,
       target: null,
@@ -219,28 +240,31 @@ function parseStockMessage(rawText, meta = {}) {
     // Strip WhatsApp / Telegram forwarded headers like "[11/16, 7:05 PM] Dps Son Abhilash: "
     line = line.replace(/^\[?\d{1,2}[\/.-]\d{1,2}(?:[\/.-]\d{2,4})?,\s*\d{1,2}:\d{2}(?::\d{2})?\s*(?:[ap]\.?m\.?)?\]?\s*(?:-\s*)?[^:]*:\s*/i, '').trim();
 
-    // 0. Scope / Context Header (e.g. "India watchlist", "Global watchlist", "Model watchlist update")
-    const scopeMatch = line.match(/^(?:(india|global|us)\s+)?(?:model\s*)?watchlist(?:\s*(?:updates?|model|changes?))?:?$/i);
+    // 0. Scope / Context Header (e.g. "India watchlist", "Global watchlist", "Indian watchlist New addition", "Watchlist alert")
+    const scopeMatch = line.match(/^(?:(india|indian|global|us)\s+)?(?:model\s*)?watchlist(?:\s*(?:updates?|model|changes?|alert|alerts|new\s+additions?|additions?|removals?))?:?$/i);
     if (scopeMatch) {
       if (currentItem.companyName) flushCurrentItem();
       if (scopeMatch[1]) {
-        meta.marketScope = scopeMatch[1].toUpperCase();
+        const sc = scopeMatch[1].toUpperCase();
+        meta.marketScope = sc === 'INDIAN' ? 'INDIA' : sc;
       }
+      if (/additions?/i.test(line)) defaultAction = 'BUY';
+      if (/removals?/i.test(line)) defaultAction = 'REMOVED_FROM_WATCHLIST';
       continue;
     }
 
-    // 1. Directives: update defaultAction
-    if (/^stocks?\s+to\s+sell:?$/i.test(line)) {
+    // 1. Directives: update defaultAction (includes common typos like "Stocl to sell")
+    if (/^(?:stoc[kl]s?|sotcks?|shares?)\s+(?:to\s+)?(?:sell|exit)(?:\s+(?:list|now|here|today))?\s*:?$/i.test(line)) {
       if (currentItem.companyName) flushCurrentItem();
       defaultAction = 'SELL';
       continue;
     }
-    if (/^(?:new\s+(?:additions?|stocks?(?:\s+to\s+buy|\s+recommendations?)?)|additions?|added(?:\s+to\s+watchlist)?|price\s+range\s+and\s+star\s+rating\s+upgrade|star\s+rating\s+upgrade):?$/i.test(line)) {
+    if (/^(?:new\s+(?:additions?|stoc[kl]s?(?:\s+to\s+buy|\s+recommendations?)?)|additions?|added(?:\s+to\s+watchlist)?|price\s+range\s+and\s+star\s+rating\s+upgrade|star\s+rating\s+upgrade):?$/i.test(line)) {
       if (currentItem.companyName) flushCurrentItem();
       defaultAction = 'BUY';
       continue;
     }
-    if (/^(?:removals?|removed(?:\s+from\s+watchlist)?|exit(?:\s+from\s+watchlist)?|stocks?\s+removed|stocks?\s+to\s+sell):?$/i.test(line)) {
+    if (/^(?:removals?|removed(?:\s+from\s+watchlist)?|exit(?:\s+from\s+watchlist)?|stoc[kl]s?\s+removed):?$/i.test(line)) {
       if (currentItem.companyName) flushCurrentItem();
       defaultAction = 'REMOVED_FROM_WATCHLIST';
       continue;
@@ -318,10 +342,13 @@ function parseStockMessage(rawText, meta = {}) {
     }
 
     // 3. Action Check: Sell
-    const sellMatch = line.match(/^sell\s+(?:up\s*to|upto|above|at|around)?\s*[:\-]?\s*(?:₹\s*)?([\d,]+(?:\.\d+)?(?:\/-)?)/i);
+    const sellMatch = line.match(/^sell\s+(up\s*to|upto|below|above|at|around)?\s*[:\-]?\s*(?:₹\s*)?([\d,]+(?:\.\d+)?(?:\/-)?)/i);
     if (sellMatch) {
       currentItem.action = currentItem.action || 'SELL';
-      currentItem.price = parsePrice(sellMatch[1]);
+      if (sellMatch[1]) {
+        currentItem.sellDirection = /above/i.test(sellMatch[1]) ? 'ABOVE' : (/up\s*to|upto|below/i.test(sellMatch[1]) ? 'UPTO' : null);
+      }
+      currentItem.price = parsePrice(sellMatch[2]);
       currentItem.rawLines.push(rawLine);
       continue;
     }
@@ -363,6 +390,7 @@ function parseStockMessage(rawText, meta = {}) {
         currentItem.action = 'BUY';
       } else if (/sell/i.test(line)) {
         currentItem.action = 'SELL';
+        currentItem.sellDirection = /above/i.test(line) ? 'ABOVE' : (/up\s*to|upto|below/i.test(line) ? 'UPTO' : currentItem.sellDirection);
       }
       currentItem.price = parsePrice(entryMatch[1]);
       currentItem.rawLines.push(rawLine);
@@ -385,10 +413,11 @@ function parseStockMessage(rawText, meta = {}) {
       continue;
     }
 
-    // 9. Exit Level Check: Above / Below
-    const aboveMatch = line.match(/^(?:above|below|at|upto)\s*[:\-]?\s*(?:₹\s*)?([\d,]+(?:\.\d+)?(?:\/-)?)/i);
+    // 9. Exit Level Check: Above / Below / Upto
+    const aboveMatch = line.match(/^(above|below|at|upto|up\s*to)\s*[:\-]?\s*(?:₹\s*)?([\d,]+(?:\.\d+)?(?:\/-)?)/i);
     if (aboveMatch) {
-      currentItem.price = parsePrice(aboveMatch[1]);
+      currentItem.sellDirection = /above/i.test(aboveMatch[1]) ? 'ABOVE' : (/up\s*to|upto|below/i.test(aboveMatch[1]) ? 'UPTO' : currentItem.sellDirection);
+      currentItem.price = parsePrice(aboveMatch[2]);
       currentItem.rawLines.push(rawLine);
       continue;
     }
@@ -406,10 +435,21 @@ function parseStockMessage(rawText, meta = {}) {
       flushCurrentItem();
     }
 
-    // 12. Capture company name if line is not pure numbers or noise
+    // 12. Capture company name if line is not pure numbers or noise (strip inline trailing conviction like "Alphabet - low")
     if (!currentItem.companyName) {
       if (!/^\d+$/.test(line) && line.split(' ').length <= 6 && !line.includes(':')) {
-        currentItem.companyName = line.replace(/[:\-]+$/, '').trim();
+        const inlineConvMatch = line.match(/^(.+?)\s*[-–]\s*(low|medium|high)$/i);
+        if (inlineConvMatch) {
+          const cleanName = inlineConvMatch[1].replace(/[:\-]+$/, '').trim();
+          const lvl = inlineConvMatch[2].toLowerCase();
+          currentItem.companyName = cleanName;
+          currentItem.conviction = lvl.toUpperCase();
+          if (!currentItem.rating) {
+            currentItem.rating = lvl === 'high' ? 4 : lvl === 'medium' ? 3 : 2;
+          }
+        } else {
+          currentItem.companyName = line.replace(/[:\-]+$/, '').trim();
+        }
         currentItem.rawLines.push(rawLine);
       }
     } else {
