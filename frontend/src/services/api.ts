@@ -342,7 +342,20 @@ export const stocksAPI = {
   setFavorites: (favorites: string[], userId?: string) => api.post('/stocks/favorites', { favorites, userId }),
   getExcludedStocks: (userId?: string) => api.get('/stocks/excluded', { params: userId ? { userId } : undefined }),
   toggleExcludedStock: (symbol: string, userId?: string) => api.post('/stocks/excluded/toggle', { symbol, userId }),
-  setExcludedStocks: (excludedStocks: string[], userId?: string) => api.post('/stocks/excluded', { excludedStocks, userId })
+  setExcludedStocks: (excludedStocks: string[], userId?: string) => api.post('/stocks/excluded', { excludedStocks, userId }),
+  // Multi-website Stock Intelligence & Configurable Research Sites
+  getAllStockIntel: () => api.get('/stocks/equity/intel'),
+  getStockIntel: (symbol: string, refresh?: boolean, companyName?: string) =>
+    api.get(`/stocks/equity/intel/${encodeURIComponent(symbol)}`, { params: { ...(refresh ? { refresh: true } : {}), ...(companyName ? { companyName } : {}) }, timeout: 30000 }),
+  scrapeStockIntel: (symbol: string, companyName?: string) =>
+    api.post(`/stocks/equity/intel/${encodeURIComponent(symbol)}/scrape`, { companyName }, { timeout: 30000 }),
+  scrapeAllStockIntel: (limit?: number, symbol?: string) =>
+    api.post('/stocks/equity/intel/scrape-all', { limit, symbol }, { timeout: 90000 }),
+  getResearchWebsites: () => api.get('/stocks/equity/websites'),
+  saveResearchWebsite: (site: { id?: string; name: string; urlTemplate: string; category?: string; description?: string; enabled?: boolean }) =>
+    api.post('/stocks/equity/websites', site),
+  toggleResearchWebsite: (id: string) => api.patch(`/stocks/equity/websites/${encodeURIComponent(id)}/toggle`),
+  deleteResearchWebsite: (id: string) => api.delete(`/stocks/equity/websites/${encodeURIComponent(id)}`)
 };
 
 // IPO API

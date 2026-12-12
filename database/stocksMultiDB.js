@@ -17,6 +17,9 @@ let memoryDB = {
   notifications: [],
   sheetSnapshots: {},
   alertCooldowns: {},
+  stockIntel: {},
+  researchWebsites: {},
+  intelSeenEvents: {},
   whatsappScrapeStatus: {
     'SOIC 3yr Research': {
       groupName: 'SOIC 3yr Research',
@@ -1771,6 +1774,296 @@ function recordAlertSent(cooldownKey) {
   }
 }
 
+const DEFAULT_RESEARCH_WEBSITES = [
+  {
+    id: 'site_screener',
+    name: 'Screener.in',
+    urlTemplate: 'https://www.screener.in/company/{SYMBOL}/consolidated/',
+    fallbackUrlTemplate: 'https://www.screener.in/company/{SYMBOL}/',
+    category: 'Fundamentals & Ratios',
+    description: 'M.Cap, P/E, ROE, ROCE, Quarterly Sales/Profit progression, Shareholding & Pros/Cons',
+    scraperType: 'screener',
+    builtIn: true,
+    enabled: true
+  },
+  {
+    id: 'site_tijori',
+    name: 'Tijori Finance',
+    urlTemplate: 'https://www.tijorifinance.com/company/{SLUG}/',
+    category: 'Operational & Revenue Mix (Zerodha)',
+    description: 'Segment revenue mix, operational metrics, market share & triggers',
+    scraperType: 'generic',
+    builtIn: true,
+    enabled: true
+  },
+  {
+    id: 'site_trendlyne',
+    name: 'Trendlyne',
+    urlTemplate: 'https://trendlyne.com/equity/{SYMBOL}/stock-analysis/',
+    category: 'DVM Scores & Analyst Forecasts',
+    description: 'Durability, Valuation, Momentum scores, shareholding shifts & events',
+    scraperType: 'generic',
+    builtIn: true,
+    enabled: true
+  },
+  {
+    id: 'site_tickertape',
+    name: 'Tickertape',
+    urlTemplate: 'https://www.tickertape.in/stocks/{SLUG}',
+    category: 'Valuation & Forecasts',
+    description: 'Analyst forecasts, peer comparison, checklists & corporate actions',
+    scraperType: 'generic',
+    builtIn: true,
+    enabled: true
+  },
+  {
+    id: 'site_corp_news',
+    name: 'Corporate Filings & News (M&A / Transitions)',
+    urlTemplate: 'https://news.google.com/rss/search?q={QUERY}+acquisition+OR+merger+OR+CEO+OR+CFO+OR+order+OR+results+stock&hl=en-IN&gl=IN&ceid=IN:en',
+    category: 'Transitions & Acquisitions',
+    description: 'Real-time acquisitions, buyouts, CEO/CFO transitions, order wins & corporate actions',
+    scraperType: 'news_rss',
+    builtIn: true,
+    enabled: true
+  },
+  {
+    id: 'site_nse',
+    name: 'NSE India / MarketsMojo',
+    urlTemplate: 'https://www.nseindia.com/get-quotes/equity?symbol={SYMBOL}',
+    category: 'Exchange Filings & Internal View',
+    description: 'Official NSE corporate announcements, board meetings & price bands',
+    scraperType: 'generic',
+    builtIn: true,
+    enabled: true
+  }
+];
+
+function stripUndefinedDeep(obj) {
+  if (Array.isArray(obj)) {
+    return obj.map(stripUndefinedDeep).filter(v => v !== undefined);
+  }
+  if (obj && typeof obj === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(obj)) {
+      if (v === undefined) continue;
+      out[k] = stripUndefinedDeep(v);
+    }
+    return out;
+  }
+  return obj;
+}
+
+function ensureDefaultResearchWebsites() {
+  if (!memoryDB.researchWebsites || typeof memoryDB.researchWebsites !== 'object') {
+    memoryDB.researchWebsites = {};
+  }
+  let seeded = false;
+  for (const defSite of DEFAULT_RESEARCH_WEBSITES) {
+    if (!memoryDB.researchWebsites[defSite.id]) {
+      memoryDB.researchWebsites[defSite.id] = {
+        ...defSite,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        lastScrapedAt: null
+      };
+      seeded = true;
+    }
+  }
+  if (seeded) persistLocalDB();
+  return memoryDB.researchWebsites;
+}
+
+async function getResearchWebsites() {
+  ensureDefaultResearchWebsites();
+  const fb = getFirebaseDB();
+  if (fb) {
+    try {
+      const snap = await safeFirebaseRead(fb.ref('stocks/research_websites').once('value'), 2000);
+      const val = snap ? snap.val() : null;
+      if (val && typeof val === 'object') {
+        memoryDB.researchWebsites = { ...memoryDB.researchWebsites, ...val };
+        persistLocalDB();
+      } else {
+        fb.ref('stocks/research_websites').set(stripUndefinedDeep(memoryDB.researchWebsites)).catch(() => {});
+      }
+    } catch (e) {
+      logger.debug('Could not read research_websites from Firebase, returning cache:', { error: e.message });
+    }
+  }
+  return Object.values(memoryDB.researchWebsites).sort((a, b) => {
+    if (Boolean(a.builtIn) !== Boolean(b.builtIn)) return a.builtIn ? -1 : 1;
+    return String(a.name || '').localeCompare(String(b.name || ''));
+  });
+}
+
+async function saveResearchWebsite(siteInput = {}) {
+  ensureDefaultResearchWebsites();
+  const name = String(siteInput.name || '').trim();
+  const urlTemplate = String(siteInput.urlTemplate || siteInput.url || '').trim();
+  if (!name || !urlTemplate) {
+    throw new Error('Website name and URL template are required');
+  }
+  if (!/^https?:\/\//i.test(urlTemplate)) {
+    throw new Error('Website URL template must start with http:// or https://');
+  }
+
+  const rawId = siteInput.id || `site_custom_${name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 32)}_${Date.now().toString(36)}`;
+  const id = sanitizeCooldownKey(rawId);
+  const existing = memoryDB.researchWebsites[id] || {};
+  const record = stripUndefinedDeep({
+    ...existing,
+    id,
+    name,
+    urlTemplate,
+    fallbackUrlTemplate: siteInput.fallbackUrlTemplate || existing.fallbackUrlTemplate || null,
+    category: String(siteInput.category || existing.category || 'Custom Research').trim(),
+    description: String(siteInput.description || existing.description || 'User-configured stock research website').trim(),
+    scraperType: siteInput.scraperType || existing.scraperType || (/rss|news\.google/i.test(urlTemplate) ? 'news_rss' : 'generic'),
+    builtIn: Boolean(existing.builtIn),
+    enabled: siteInput.enabled !== undefined ? Boolean(siteInput.enabled) : (existing.enabled !== undefined ? Boolean(existing.enabled) : true),
+    lastScrapedAt: siteInput.lastScrapedAt || existing.lastScrapedAt || null,
+    createdAt: existing.createdAt || new Date().toISOString(),
+    updatedAt: new Date().toISOString()
+  });
+
+  memoryDB.researchWebsites[id] = record;
+  persistLocalDB();
+
+  const fb = getFirebaseDB();
+  if (fb) {
+    await safeFirebaseWrite(fb.ref(`stocks/research_websites/${id}`).set(record), 3500).catch(err => {
+      logger.warn('Failed syncing research website to Firebase:', { error: err.message });
+    });
+  }
+  return record;
+}
+
+async function deleteResearchWebsite(id) {
+  ensureDefaultResearchWebsites();
+  const safeId = sanitizeCooldownKey(id);
+  const existing = memoryDB.researchWebsites[safeId];
+  if (!existing) return { deleted: false, reason: 'NOT_FOUND' };
+  if (existing.builtIn) {
+    throw new Error('Built-in research websites cannot be deleted; disable them instead.');
+  }
+
+  delete memoryDB.researchWebsites[safeId];
+  persistLocalDB();
+  const fb = getFirebaseDB();
+  if (fb) {
+    await safeFirebaseWrite(fb.ref(`stocks/research_websites/${safeId}`).remove(), 3500).catch(() => {});
+  }
+  return { deleted: true, id: safeId };
+}
+
+async function getAllStockIntel() {
+  if (!memoryDB.stockIntel || typeof memoryDB.stockIntel !== 'object') {
+    memoryDB.stockIntel = {};
+  }
+  const fb = getFirebaseDB();
+  if (fb) {
+    try {
+      const snap = await safeFirebaseRead(fb.ref('stocks/stock_intel').once('value'), 3000);
+      const val = snap ? snap.val() : null;
+      if (val && typeof val === 'object') {
+        memoryDB.stockIntel = { ...memoryDB.stockIntel, ...val };
+        persistLocalDB();
+      }
+    } catch (e) {
+      logger.debug('Could not read stock_intel from Firebase, returning cache:', { error: e.message });
+    }
+  }
+  return memoryDB.stockIntel;
+}
+
+async function getStockIntel(symbol) {
+  const cleanSym = sanitizeCooldownKey(String(symbol || '').toUpperCase().trim());
+  if (!cleanSym) return null;
+  if (!memoryDB.stockIntel) memoryDB.stockIntel = {};
+  const fb = getFirebaseDB();
+  if (fb) {
+    try {
+      const snap = await safeFirebaseRead(fb.ref(`stocks/stock_intel/${cleanSym}`).once('value'), 2500);
+      const val = snap ? snap.val() : null;
+      if (val) {
+        memoryDB.stockIntel[cleanSym] = val;
+        persistLocalDB();
+        return val;
+      }
+    } catch (_) {}
+  }
+  return memoryDB.stockIntel[cleanSym] || null;
+}
+
+async function saveStockIntel(symbol, intelData) {
+  const cleanSym = sanitizeCooldownKey(String(symbol || '').toUpperCase().trim());
+  if (!cleanSym || !intelData) return null;
+  if (!memoryDB.stockIntel) memoryDB.stockIntel = {};
+
+  const record = stripUndefinedDeep({
+    ...intelData,
+    symbol: String(symbol || cleanSym).toUpperCase().trim(),
+    updatedAt: new Date().toISOString()
+  });
+
+  memoryDB.stockIntel[cleanSym] = record;
+  persistLocalDB();
+
+  const fb = getFirebaseDB();
+  if (fb) {
+    await safeFirebaseWrite(fb.ref(`stocks/stock_intel/${cleanSym}`).set(record), 4000).catch(err => {
+      logger.warn(`Failed syncing stock_intel for ${cleanSym} to Firebase:`, { error: err.message });
+    });
+  }
+  return record;
+}
+
+let lastSeenEventsSyncMs = 0;
+
+async function syncIntelSeenEventsFromFirebase(force = false) {
+  const now = Date.now();
+  if (!force && now - lastSeenEventsSyncMs < 45000) {
+    return memoryDB.intelSeenEvents || {};
+  }
+  if (!memoryDB.intelSeenEvents) memoryDB.intelSeenEvents = {};
+  const fb = getFirebaseDB();
+  if (!fb) return memoryDB.intelSeenEvents;
+  lastSeenEventsSyncMs = now;
+  try {
+    const snap = await safeFirebaseRead(fb.ref('stocks/intel_seen_events').once('value'), 2500);
+    const val = snap ? snap.val() : null;
+    if (val && typeof val === 'object') {
+      memoryDB.intelSeenEvents = { ...memoryDB.intelSeenEvents, ...val };
+    }
+  } catch (_) {}
+  return memoryDB.intelSeenEvents;
+}
+
+function isIntelEventNotified(eventHash) {
+  if (!memoryDB.intelSeenEvents) memoryDB.intelSeenEvents = {};
+  const safeKey = sanitizeCooldownKey(eventHash);
+  return Boolean(memoryDB.intelSeenEvents[safeKey]);
+}
+
+function recordIntelEventNotified(eventHash, meta = {}) {
+  if (!memoryDB.intelSeenEvents) memoryDB.intelSeenEvents = {};
+  const safeKey = sanitizeCooldownKey(eventHash);
+  const payload = stripUndefinedDeep({
+    ...meta,
+    eventHash: safeKey,
+    notifiedAt: new Date().toISOString()
+  });
+  memoryDB.intelSeenEvents[safeKey] = payload;
+  persistLocalDB();
+
+  const fb = getFirebaseDB();
+  if (fb) {
+    try {
+      fb.ref(`stocks/intel_seen_events/${safeKey}`).set(payload).catch(() => {});
+    } catch (_) {}
+  }
+}
+
 module.exports = {
   getSourcePriority,
   saveRawMessage,
@@ -1796,6 +2089,16 @@ module.exports = {
   syncAlertCooldownsFromFirebase,
   isAlertOnCooldown,
   recordAlertSent,
+  DEFAULT_RESEARCH_WEBSITES,
+  getResearchWebsites,
+  saveResearchWebsite,
+  deleteResearchWebsite,
+  getAllStockIntel,
+  getStockIntel,
+  saveStockIntel,
+  syncIntelSeenEventsFromFirebase,
+  isIntelEventNotified,
+  recordIntelEventNotified,
   persistLocalDB,
   getFirebaseDB,
   getWhatsAppStockStates,
