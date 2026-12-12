@@ -193,6 +193,21 @@ const EquityPage: React.FC = () => {
   // Mobile actions collapsible drawer
   const [showMoreActions, setShowMoreActions] = useState(false);
 
+  // Multi-website Stock Intelligence & Configurable Research Websites
+  const [stockIntelMap, setStockIntelMap] = useState<Record<string, any>>({});
+  const [researchWebsites, setResearchWebsites] = useState<any[]>([]);
+  const [selectedIntelSymbol, setSelectedIntelSymbol] = useState<string | null>(null);
+  const [selectedIntelCompany, setSelectedIntelCompany] = useState<string | null>(null);
+  const [isScrapingIntelSymbol, setIsScrapingIntelSymbol] = useState<boolean>(false);
+  const [isScrapingAllIntel, setIsScrapingAllIntel] = useState<boolean>(false);
+  const [showWebsitesModal, setShowWebsitesModal] = useState<boolean>(false);
+  const [websiteForm, setWebsiteForm] = useState<{ name: string; urlTemplate: string; category: string; description: string }>({
+    name: '',
+    urlTemplate: '',
+    category: 'Custom Research',
+    description: ''
+  });
+
   // Responsive view mode: 'cards' on mobile/tablets by default (<= 1024px), 'table' on desktop
   const [viewMode, setViewMode] = useState<'cards' | 'table'>(() => {
     try {
@@ -738,7 +753,7 @@ const EquityPage: React.FC = () => {
   const fetchDashboardData = async (silent = false) => {
     if (!silent) setIsLoading(true);
     try {
-      const [signalsRes, insightsRes, doubtsRes, notifsRes, schedRes, waFeedRes, snapRes, waGroupsRes, tgStatusRes] = await Promise.allSettled([
+      const [signalsRes, insightsRes, doubtsRes, notifsRes, schedRes, waFeedRes, snapRes, waGroupsRes, tgStatusRes, intelRes, websitesRes] = await Promise.allSettled([
         stocksAPI.getEquitySignals(),
         stocksAPI.getEquityInsights(),
         stocksAPI.getClarifications(),
@@ -747,7 +762,9 @@ const EquityPage: React.FC = () => {
         stocksAPI.getWhatsAppFeed(300),
         stocksAPI.getSheetSnapshots(),
         stocksAPI.getWhatsAppGroupsStatus(),
-        stocksAPI.getTelegramStatus()
+        stocksAPI.getTelegramStatus(),
+        stocksAPI.getAllStockIntel(),
+        stocksAPI.getResearchWebsites()
       ]);
 
       let loadedSignals: StockSignal[] = [];
@@ -756,9 +773,17 @@ const EquityPage: React.FC = () => {
       let loadedWaFeed: WhatsAppFeedItem[] = [];
       let loadedSnapshots: Record<string, any> = {};
       let loadedScheduler: any = null;
+      let loadedIntelMap: Record<string, any> = {};
+      let loadedWebsites: any[] = [];
 
       if (signalsRes.status === 'fulfilled' && signalsRes.value.data?.success) {
         loadedSignals = signalsRes.value.data.data || [];
+      }
+      if (intelRes.status === 'fulfilled' && intelRes.value.data?.success) {
+        loadedIntelMap = intelRes.value.data.data || {};
+      }
+      if (websitesRes.status === 'fulfilled' && websitesRes.value.data?.success) {
+        loadedWebsites = websitesRes.value.data.data || [];
       }
       if (insightsRes.status === 'fulfilled' && insightsRes.value.data?.success) {
         loadedInsights = insightsRes.value.data.data || [];
@@ -878,6 +903,28 @@ const EquityPage: React.FC = () => {
       }
 
       // Ensure stored WhatsApp signal rawText entries are also available if 9223 hasn't updated raw_messages
+      // Firebase RTDB fallback for Stock Intel & Research Websites when API is offline (e.g. Vercel)
+      if (Object.keys(loadedIntelMap).length === 0) {
+        try {
+          const fbIntelRes = await fetch('https://lowerdealhub-default-rtdb.asia-southeast1.firebasedatabase.app/stocks/stock_intel.json');
+          if (fbIntelRes.ok) {
+            const val = await fbIntelRes.json();
+            if (val && typeof val === 'object') loadedIntelMap = val;
+          }
+        } catch (_) {}
+      }
+      if (loadedWebsites.length === 0) {
+        try {
+          const fbWebRes = await fetch('https://lowerdealhub-default-rtdb.asia-southeast1.firebasedatabase.app/stocks/research_websites.json');
+          if (fbWebRes.ok) {
+            const val = await fbWebRes.json();
+            if (val && typeof val === 'object') loadedWebsites = Object.values(val);
+          }
+        } catch (_) {}
+      }
+      if (Object.keys(loadedIntelMap).length > 0) setStockIntelMap(loadedIntelMap);
+      if (loadedWebsites.length > 0) setResearchWebsites(loadedWebsites);
+
       if (loadedSignals.length > 0) {
         const seenTexts = new Set(loadedWaFeed.map(m => (m.text || '').toLowerCase().replace(/\s+/g, ' ').trim()));
         const extraFromSigs: WhatsAppFeedItem[] = [];
@@ -967,6 +1014,95 @@ const EquityPage: React.FC = () => {
       console.error('Error fetching equity dashboard data:', err?.message, err?.response?.status, err?.config?.url);
     } finally {
       if (!silent) setIsLoading(false);
+    }
+  };
+
+  // Multi-website Stock Intel & Research Websites Handlers
+  const openStockIntel = async (symbol: string, companyName?: string) => {
+    const cleanSym = String(symbol || '').toUpperCase().trim();
+    if (!cleanSym) return;
+    setSelectedIntelSymbol(cleanSym);
+    setSelectedIntelCompany(companyName || cleanSym);
+    if (!stockIntelMap[cleanSym]) {
+      setIsScrapingIntelSymbol(true);
+      try {
+        const res = await stocksAPI.getStockIntel(cleanSym, false, companyName);
+        if (res.data?.success && res.data.data) {
+          setStockIntelMap(prev => ({ ...prev, [cleanSym]: res.data.data }));
+        }
+      } catch (err) {
+        console.warn('Could not load/scrape stock intel for', cleanSym, err);
+      } finally {
+        setIsScrapingIntelSymbol(false);
+      }
+    }
+  };
+
+  const handleRefreshSingleStockIntel = async () => {
+    if (!selectedIntelSymbol) return;
+    setIsScrapingIntelSymbol(true);
+    try {
+      const res = await stocksAPI.scrapeStockIntel(selectedIntelSymbol, selectedIntelCompany || undefined);
+      if (res.data?.success && res.data.data) {
+        setStockIntelMap(prev => ({ ...prev, [selectedIntelSymbol]: res.data.data }));
+        setBannerNotice({ type: 'success', text: `✅ Refreshed ${selectedIntelSymbol} across ${res.data.data.scrapedSiteCount || 0}/${res.data.data.totalSitesChecked || 0} websites.` });
+      }
+    } catch (err: any) {
+      setBannerNotice({ type: 'error', text: err?.response?.data?.error || 'Failed to scrape stock websites.' });
+    } finally {
+      setIsScrapingIntelSymbol(false);
+    }
+  };
+
+  const handleSaveResearchWebsite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!websiteForm.name.trim() || !websiteForm.urlTemplate.trim()) return;
+    try {
+      const res = await stocksAPI.saveResearchWebsite(websiteForm);
+      if (res.data?.success) {
+        if (Array.isArray(res.data.websites)) setResearchWebsites(res.data.websites);
+        setWebsiteForm({ name: '', urlTemplate: '', category: 'Custom Research', description: '' });
+        setBannerNotice({ type: 'success', text: res.data.message || 'Research website added!' });
+      }
+    } catch (err: any) {
+      setBannerNotice({ type: 'error', text: err?.response?.data?.error || 'Failed to save research website.' });
+    }
+  };
+
+  const handleToggleResearchWebsite = async (id: string) => {
+    try {
+      const res = await stocksAPI.toggleResearchWebsite(id);
+      if (res.data?.success && Array.isArray(res.data.websites)) {
+        setResearchWebsites(res.data.websites);
+      }
+    } catch (err: any) {
+      setBannerNotice({ type: 'error', text: err?.response?.data?.error || 'Failed to toggle website.' });
+    }
+  };
+
+  const handleDeleteResearchWebsite = async (id: string) => {
+    try {
+      const res = await stocksAPI.deleteResearchWebsite(id);
+      if (res.data?.success && Array.isArray(res.data.websites)) {
+        setResearchWebsites(res.data.websites);
+      }
+    } catch (err: any) {
+      setBannerNotice({ type: 'error', text: err?.response?.data?.error || 'Failed to remove website.' });
+    }
+  };
+
+  const handleScrapeAllStocksIntel = async () => {
+    setIsScrapingAllIntel(true);
+    try {
+      const res = await stocksAPI.scrapeAllStockIntel(25);
+      if (res.data?.success) {
+        setBannerNotice({ type: 'success', text: `🌐 ${res.data.message}` });
+        await fetchDashboardData(true);
+      }
+    } catch (err: any) {
+      setBannerNotice({ type: 'error', text: err?.response?.data?.error || 'Batch research scrape failed.' });
+    } finally {
+      setIsScrapingAllIntel(false);
     }
   };
 
@@ -2718,6 +2854,16 @@ const EquityPage: React.FC = () => {
                 Last Scrape
               </span>
             )}
+          </button>
+
+          {/* Priority 3c: Multi-Website Stock Research Sites */}
+          <button
+            className="btn-outline"
+            style={{ borderColor: '#6366f1', color: '#4338ca', fontWeight: 600 }}
+            onClick={() => setShowWebsitesModal(true)}
+            title="View & manage Screener, Tijori, Trendlyne, Tickertape & custom research websites"
+          >
+            🌐 Research Sites ({researchWebsites.filter(w => w.enabled !== false).length || 6})
           </button>
 
           {/* Priority 4: Expandable More Tools */}
@@ -5309,7 +5455,23 @@ const EquityPage: React.FC = () => {
                         <div className="portfolio-card-header">
                           <div className="portfolio-card-title-group">
                             <div className="portfolio-card-symbol-row">
-                              <span className="portfolio-card-symbol">{h.symbol}</span>
+                              <span
+                                className="portfolio-card-symbol"
+                                onClick={() => openStockIntel(h.symbol, pos?.companyName || h.companyName)}
+                                style={{ cursor: 'pointer', textDecoration: 'underline', textDecorationStyle: 'dotted' }}
+                                title={stockIntelMap[(h.symbol || '').toUpperCase()]?.progressSummary?.headline || 'Click to view multi-website research, quarterly progression & acquisitions/transitions'}
+                              >
+                                {h.symbol}
+                              </span>
+                              {(stockIntelMap[(h.symbol || '').toUpperCase()]?.progressSummary?.criticalEventCount || 0) > 0 && (
+                                <span
+                                  onClick={() => openStockIntel(h.symbol, pos?.companyName || h.companyName)}
+                                  style={{ cursor: 'pointer', fontSize: '9px', background: '#fef3c7', color: '#b45309', border: '1px solid #f59e0b', borderRadius: '4px', padding: '1px 5px', fontWeight: 700 }}
+                                  title="Transition / Acquisition detected — click for details"
+                                >
+                                  🔔 M&amp;A / Trans
+                                </span>
+                              )}
                               <span className="portfolio-card-demat">{h.dematAccount}</span>
                               {starRating > 0 ? (
                                 <span className="portfolio-card-stars">⭐ {starRating}★</span>
@@ -5571,7 +5733,22 @@ const EquityPage: React.FC = () => {
                         <tr key={h.id}>
                           <td>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
-                              <div className="portfolio-stock-name">{h.symbol}</div>
+                              <div
+                                className="portfolio-stock-name"
+                                onClick={() => openStockIntel(h.symbol, pos?.companyName || h.companyName)}
+                                style={{ cursor: 'pointer', textDecoration: 'underline', textDecorationStyle: 'dotted' }}
+                                title={stockIntelMap[(h.symbol || '').toUpperCase()]?.progressSummary?.headline || 'Click for stock details, quarterly progress & transitions'}
+                              >
+                                {h.symbol}
+                              </div>
+                              {(stockIntelMap[(h.symbol || '').toUpperCase()]?.progressSummary?.criticalEventCount || 0) > 0 && (
+                                <span
+                                  onClick={() => openStockIntel(h.symbol, pos?.companyName || h.companyName)}
+                                  style={{ cursor: 'pointer', fontSize: '9px', background: '#fef3c7', color: '#b45309', border: '1px solid #f59e0b', borderRadius: '3px', padding: '0 4px', fontWeight: 700 }}
+                                >
+                                  🔔 M&amp;A
+                                </span>
+                              )}
                               {userFavorites.includes((h.symbol || '').toUpperCase()) && (
                                 <span style={{ fontSize: '9px', background: '#fef3c7', color: '#92400e', border: '1px solid #f59e0b', borderRadius: '3px', padding: '0 4px', fontWeight: 700 }}>
                                   Fav
@@ -5810,7 +5987,22 @@ const EquityPage: React.FC = () => {
                       {/* Compact Header Line */}
                       <div className="mobile-card-compact-header">
                         <div className="mobile-card-primary-info">
-                          <span className="mobile-card-symbol">{sig.symbol}</span>
+                          <span
+                            className="mobile-card-symbol"
+                            onClick={() => openStockIntel(sig.symbol, sig.companyName)}
+                            style={{ cursor: 'pointer', textDecoration: 'underline', textDecorationStyle: 'dotted' }}
+                            title="Click for multi-website research, quarterly progress & acquisitions/transitions"
+                          >
+                            {sig.symbol}
+                          </span>
+                          {(stockIntelMap[(sig.symbol || '').toUpperCase()]?.progressSummary?.criticalEventCount || 0) > 0 && (
+                            <span
+                              onClick={() => openStockIntel(sig.symbol, sig.companyName)}
+                              style={{ cursor: 'pointer', background: '#fef3c7', color: '#b45309', border: '1px solid #f59e0b', padding: '1px 5px', borderRadius: '4px', fontWeight: 700, fontSize: '9px' }}
+                            >
+                              🔔 M&amp;A
+                            </span>
+                          )}
                           {isFav && (
                             <span className="favorite-badge-pill" style={{ background: '#fef3c7', color: '#92400e', border: '1px solid #f59e0b', padding: '1px 5px', borderRadius: '4px', fontWeight: 700, fontSize: '9px' }}>
                               ⭐ Fav
@@ -6048,7 +6240,23 @@ const EquityPage: React.FC = () => {
                           <td>
                             <div className="symbol-name-col">
                               <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
-                                <span className="symbol-code">{sig.symbol}</span>
+                                <span
+                                  className="symbol-code"
+                                  onClick={() => openStockIntel(sig.symbol, sig.companyName)}
+                                  style={{ cursor: 'pointer', textDecoration: 'underline', textDecorationStyle: 'dotted', color: '#1d4ed8' }}
+                                  title={stockIntelMap[(sig.symbol || '').toUpperCase()]?.progressSummary?.headline || 'Click to inspect multi-website research & transitions/acquisitions'}
+                                >
+                                  {sig.symbol}
+                                </span>
+                                {(stockIntelMap[(sig.symbol || '').toUpperCase()]?.progressSummary?.criticalEventCount || 0) > 0 && (
+                                  <span
+                                    onClick={() => openStockIntel(sig.symbol, sig.companyName)}
+                                    style={{ cursor: 'pointer', fontSize: '9px', background: '#fef3c7', color: '#b45309', border: '1px solid #f59e0b', borderRadius: '3px', padding: '0 4px', fontWeight: 700 }}
+                                    title="Acquisition or transition event detected"
+                                  >
+                                    🔔 M&amp;A
+                                  </span>
+                                )}
                                 {isFav && (
                                   <span style={{ fontSize: '9px', background: '#fef3c7', color: '#92400e', border: '1px solid #f59e0b', borderRadius: '3px', padding: '0 3px', fontWeight: 700 }}>
                                     Fav
@@ -7556,6 +7764,393 @@ const EquityPage: React.FC = () => {
                   {isImportingDump ? '⏳ Importing Holdings...' : `✅ Confirm & Import (${excelExtractionResult.totalHoldings || 0} Stocks)`}
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 5: Stock Research, Progress & Acquisitions/Transitions Details */}
+      {selectedIntelSymbol && (
+        <div className="modal-overlay" onClick={() => setSelectedIntelSymbol(null)}>
+          <div className="portfolio-modal-content" style={{ maxWidth: '860px', width: '95%' }} onClick={(e) => e.stopPropagation()}>
+            {(() => {
+              const intel = stockIntelMap[selectedIntelSymbol] || null;
+              const f = intel?.fundamentals || {};
+              const qp = intel?.quarterlyProgress || null;
+              const sh = intel?.shareholding || null;
+              const prog = intel?.progressSummary || {};
+              const events = Array.isArray(intel?.events) ? intel.events : [];
+              const sites = Array.isArray(intel?.websiteSnapshots) ? intel.websiteSnapshots : [];
+
+              return (
+                <>
+                  <div className="modal-header" style={{ background: 'linear-gradient(135deg, #f8fafc 0%, #eef2ff 100%)', borderBottom: '1px solid #e2e8f0' }}>
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <h3 style={{ margin: 0 }}>📊 {selectedIntelSymbol} — Stock Research &amp; Progress</h3>
+                        {prog.trajectory && (
+                          <span style={{
+                            fontSize: '11px',
+                            fontWeight: 700,
+                            padding: '2px 8px',
+                            borderRadius: '12px',
+                            background: prog.trajectory === 'STRONG_GROWTH' ? '#dcfce7' : prog.trajectory === 'MODERATING' ? '#fee2e2' : '#e0e7ff',
+                            color: prog.trajectory === 'STRONG_GROWTH' ? '#166534' : prog.trajectory === 'MODERATING' ? '#991b1b' : '#3730a3'
+                          }}>
+                            {prog.trajectory.replace('_', ' ')}
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ fontSize: '12px', color: '#475569', marginTop: '3px' }}>
+                        {intel?.companyName || selectedIntelCompany} {intel?.sector ? `• ${intel.sector}` : ''} {intel?.industry ? `(${intel.industry})` : ''}
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <button
+                        type="button"
+                        className="btn-outline"
+                        style={{ fontSize: '12px', padding: '5px 10px' }}
+                        onClick={handleRefreshSingleStockIntel}
+                        disabled={isScrapingIntelSymbol}
+                      >
+                        {isScrapingIntelSymbol ? '⏳ Scraping...' : '🔄 Refresh Sites'}
+                      </button>
+                      <button className="modal-close-btn" onClick={() => setSelectedIntelSymbol(null)}>✕</button>
+                    </div>
+                  </div>
+
+                  <div className="portfolio-modal-body" style={{ maxHeight: '75vh', overflowY: 'auto', padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                    {isScrapingIntelSymbol && !intel ? (
+                      <div style={{ textAlign: 'center', padding: '32px', color: '#475569' }}>
+                        ⏳ Scraping Screener, Tijori, Trendlyne, Tickertape &amp; Corporate Filings for <strong>{selectedIntelSymbol}</strong>...
+                      </div>
+                    ) : !intel ? (
+                      <div style={{ textAlign: 'center', padding: '24px', color: '#64748b' }}>
+                        No cached data yet. Click <strong>🔄 Refresh Sites</strong> above to collect details from all configured websites.
+                      </div>
+                    ) : (
+                      <>
+                        {/* Progress Headline & About */}
+                        <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '12px 14px' }}>
+                          <div style={{ fontWeight: 700, fontSize: '13px', color: '#0f172a', marginBottom: '4px' }}>
+                            📈 Progress Summary: {prog.headline || 'Synced'}
+                          </div>
+                          {intel.about && (
+                            <div style={{ fontSize: '12px', color: '#475569', lineHeight: 1.5 }}>{intel.about}</div>
+                          )}
+                          <div style={{ fontSize: '11px', color: '#64748b', marginTop: '6px' }}>
+                            Last scraped: {intel.lastScrapedAt ? new Date(intel.lastScrapedAt).toLocaleString('en-IN') : 'Just now'} ({intel.scrapedSiteCount || 0}/{intel.totalSitesChecked || 0} websites)
+                          </div>
+                        </div>
+
+                        {/* Key Fundamentals Grid */}
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: '8px' }}>
+                          {[
+                            { label: 'Market Cap', value: f.marketCap || '-' },
+                            { label: 'Live Price', value: f.currentPrice ? `₹${f.currentPrice}` : '-' },
+                            { label: '52W High / Low', value: f.highLow || '-' },
+                            { label: 'P/E Ratio', value: f.stockPE ?? '-' },
+                            { label: 'ROCE %', value: f.roce !== undefined && f.roce !== null ? `${f.roce}%` : '-' },
+                            { label: 'ROE %', value: f.roe !== undefined && f.roe !== null ? `${f.roe}%` : '-' },
+                            { label: 'Promoter %', value: sh?.promoters !== undefined && sh?.promoters !== null ? `${sh.promoters}%${sh.promoterDelta ? ` (${sh.promoterDelta > 0 ? '+' : ''}${sh.promoterDelta}%)` : ''}` : '-' }
+                          ].map((m, idx) => (
+                            <div key={idx} style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: '6px', padding: '8px 10px' }}>
+                              <div style={{ fontSize: '10px', color: '#64748b', textTransform: 'uppercase', fontWeight: 600 }}>{m.label}</div>
+                              <div style={{ fontSize: '13px', fontWeight: 700, color: '#0f172a', marginTop: '2px' }}>{m.value}</div>
+                            </div>
+                          ))}
+                        </div>
+
+                        {/* Acquisitions, Transitions & Corporate Filings */}
+                        <div>
+                          <h4 style={{ margin: '0 0 8px 0', fontSize: '14px', color: '#0f172a' }}>
+                            🔔 Transitions, Acquisitions &amp; Corporate Events ({events.length})
+                          </h4>
+                          {events.length === 0 ? (
+                            <div style={{ fontSize: '12px', color: '#64748b', background: '#f8fafc', padding: '10px', borderRadius: '6px' }}>
+                              No major acquisition or leadership transition headlines detected in recent filings.
+                            </div>
+                          ) : (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                              {events.map((ev: any, idx: number) => {
+                                const isHigh = ev.type === 'ACQUISITION' || ev.type === 'TRANSITION';
+                                return (
+                                  <div key={idx} style={{
+                                    padding: '8px 12px',
+                                    borderRadius: '6px',
+                                    border: isHigh ? '1px solid #f59e0b' : '1px solid #e2e8f0',
+                                    background: isHigh ? '#fffbeb' : '#fff',
+                                    display: 'flex',
+                                    justifyContent: 'space-between',
+                                    alignItems: 'flex-start',
+                                    gap: '10px'
+                                  }}>
+                                    <div style={{ fontSize: '12px' }}>
+                                      <span style={{
+                                        fontWeight: 700,
+                                        fontSize: '10px',
+                                        padding: '1px 6px',
+                                        borderRadius: '4px',
+                                        marginRight: '6px',
+                                        background: ev.type === 'ACQUISITION' ? '#fee2e2' : ev.type === 'TRANSITION' ? '#fef3c7' : '#e0e7ff',
+                                        color: ev.type === 'ACQUISITION' ? '#991b1b' : ev.type === 'TRANSITION' ? '#92400e' : '#3730a3'
+                                      }}>
+                                        {ev.label || ev.type}
+                                      </span>
+                                      <span style={{ color: '#0f172a', fontWeight: 500 }}>{ev.title}</span>
+                                      <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
+                                        {ev.source} • {ev.publishedAt ? new Date(ev.publishedAt).toLocaleDateString('en-IN') : ''}
+                                      </div>
+                                    </div>
+                                    {ev.link && (
+                                      <a href={ev.link} target="_blank" rel="noopener noreferrer" style={{ fontSize: '11px', color: '#2563eb', whiteSpace: 'nowrap', fontWeight: 600 }}>
+                                        Read ↗
+                                      </a>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Quarterly Trajectory */}
+                        {qp && Array.isArray(qp.periods) && qp.periods.length > 0 && (
+                          <div>
+                            <h4 style={{ margin: '0 0 8px 0', fontSize: '14px', color: '#0f172a' }}>
+                              📅 Quarterly Progress (₹ Cr)
+                            </h4>
+                            <div style={{ overflowX: 'auto' }}>
+                              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px', background: '#fff' }}>
+                                <thead>
+                                  <tr style={{ background: '#f1f5f9', textAlign: 'left' }}>
+                                    <th style={{ padding: '6px 8px', borderBottom: '1px solid #cbd5e1' }}>Metric</th>
+                                    {qp.periods.map((p: string, i: number) => (
+                                      <th key={i} style={{ padding: '6px 8px', borderBottom: '1px solid #cbd5e1' }}>{p}</th>
+                                    ))}
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  <tr>
+                                    <td style={{ padding: '6px 8px', fontWeight: 600, borderBottom: '1px solid #e2e8f0' }}>Sales</td>
+                                    {qp.sales.map((v: number, i: number) => (
+                                      <td key={i} style={{ padding: '6px 8px', borderBottom: '1px solid #e2e8f0' }}>{v ?? '-'}</td>
+                                    ))}
+                                  </tr>
+                                  <tr>
+                                    <td style={{ padding: '6px 8px', fontWeight: 600, borderBottom: '1px solid #e2e8f0' }}>OPM %</td>
+                                    {(qp.opmPercent || []).map((v: number, i: number) => (
+                                      <td key={i} style={{ padding: '6px 8px', borderBottom: '1px solid #e2e8f0' }}>{v !== null && v !== undefined ? `${v}%` : '-'}</td>
+                                    ))}
+                                  </tr>
+                                  <tr>
+                                    <td style={{ padding: '6px 8px', fontWeight: 600 }}>Net Profit</td>
+                                    {qp.netProfit.map((v: number, i: number) => (
+                                      <td key={i} style={{ padding: '6px 8px' }}>{v ?? '-'}</td>
+                                    ))}
+                                  </tr>
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Pros & Cons */}
+                        {((intel.pros && intel.pros.length > 0) || (intel.cons && intel.cons.length > 0)) && (
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '10px' }}>
+                            {intel.pros?.length > 0 && (
+                              <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '6px', padding: '10px 12px' }}>
+                                <div style={{ fontWeight: 700, fontSize: '12px', color: '#166534', marginBottom: '4px' }}>✅ Key Strengths</div>
+                                <ul style={{ margin: 0, paddingLeft: '16px', fontSize: '11px', color: '#14532d' }}>
+                                  {intel.pros.map((p: string, i: number) => <li key={i}>{p}</li>)}
+                                </ul>
+                              </div>
+                            )}
+                            {intel.cons?.length > 0 && (
+                              <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '6px', padding: '10px 12px' }}>
+                                <div style={{ fontWeight: 700, fontSize: '12px', color: '#991b1b', marginBottom: '4px' }}>⚠️ Key Watchouts</div>
+                                <ul style={{ margin: 0, paddingLeft: '16px', fontSize: '11px', color: '#7f1d1d' }}>
+                                  {intel.cons.map((c: string, i: number) => <li key={i}>{c}</li>)}
+                                </ul>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Multi-Website Coverage Grid */}
+                        <div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                            <h4 style={{ margin: 0, fontSize: '14px', color: '#0f172a' }}>
+                              🌐 Website Sources ({sites.length})
+                            </h4>
+                            <button
+                              type="button"
+                              className="btn-outline"
+                              style={{ fontSize: '11px', padding: '3px 10px' }}
+                              onClick={() => { setSelectedIntelSymbol(null); setShowWebsitesModal(true); }}
+                            >
+                              ➕ Add / Manage Websites
+                            </button>
+                          </div>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '8px' }}>
+                            {sites.map((ws: any, idx: number) => (
+                              <div key={idx} style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: '6px', padding: '10px' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                                  <strong style={{ fontSize: '12px', color: '#0f172a' }}>{ws.siteName}</strong>
+                                  <span style={{
+                                    fontSize: '10px',
+                                    fontWeight: 700,
+                                    padding: '1px 6px',
+                                    borderRadius: '10px',
+                                    background: ws.status === 'ok' ? '#dcfce7' : ws.status === 'partial' ? '#fef3c7' : '#f1f5f9',
+                                    color: ws.status === 'ok' ? '#166534' : ws.status === 'partial' ? '#92400e' : '#475569'
+                                  }}>
+                                    {ws.status}
+                                  </span>
+                                </div>
+                                <div style={{ fontSize: '10px', color: '#6366f1', fontWeight: 600, marginBottom: '4px' }}>{ws.category}</div>
+                                <div style={{ fontSize: '11px', color: '#475569', marginBottom: '6px', lineHeight: 1.4 }}>{ws.summary}</div>
+                                {ws.url && (
+                                  <a href={ws.url} target="_blank" rel="noopener noreferrer" style={{ fontSize: '11px', color: '#2563eb', fontWeight: 600 }}>
+                                    Open on {ws.siteName} ↗
+                                  </a>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </>
+              );
+            })()}
+          </div>
+        </div>
+      )}
+
+      {/* Modal 6: Research Websites Configuration & Batch Scraper */}
+      {showWebsitesModal && (
+        <div className="modal-overlay" onClick={() => setShowWebsitesModal(false)}>
+          <div className="portfolio-modal-content" style={{ maxWidth: '780px', width: '95%' }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header" style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
+              <div>
+                <h3 style={{ margin: 0 }}>🌐 Configured Stock Research Websites</h3>
+                <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>
+                  Existing built-in sources (Screener, Tijori, Trendlyne, Tickertape, Filings) &amp; custom sites scraped into DB.
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                <button
+                  type="button"
+                  className="btn-success"
+                  style={{ fontSize: '12px', padding: '6px 12px', backgroundColor: '#4f46e5' }}
+                  onClick={handleScrapeAllStocksIntel}
+                  disabled={isScrapingAllIntel}
+                >
+                  {isScrapingAllIntel ? '⏳ Scraping Batch...' : '⚡ Scrape Tracked Stocks'}
+                </button>
+                <button className="modal-close-btn" onClick={() => setShowWebsitesModal(false)}>✕</button>
+              </div>
+            </div>
+
+            <div className="portfolio-modal-body" style={{ maxHeight: '72vh', overflowY: 'auto', padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              {/* Existing Websites List */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                {researchWebsites.map((site) => (
+                  <div key={site.id} style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '12px',
+                    padding: '10px 12px',
+                    borderRadius: '8px',
+                    border: '1px solid #e2e8f0',
+                    background: site.enabled !== false ? '#fff' : '#f8fafc',
+                    opacity: site.enabled !== false ? 1 : 0.7
+                  }}>
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                        <strong style={{ fontSize: '13px', color: '#0f172a' }}>{site.name}</strong>
+                        <span style={{ fontSize: '10px', background: site.builtIn ? '#e0e7ff' : '#dcfce7', color: site.builtIn ? '#3730a3' : '#166534', padding: '1px 6px', borderRadius: '10px', fontWeight: 700 }}>
+                          {site.builtIn ? 'Built-in' : 'Custom'}
+                        </span>
+                        <span style={{ fontSize: '10px', color: '#64748b' }}>{site.category}</span>
+                      </div>
+                      <div style={{ fontSize: '11px', color: '#2563eb', wordBreak: 'break-all', marginTop: '2px' }}>{site.urlTemplate}</div>
+                      {site.description && <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>{site.description}</div>}
+                      {site.lastScrapedAt && (
+                        <div style={{ fontSize: '10px', color: '#059669', marginTop: '2px' }}>
+                          Last synced: {new Date(site.lastScrapedAt).toLocaleString('en-IN')}
+                        </div>
+                      )}
+                    </div>
+                    <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
+                      <button
+                        type="button"
+                        className="btn-outline"
+                        style={{
+                          fontSize: '11px',
+                          padding: '4px 10px',
+                          borderColor: site.enabled !== false ? '#16a34a' : '#94a3b8',
+                          color: site.enabled !== false ? '#166534' : '#475569'
+                        }}
+                        onClick={() => handleToggleResearchWebsite(site.id)}
+                      >
+                        {site.enabled !== false ? '✅ Active' : '⏸ Paused'}
+                      </button>
+                      {!site.builtIn && (
+                        <button
+                          type="button"
+                          className="btn-outline"
+                          style={{ fontSize: '11px', padding: '4px 8px', borderColor: '#ef4444', color: '#dc2626' }}
+                          onClick={() => handleDeleteResearchWebsite(site.id)}
+                        >
+                          🗑️
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Add New Website Form */}
+              <form onSubmit={handleSaveResearchWebsite} style={{ background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '12px 14px' }}>
+                <h4 style={{ margin: '0 0 8px 0', fontSize: '13px', color: '#0f172a' }}>➕ Add New Research Website</h4>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '8px' }}>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Website Name (e.g. Moneycontrol / Tijori)"
+                    value={websiteForm.name}
+                    onChange={(e) => setWebsiteForm(prev => ({ ...prev, name: e.target.value }))}
+                    style={{ padding: '7px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }}
+                  />
+                  <input
+                    type="text"
+                    placeholder="Category (e.g. Filings, Ratios, News)"
+                    value={websiteForm.category}
+                    onChange={(e) => setWebsiteForm(prev => ({ ...prev, category: e.target.value }))}
+                    style={{ padding: '7px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }}
+                  />
+                </div>
+                <input
+                  type="url"
+                  required
+                  placeholder="URL Template — supports {SYMBOL}, {SLUG}, {NAME}, {QUERY}"
+                  value={websiteForm.urlTemplate}
+                  onChange={(e) => setWebsiteForm(prev => ({ ...prev, urlTemplate: e.target.value }))}
+                  style={{ width: '100%', boxSizing: 'border-box', marginTop: '8px', padding: '7px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }}
+                />
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '8px', gap: '8px', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '11px', color: '#64748b' }}>
+                    Placeholders: <code>{'{SYMBOL}'}</code>, <code>{'{SLUG}'}</code>, <code>{'{NAME}'}</code>, <code>{'{QUERY}'}</code>
+                  </span>
+                  <button type="submit" className="btn-primary" style={{ padding: '6px 14px', fontSize: '12px' }}>
+                    ➕ Save Website
+                  </button>
+                </div>
+              </form>
             </div>
           </div>
         </div>

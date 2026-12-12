@@ -1,0 +1,54 @@
+name: '📊 Stock Research Intel & M&A/Transition Scraper'
+
+on:
+  schedule:
+    # Run every 4 hours (pre-market, mid-day, post-market, evening filings)
+    - cron: '15 */4 * * *'
+  workflow_dispatch:
+    inputs:
+      symbol:
+        description: 'Optional single NSE symbol (e.g. FEDFINA) to refresh immediately'
+        required: false
+        default: ''
+      limit:
+        description: 'Max number of tracked stocks per run (default 45)'
+        required: false
+        default: '45'
+
+permissions:
+  contents: read
+
+env:
+  CI: 'true'
+  NODE_ENV: production
+
+jobs:
+  stock-intel-scrape:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: stock-intel-scrape
+      cancel-in-progress: true
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Multi-Website Stock Intel & M&A/Transition Scraper
+        run: node actions/stock-intel-runner.js
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          USERS_FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.USERS_FIREBASE_SERVICE_ACCOUNT_JSON }}
+          TELEGRAM_BOT_KEY: ${{ secrets.TELEGRAM_BOT_KEY }}
+          STOCKS_TELEGRAM_BOT_TOKEN: ${{ secrets.STOCKS_TELEGRAM_BOT_TOKEN || secrets.TELEGRAM_BOT_KEY }}
+          STOCK_SYMBOL: ${{ github.event.inputs.symbol }}
+          SCRAPE_LIMIT: ${{ github.event.inputs.limit || '45' }}

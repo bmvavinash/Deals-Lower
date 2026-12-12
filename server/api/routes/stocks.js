@@ -16,6 +16,11 @@ const {
   isDeletedRawMessage,
   getSheetSnapshots,
   getWhatsAppScrapeStatus,
+  getResearchWebsites,
+  saveResearchWebsite,
+  deleteResearchWebsite,
+  getAllStockIntel,
+  getStockIntel,
   memoryDB
 } = require('../../../database/stocksMultiDB');
 const { getLiveQuote, resolveSignalTickerAndQuote } = require('../../../services/marketQuoteService');
@@ -1451,6 +1456,192 @@ router.post('/excluded', async (req, res) => {
   } catch (error) {
     logger.error('Error setting excluded stocks:', { error: error.message });
     res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────
+// MULTI-WEBSITE STOCK RESEARCH & TRANSITION/M&A INTEL ROUTES
+// ─────────────────────────────────────────────────────────────
+
+/**
+ * GET /api/stocks/equity/intel
+ * Return all stored stock intelligence profiles (fundamentals, progress & events)
+ */
+router.get('/equity/intel', async (req, res) => {
+  try {
+    const intelMap = await getAllStockIntel();
+    res.json({
+      success: true,
+      count: Object.keys(intelMap || {}).length,
+      data: intelMap || {},
+      timestamp: new Date().toISOString()
+    });
+  } catch (error) {
+    logger.error('Error reading all stock intel:', { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * GET /api/stocks/equity/intel/:symbol
+ * Return stored intel for a specific stock; auto-scrapes once if missing or refresh=true
+ */
+router.get('/equity/intel/:symbol', async (req, res) => {
+  try {
+    const symbol = String(req.params.symbol || '').toUpperCase().trim();
+    if (!symbol) return res.status(400).json({ success: false, error: 'Symbol is required' });
+
+    const refresh = req.query.refresh === 'true' || req.query.refresh === '1';
+    let intel = refresh ? null : await getStockIntel(symbol);
+
+    if (!intel || refresh) {
+      const { scrapeStockIntelligence } = require('../../../services/stockResearchScraperService');
+      intel = await scrapeStockIntelligence(symbol, {
+        companyName: req.query.companyName || undefined,
+        notifyNewEvents: true,
+        updateWebsiteTimestamps: true
+      });
+    }
+
+    res.json({
+      success: true,
+      data: intel,
+      timestamp: new Date().toISOString()
+    });
+  } catch (error) {
+    logger.error(`Error fetching stock intel for ${req.params.symbol}:`, { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/stocks/equity/intel/:symbol/scrape
+ * Force live scrape across all enabled websites for one stock
+ */
+router.post('/equity/intel/:symbol/scrape', async (req, res) => {
+  try {
+    const symbol = String(req.params.symbol || '').toUpperCase().trim();
+    if (!symbol) return res.status(400).json({ success: false, error: 'Symbol is required' });
+
+    const { scrapeStockIntelligence } = require('../../../services/stockResearchScraperService');
+    const intel = await scrapeStockIntelligence(symbol, {
+      companyName: req.body?.companyName,
+      notifyNewEvents: true,
+      updateWebsiteTimestamps: true
+    });
+
+    res.json({
+      success: true,
+      data: intel,
+      message: `Scraped ${intel?.scrapedSiteCount || 0}/${intel?.totalSitesChecked || 0} websites for ${symbol}`
+    });
+  } catch (error) {
+    logger.error(`Error scraping stock intel for ${req.params.symbol}:`, { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/stocks/equity/intel/scrape-all
+ * Trigger multi-website research scrape across tracked stocks (signals, holdings & favorites)
+ */
+router.post('/equity/intel/scrape-all', async (req, res) => {
+  try {
+    const { scrapeAllTrackedStocks } = require('../../../services/stockResearchScraperService');
+    const limit = req.body?.limit ? parseInt(req.body.limit, 10) : 25;
+    const symbol = req.body?.symbol || null;
+    const result = await scrapeAllTrackedStocks({ limit, symbol });
+    res.json({
+      success: true,
+      data: result,
+      message: `Scraped ${result.scrapedCount} stocks; ${result.notifiedEvents} new transition/acquisition alerts.`
+    });
+  } catch (error) {
+    logger.error('Error in scrape-all stock intel:', { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * GET /api/stocks/equity/websites
+ * List all configured stock research websites (Screener, Tijori, Trendlyne, Tickertape, News, Custom)
+ */
+router.get('/equity/websites', async (req, res) => {
+  try {
+    const sites = await getResearchWebsites();
+    res.json({
+      success: true,
+      count: sites.length,
+      data: sites
+    });
+  } catch (error) {
+    logger.error('Error listing research websites:', { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/stocks/equity/websites
+ * Add or update a stock research website
+ */
+router.post('/equity/websites', async (req, res) => {
+  try {
+    const saved = await saveResearchWebsite(req.body || {});
+    const all = await getResearchWebsites();
+    res.json({
+      success: true,
+      data: saved,
+      websites: all,
+      message: `Saved research website "${saved.name}".`
+    });
+  } catch (error) {
+    logger.error('Error saving research website:', { error: error.message });
+    res.status(400).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * PATCH /api/stocks/equity/websites/:id/toggle
+ * Enable or disable a research website
+ */
+router.patch('/equity/websites/:id/toggle', async (req, res) => {
+  try {
+    const sites = await getResearchWebsites();
+    const target = sites.find(s => s.id === req.params.id);
+    if (!target) return res.status(404).json({ success: false, error: 'Website not found' });
+
+    const saved = await saveResearchWebsite({ ...target, enabled: !target.enabled });
+    const updatedList = await getResearchWebsites();
+    res.json({
+      success: true,
+      data: saved,
+      websites: updatedList
+    });
+  } catch (error) {
+    logger.error('Error toggling research website:', { error: error.message });
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * DELETE /api/stocks/equity/websites/:id
+ * Remove a custom research website
+ */
+router.delete('/equity/websites/:id', async (req, res) => {
+  try {
+    const result = await deleteResearchWebsite(req.params.id);
+    if (!result.deleted) {
+      return res.status(404).json({ success: false, error: 'Website not found' });
+    }
+    const updatedList = await getResearchWebsites();
+    res.json({
+      success: true,
+      websites: updatedList,
+      message: 'Custom research website removed.'
+    });
+  } catch (error) {
+    logger.error('Error deleting research website:', { error: error.message });
+    res.status(400).json({ success: false, error: error.message });
   }
 });
 
