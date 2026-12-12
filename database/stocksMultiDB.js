@@ -885,7 +885,11 @@ function getDeterministicSignalId(sig) {
   const waGrp = (sig.whatsappGroup || '').toLowerCase();
   const grp = (sig.whatsappGroup || sig.sourceGroup || '').toLowerCase();
 
-  if (src.includes('whatsapp') || waGrp || grp === 'soic' || (grp === 'watchlist' && !src.includes('google sheet'))) {
+  if (src.includes('google sheet') || src.startsWith('gs:') || src.startsWith('google sheet')) {
+    if (src.includes('stock list') || grp === 'stock list') return `GS_STOCKLIST_${sym}`;
+    return `GS_WATCHLIST_${sym}`;
+  }
+  if (src.includes('whatsapp') || waGrp || grp === 'soic' || grp === 'watchlist') {
     if (grp === 'watchlist' || src.includes('watchlist model') || src.includes('wa_watchlist')) {
       return `WA_WATCHLIST_${sym}`;
     }
@@ -994,6 +998,7 @@ async function saveSignals(signals) {
     const lastCrossedAt = sig.lastCrossedAt || (existing ? existing.lastCrossedAt : null) || (isSafeZoneNow ? (existing ? (existing.lastStatusChangedAt || existing.updatedAt) : new Date().toISOString()) : null);
     const crossType = sig.crossType || (existing ? existing.crossType : null) || (isSafeZoneNow ? (finalAction === 'BUY' ? 'BUY_SAFE_ZONE' : 'EXIT_SAFE_ZONE') : null);
 
+    const isImmediateExitCall = isIncomingExit && String(sig.exitDirection || '').toUpperCase() === 'IMMEDIATE';
     const record = {
       ...(existing || {}),
       ...sig,
@@ -1008,10 +1013,10 @@ async function saveSignals(signals) {
       conviction: sig.conviction !== undefined ? sig.conviction : (existing ? existing.conviction : null),
       marketScope: sig.marketScope || (existing ? existing.marketScope : 'INDIA'),
       timeHorizon: sig.timeHorizon || (existing ? existing.timeHorizon : null),
-      entryPrice: finalEntryPrice !== undefined && finalEntryPrice !== null ? finalEntryPrice : (existing ? existing.entryPrice : null),
-      entryMax: finalEntryMax !== undefined && finalEntryMax !== null ? finalEntryMax : (existing ? existing.entryMax : null),
+      entryPrice: isImmediateExitCall ? null : (finalEntryPrice !== undefined && finalEntryPrice !== null ? finalEntryPrice : (existing ? existing.entryPrice : null)),
+      entryMax: isImmediateExitCall ? null : (finalEntryMax !== undefined && finalEntryMax !== null ? finalEntryMax : (existing ? existing.entryMax : null)),
       action: finalAction || (existing ? existing.action : 'BUY'),
-      target1: finalTarget1 !== undefined && finalTarget1 !== null ? finalTarget1 : (existing ? existing.target1 : null),
+      target1: isImmediateExitCall ? null : (finalTarget1 !== undefined && finalTarget1 !== null ? finalTarget1 : (existing ? existing.target1 : null)),
       stopLoss: finalStopLoss !== undefined && finalStopLoss !== null ? finalStopLoss : (existing ? existing.stopLoss : null),
       rating: sig.rating !== null && sig.rating !== undefined ? sig.rating : (existing ? existing.rating : null),
       status: newStatus,
@@ -1117,6 +1122,7 @@ function isBogusTicker(sym) {
   if (!sym || typeof sym !== 'string') return true;
   const s = sym.trim().toUpperCase();
   if (s.length < 2 || s.length > 15 || s.includes(' ')) return true;
+  if (/^\d{1,2}-[A-Z]{3}-\d{2,4}$/i.test(s) || /^\d+$/.test(s)) return true;
   if (s === 'NA' || s === 'N/A' || s.startsWith('#N/A')) return true;
   if (s.startsWith('WHEREWEEXPECT') || s.startsWith('MAXQTY') || s === 'FAST' || s === 'NOW' || s === 'MAXQUANTITY') return true;
   if (['STOCLTOSELL', 'STOCKSTOSELL', 'STOCKTOSELL', 'SHARESTOSELL', 'STOCKSTOBUY', 'INDIAN', 'WATCHLISTALERT'].includes(s)) return true;
