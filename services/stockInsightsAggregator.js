@@ -78,13 +78,23 @@ async function generateBestInsights() {
   };
 
   for (const sig of triggeredExits) {
-    const targetLevel = Number(sig.entryPrice || sig.entryMin || sig.entryMax || sig.target1 || 0);
+    const isBuyTargetHit = ['BUY', 'REINITIATE', 'ACCUMULATE'].includes((sig.action || '').toUpperCase()) && (sig.status === 'TGT1_HIT' || sig.status === 'TGT2_HIT');
+    const isImmediateExit = String(sig.exitDirection || '').toUpperCase() === 'IMMEDIATE';
+    const targetLevel = isImmediateExit
+      ? 0
+      : Number(
+          isBuyTargetHit
+            ? (sig.target1 || sig.target2 || sig.entryPrice || 0)
+            : (sig.entryPrice || sig.entryMin || sig.entryMax || sig.target1 || 0)
+        );
     const gainPercent = targetLevel && sig.currentCMP 
       ? Number((((sig.currentCMP - targetLevel) / targetLevel) * 100).toFixed(1))
       : 0;
     const sourcesBreakdown = normalizeBreakdown(sig);
     const reasonText = targetLevel
-      ? `CMP ₹${sig.currentCMP} (${sig.exitDirection === 'UPTO' ? `within sell ceiling ₹${targetLevel}` : `${gainPercent >= 0 ? `+${gainPercent}%` : `${gainPercent}%`} vs ₹${targetLevel}`})`
+      ? (isBuyTargetHit
+          ? `CMP ₹${sig.currentCMP} achieved target ₹${targetLevel} (${gainPercent >= 0 ? `+${gainPercent}%` : `${gainPercent}%`})`
+          : `CMP ₹${sig.currentCMP} (${sig.exitDirection === 'UPTO' ? `within sell ceiling ₹${targetLevel}` : `${gainPercent >= 0 ? `+${gainPercent}%` : `${gainPercent}%`} vs ₹${targetLevel}`})`)
       : `Immediate WhatsApp exit call triggered (CMP ₹${sig.currentCMP})`;
 
     actionableInsights.push({
