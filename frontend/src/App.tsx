@@ -39,6 +39,7 @@ function App() {
               <Route path="/matching-config" element={<MatchingConfigPage />} />
               <Route path="/stocks" element={<Navigate to="/stocks/equity?tab=portfolio" replace />} />
               <Route path="/stocks/equity" element={<EquityPage />} />
+              <Route path="/stocks/equity/:stockSymbol" element={<EquityPage />} />
               <Route path="/stocks/ipo" element={<IpoPage />} />
               <Route path="/logs" element={<LogsPage />} />
               <Route path="/scheduler" element={<SchedulerPage />} />
