@@ -54,6 +54,16 @@ const EVENT_RULES = [
   }
 ];
 
+const INTEL_SYMBOL_ALIASES = {
+  ELLANBARRIE: 'ELLEN',
+  INDGENE: 'INDGN',
+  'VINYAS-SM': 'VINYAS',
+  GOLDBEESE: 'GOLDBEES',
+  SILVERBEESE: 'SILVERBEES',
+  LIQUIDBEESF: 'LIQUIDBEES',
+  LIQUIDBEESE: 'LIQUIDBEES'
+};
+
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 function cleanText(str = '') {
@@ -400,16 +410,19 @@ async function scrapeScreenerForStock(symbol, companyHint = '') {
     const prevFii = fiiArr.length >= 2 ? parseNum(fiiArr[fiiArr.length - 2]) : null;
     const latestDii = diiArr.length ? parseNum(diiArr[diiArr.length - 1]) : null;
     const prevDii = diiArr.length >= 2 ? parseNum(diiArr[diiArr.length - 2]) : null;
+    const latestPub = pubArr.length ? parseNum(pubArr[pubArr.length - 1]) : null;
+    const instTotal = (latestFii || 0) + (latestDii || 0) + (latestPub || 0);
+    const resolvedLatestProm = (latestProm === null && (latestFii !== null || latestDii !== null) && instTotal >= 95) ? 0 : latestProm;
 
     shareholding = {
       period: shHeaders.length > 1 ? shHeaders[shHeaders.length - 1] : null,
-      promoters: latestProm,
-      promoterDelta: (latestProm !== null && prevProm !== null) ? Number((latestProm - prevProm).toFixed(2)) : null,
+      promoters: resolvedLatestProm,
+      promoterDelta: (resolvedLatestProm !== null && prevProm !== null) ? Number((resolvedLatestProm - prevProm).toFixed(2)) : null,
       fii: latestFii,
       fiiDelta: (latestFii !== null && prevFii !== null) ? Number((latestFii - prevFii).toFixed(2)) : null,
       dii: latestDii,
       diiDelta: (latestDii !== null && prevDii !== null) ? Number((latestDii - prevDii).toFixed(2)) : null,
-      public: pubArr.length ? parseNum(pubArr[pubArr.length - 1]) : null,
+      public: latestPub,
       shareholdersCount: countArr.length ? parseNum(countArr[countArr.length - 1]) : null,
       history: {
         periods: historyPeriods,
@@ -810,11 +823,13 @@ function buildDecisionScorecard({ symbol, fundamentals, quarterlyProgress, balan
 async function scrapeStockIntelligence(symbol, options = {}) {
   const cleanSym = String(symbol || '').toUpperCase().trim();
   if (!cleanSym || /^\d/.test(cleanSym)) return null;
+  const fetchSym = INTEL_SYMBOL_ALIASES[cleanSym] || cleanSym;
 
   const existingIntel = await getStockIntel(cleanSym).catch(() => null);
   const allSignals = options.signalsList || await getAllSignals().catch(() => []);
   const sigMatch = allSignals.find(s => String(s.symbol || '').toUpperCase().trim() === cleanSym);
   const companyHint = options.companyName || existingIntel?.companyName || sigMatch?.companyName || cleanSym;
+  const isGlobalNonIndia = sigMatch?.marketScope === 'GLOBAL' || (cleanSym === 'PAR' && /par\s+technology/i.test(String(companyHint || '')));
 
   const websites = (await getResearchWebsites()).filter(w => w.enabled !== false);
   const screenerSite = websites.find(w => w.scraperType === 'screener' || w.id === 'site_screener');
@@ -823,15 +838,15 @@ async function scrapeStockIntelligence(symbol, options = {}) {
 
   // 1. Fetch Screener + Live Yahoo Quote in parallel
   const [screenerData, liveQuote] = await Promise.all([
-    screenerSite ? scrapeScreenerForStock(cleanSym, companyHint) : Promise.resolve(null),
-    getLiveQuote(cleanSym).catch(() => null)
+    (!isGlobalNonIndia && screenerSite) ? scrapeScreenerForStock(fetchSym, companyHint) : Promise.resolve(null),
+    getLiveQuote(fetchSym).catch(() => null)
   ]);
 
-  const resolvedCompanyName = (screenerData?.companyName && screenerData.companyName !== cleanSym)
+  const resolvedCompanyName = (screenerData?.companyName && screenerData.companyName !== fetchSym)
     ? screenerData.companyName
     : (existingIntel?.companyName && existingIntel.companyName !== cleanSym ? existingIntel.companyName : companyHint || cleanSym);
   const slug = slugifyCompanyName(resolvedCompanyName);
-  const ctx = { symbol: cleanSym, companyName: resolvedCompanyName, slug };
+  const ctx = { symbol: fetchSym, companyName: resolvedCompanyName, slug };
 
   // 2. Fetch Trendlyne (DVM + Top Promoters + Monthly MF Purchasing Level) + Tijori (Pledge/Promoter Selling) + any Custom Websites
   const customSites = websites.filter(w =>
@@ -839,8 +854,8 @@ async function scrapeStockIntelligence(symbol, options = {}) {
   );
 
   const [trendlyneData, tijoriData, customResults] = await Promise.all([
-    trendlyneSite !== false ? scrapeTrendlyneAndMutualFunds(cleanSym).catch(() => null) : Promise.resolve(null),
-    tijoriSite !== false ? scrapeTijoriForStock(slug, cleanSym).catch(() => null) : Promise.resolve(null),
+    (!isGlobalNonIndia && trendlyneSite !== false) ? scrapeTrendlyneAndMutualFunds(fetchSym).catch(() => null) : Promise.resolve(null),
+    (!isGlobalNonIndia && tijoriSite !== false) ? scrapeTijoriForStock(slug, fetchSym).catch(() => null) : Promise.resolve(null),
     Promise.all(customSites.map(site => scrapeGenericWebsiteForStock(site, ctx).catch(() => null)))
   ]);
 

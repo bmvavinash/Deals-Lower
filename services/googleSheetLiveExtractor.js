@@ -11,7 +11,7 @@ const {
   getWhatsAppStockStates,
   memoryDB
 } = require('../database/stocksMultiDB');
-const { resolveSignalTickerAndQuote } = require('./marketQuoteService');
+const { resolveSignalTickerAndQuote, normalizeSymbol } = require('./marketQuoteService');
 const { generateBestInsights } = require('./stockInsightsAggregator');
 const { evaluateAndDispatchBatch } = require('./stockAlertNotificationService');
 const { sendRawTelegramMessage, resolveDestination } = require('./genericTelegramDispatcher');
@@ -282,13 +282,35 @@ async function extractGoogleSheetSignals(options = {}) {
     for (let i = 5; i < lines.length; i++) {
       const cols = parseCSVLine(lines[i]);
       const stockName = cols[1];
-      const ticker = cols[3]?.toUpperCase().replace(/[^A-Z0-9&-]/g, '');
-      if (!ticker || ticker.length < 2 || ticker.length > 18 || ticker === 'NA' || ticker === 'N/A' || ticker.includes('WHEREWEEXPECT') || ticker.includes('MAXQTY')) continue;
+      let ticker = cols[3]?.toUpperCase().replace(/[^A-Z0-9&-]/g, '');
+      const isDateCol = /^\d{1,2}[A-Z]{3}\d{2,4}$/i.test(ticker) || /^\d{1,2}-[A-Z]{3}-\d{2,4}$/i.test(cols[3] || '');
+      if (isDateCol || !ticker || ['ELLANBARRIE', 'INDGENE', 'VINYAS-SM'].includes(ticker)) {
+        const resolved = normalizeSymbol(stockName || ticker);
+        if (resolved?.symbol && !/^\d/.test(resolved.symbol)) {
+          ticker = resolved.symbol.toUpperCase();
+        } else if (isDateCol) {
+          continue;
+        }
+      } else {
+        const aliasFixed = { ELLANBARRIE: 'ELLEN', INDGENE: 'INDGN', 'VINYAS-SM': 'VINYAS' }[ticker];
+        if (aliasFixed) ticker = aliasFixed;
+      }
+      if (!ticker || ticker.length < 2 || ticker.length > 18 || /^\d/.test(ticker) || ticker === 'NA' || ticker === 'N/A' || ticker.includes('WHEREWEEXPECT') || ticker.includes('MAXQTY')) continue;
 
       // Check for buy range: Col 6 is "Updated Buy range", Col 5 is "Avg Price Recommended", Col 11 is previous buy price
       // Note: Col 10 is CMP (Market price) in Google Sheet Watchlist tab - NEVER fall back to Col 10 for buy ceiling!
+      // Ignore percentage deltas (e.g. "-9%", "12%", "19%") or negative numbers so % columns never become ₹ buy ceilings
+      const parseValidBuyCeiling = (raw) => {
+        if (!raw || typeof raw !== 'string') return NaN;
+        const t = raw.trim();
+        if (!t || /%/.test(t) || /^#?n\/?a$/i.test(t) || /^-/.test(t)) return NaN;
+        const num = parseFloat(t.replace(/,/g, ''));
+        return Number.isFinite(num) && num > 0 ? num : NaN;
+      };
       let rawBuy = cols[6] || cols[5] || cols[11];
-      let cleanPrice = parseFloat(rawBuy?.replace(/,/g, ''));
+      let cleanPrice = parseValidBuyCeiling(cols[6]);
+      if (isNaN(cleanPrice)) { cleanPrice = parseValidBuyCeiling(cols[5]); rawBuy = cols[5] || rawBuy; }
+      if (isNaN(cleanPrice)) { cleanPrice = parseValidBuyCeiling(cols[11]); rawBuy = cols[11] || rawBuy; }
 
       // User confirmed rule: AARTIPHARM buy ceiling is strictly ₹770 (938 is wrong / CMP)
       if (ticker === 'AARTIPHARM') {

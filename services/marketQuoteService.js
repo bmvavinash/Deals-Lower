@@ -55,7 +55,9 @@ const COMPANY_TICKER_MAP = {
   'sudeep pharma': 'SUDEEPPHRM',
   'jyoti cnc': 'JYOTICNC',
   'jyoti cnc automation': 'JYOTICNC',
-  'indegene': 'INDGENE',
+  'indegene': 'INDGN',
+  'indegene limited': 'INDGN',
+  'indgene': 'INDGN',
   'tempsens': 'TEMPSENS',
   'rk forging': 'RKFORGE',
   'rk forgings': 'RKFORGE',
@@ -101,9 +103,23 @@ const COMPANY_TICKER_MAP = {
   'acutaas': 'ACUTAAS',
   'acutaas chemicals': 'ACUTAAS',
   'acutaas chemicals limited': 'ACUTAAS',
-  'ellanbarrie': 'ELLANBARRIE',
-  'ellanbarrie indust': 'ELLANBARRIE',
-  'ellanbarrie industrial': 'ELLANBARRIE',
+  'ellanbarrie': 'ELLEN',
+  'ellanbarrie indust': 'ELLEN',
+  'ellanbarrie industrial': 'ELLEN',
+  'ellanbarrie industrial gases': 'ELLEN',
+  'ellenbarrie': 'ELLEN',
+  'ellenbarrie industrial gases': 'ELLEN',
+  'international gemmological institute': 'IGIL',
+  'international gemmological institute india': 'IGIL',
+  'igi': 'IGIL',
+  'vinyas': 'VINYAS',
+  'vinyas innovative': 'VINYAS',
+  'vinyas innovative technologies': 'VINYAS',
+  'vinyas-sm': 'VINYAS',
+  'goldbeese': 'GOLDBEES',
+  'silverbeese': 'SILVERBEES',
+  'liquidbeesf': 'LIQUIDBEES',
+  'liquidbeese': 'LIQUIDBEES',
   'divi laboratory': 'DIVISLAB',
   'divislab': 'DIVISLAB',
   'divis laboratories': 'DIVISLAB',
@@ -482,9 +498,20 @@ function normalizeSymbol(rawName, extraCatalog = []) {
  * @param {string} symbol - NSE Symbol without suffix, e.g. "TATAMOTORS" or "GVT&D"
  * @param {string} [exchange='NS'] - 'NS' for NSE, 'BO' for BSE
  */
+const QUOTE_SYMBOL_ALIASES = {
+  ELLANBARRIE: 'ELLEN',
+  INDGENE: 'INDGN',
+  'VINYAS-SM': 'VINYAS',
+  GOLDBEESE: 'GOLDBEES',
+  SILVERBEESE: 'SILVERBEES',
+  LIQUIDBEESF: 'LIQUIDBEES',
+  LIQUIDBEESE: 'LIQUIDBEES'
+};
+
 async function getLiveQuote(symbol, exchange = 'NS', forceRefresh = false) {
   if (!symbol) return null;
-  const normalized = symbol.toUpperCase().replace(/\.NS$|\.BO$/, '');
+  const rawNormalized = symbol.toUpperCase().replace(/\.NS$|\.BO$/, '').trim();
+  const normalized = QUOTE_SYMBOL_ALIASES[rawNormalized] || rawNormalized;
   const yahooTicker = `${normalized}.${exchange}`;
 
   // Check cache unless forceRefresh
