@@ -1023,10 +1023,12 @@ const EquityPage: React.FC = () => {
     if (!cleanSym) return;
     setSelectedIntelSymbol(cleanSym);
     setSelectedIntelCompany(companyName || cleanSym);
-    if (!stockIntelMap[cleanSym]) {
+    const existing = stockIntelMap[cleanSym];
+    const needsRefresh = !existing || (!existing.fundamentals?.stockPE && !existing.fundamentals?.marketCap) || !existing.mutualFundActivity;
+    if (needsRefresh) {
       setIsScrapingIntelSymbol(true);
       try {
-        const res = await stocksAPI.getStockIntel(cleanSym, false, companyName);
+        const res = await stocksAPI.getStockIntel(cleanSym, Boolean(existing), companyName);
         if (res.data?.success && res.data.data) {
           setStockIntelMap(prev => ({ ...prev, [cleanSym]: res.data.data }));
         }
@@ -7778,16 +7780,27 @@ const EquityPage: React.FC = () => {
               const f = intel?.fundamentals || {};
               const qp = intel?.quarterlyProgress || null;
               const sh = intel?.shareholding || null;
+              const pd = intel?.promotersDetail || null;
+              const mf = intel?.mutualFundActivity || null;
+              const bs = intel?.balanceSheetMetrics || null;
+              const dvm = intel?.dvmScores || null;
+              const decisionChecks = Array.isArray(intel?.decisionChecks) ? intel.decisionChecks : [];
               const prog = intel?.progressSummary || {};
-              const events = Array.isArray(intel?.events) ? intel.events : [];
               const sites = Array.isArray(intel?.websiteSnapshots) ? intel.websiteSnapshots : [];
+
+              // Live CMP fallback from active signals or portfolio position so Live Price never shows blank
+              const matchingSig = signals.find(s => (s.symbol || '').toUpperCase() === selectedIntelSymbol);
+              const matchingPos = (portfolioInsights?.aggregatedPositions || []).find((p: any) => (p.symbol || '').toUpperCase() === selectedIntelSymbol);
+              const displayPrice = f.currentPrice || matchingPos?.cmp || matchingSig?.currentCMP || null;
+              const promoterPct = pd?.holdingPercent ?? sh?.promoters ?? null;
+              const promoterDelta = pd?.qoqDelta ?? sh?.promoterDelta ?? null;
 
               return (
                 <>
                   <div className="modal-header" style={{ background: 'linear-gradient(135deg, #f8fafc 0%, #eef2ff 100%)', borderBottom: '1px solid #e2e8f0' }}>
                     <div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                        <h3 style={{ margin: 0 }}>📊 {selectedIntelSymbol} — Stock Research &amp; Progress</h3>
+                        <h3 style={{ margin: 0 }}>📊 {selectedIntelSymbol} — Buy / Hold / Sell Research</h3>
                         {prog.trajectory && (
                           <span style={{
                             fontSize: '11px',
@@ -7813,46 +7826,66 @@ const EquityPage: React.FC = () => {
                         onClick={handleRefreshSingleStockIntel}
                         disabled={isScrapingIntelSymbol}
                       >
-                        {isScrapingIntelSymbol ? '⏳ Scraping...' : '🔄 Refresh Sites'}
+                        {isScrapingIntelSymbol ? '⏳ Fetching...' : '🔄 Refresh Data'}
                       </button>
                       <button className="modal-close-btn" onClick={() => setSelectedIntelSymbol(null)}>✕</button>
                     </div>
                   </div>
 
-                  <div className="portfolio-modal-body" style={{ maxHeight: '75vh', overflowY: 'auto', padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                    {isScrapingIntelSymbol && !intel ? (
+                  <div className="portfolio-modal-body" style={{ maxHeight: '78vh', overflowY: 'auto', padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                    {isScrapingIntelSymbol && (!intel || (!f.stockPE && !mf)) ? (
                       <div style={{ textAlign: 'center', padding: '32px', color: '#475569' }}>
-                        ⏳ Scraping Screener, Tijori, Trendlyne, Tickertape &amp; Corporate Filings for <strong>{selectedIntelSymbol}</strong>...
+                        ⏳ Collecting Mutual Funds, Promoters, Fundamentals &amp; DVM scores directly for <strong>{selectedIntelSymbol}</strong>...
                       </div>
                     ) : !intel ? (
                       <div style={{ textAlign: 'center', padding: '24px', color: '#64748b' }}>
-                        No cached data yet. Click <strong>🔄 Refresh Sites</strong> above to collect details from all configured websites.
+                        No cached data yet. Click <strong>🔄 Refresh Data</strong> above to populate details directly.
                       </div>
                     ) : (
                       <>
-                        {/* Progress Headline & About */}
+                        {/* Progress Summary & DVM Scores */}
                         <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '12px 14px' }}>
-                          <div style={{ fontWeight: 700, fontSize: '13px', color: '#0f172a', marginBottom: '4px' }}>
-                            📈 Progress Summary: {prog.headline || 'Synced'}
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                            <div style={{ fontWeight: 700, fontSize: '13px', color: '#0f172a' }}>
+                              📈 {prog.headline || 'Synced'}
+                            </div>
+                            {dvm && (
+                              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                                {dvm.durability !== null && (
+                                  <span style={{ fontSize: '11px', fontWeight: 700, padding: '2px 7px', borderRadius: '6px', background: dvm.durability >= 60 ? '#dcfce7' : dvm.durability >= 40 ? '#fef3c7' : '#fee2e2', color: '#0f172a' }}>
+                                    Durability: {dvm.durability}/100
+                                  </span>
+                                )}
+                                {dvm.valuation !== null && (
+                                  <span style={{ fontSize: '11px', fontWeight: 700, padding: '2px 7px', borderRadius: '6px', background: dvm.valuation >= 60 ? '#dcfce7' : dvm.valuation >= 40 ? '#fef3c7' : '#fee2e2', color: '#0f172a' }}>
+                                    Valuation: {dvm.valuation}/100
+                                  </span>
+                                )}
+                                {dvm.momentum !== null && (
+                                  <span style={{ fontSize: '11px', fontWeight: 700, padding: '2px 7px', borderRadius: '6px', background: dvm.momentum >= 60 ? '#dcfce7' : dvm.momentum >= 40 ? '#fef3c7' : '#fee2e2', color: '#0f172a' }}>
+                                    Momentum: {dvm.momentum}/100
+                                  </span>
+                                )}
+                              </div>
+                            )}
                           </div>
                           {intel.about && (
-                            <div style={{ fontSize: '12px', color: '#475569', lineHeight: 1.5 }}>{intel.about}</div>
+                            <div style={{ fontSize: '12px', color: '#475569', lineHeight: 1.45, marginTop: '6px' }}>{intel.about}</div>
                           )}
-                          <div style={{ fontSize: '11px', color: '#64748b', marginTop: '6px' }}>
-                            Last scraped: {intel.lastScrapedAt ? new Date(intel.lastScrapedAt).toLocaleString('en-IN') : 'Just now'} ({intel.scrapedSiteCount || 0}/{intel.totalSitesChecked || 0} websites)
-                          </div>
                         </div>
 
                         {/* Key Fundamentals Grid */}
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: '8px' }}>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(115px, 1fr))', gap: '8px' }}>
                           {[
                             { label: 'Market Cap', value: f.marketCap || '-' },
-                            { label: 'Live Price', value: f.currentPrice ? `₹${f.currentPrice}` : '-' },
-                            { label: '52W High / Low', value: f.highLow || '-' },
+                            { label: 'Live Price', value: displayPrice ? `₹${displayPrice}` : '-' },
+                            { label: '52W High / Low', value: f.highLow ? `${f.highLow}${f.pctBelow52WHigh !== undefined ? ` (-${f.pctBelow52WHigh}%)` : ''}` : '-' },
                             { label: 'P/E Ratio', value: f.stockPE ?? '-' },
+                            { label: 'P/B Ratio', value: f.priceToBook ?? '-' },
                             { label: 'ROCE %', value: f.roce !== undefined && f.roce !== null ? `${f.roce}%` : '-' },
                             { label: 'ROE %', value: f.roe !== undefined && f.roe !== null ? `${f.roe}%` : '-' },
-                            { label: 'Promoter %', value: sh?.promoters !== undefined && sh?.promoters !== null ? `${sh.promoters}%${sh.promoterDelta ? ` (${sh.promoterDelta > 0 ? '+' : ''}${sh.promoterDelta}%)` : ''}` : '-' }
+                            { label: 'Debt / Equity', value: bs?.debtToEquity !== null && bs?.debtToEquity !== undefined ? `${bs.debtToEquity}x` : '-' },
+                            { label: 'Op Cash Flow', value: bs?.operatingCashFlowCr !== null && bs?.operatingCashFlowCr !== undefined ? `₹${bs.operatingCashFlowCr} Cr` : '-' }
                           ].map((m, idx) => (
                             <div key={idx} style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: '6px', padding: '8px 10px' }}>
                               <div style={{ fontSize: '10px', color: '#64748b', textTransform: 'uppercase', fontWeight: 600 }}>{m.label}</div>
@@ -7861,55 +7894,219 @@ const EquityPage: React.FC = () => {
                           ))}
                         </div>
 
-                        {/* Acquisitions, Transitions & Corporate Filings */}
-                        <div>
-                          <h4 style={{ margin: '0 0 8px 0', fontSize: '14px', color: '#0f172a' }}>
-                            🔔 Transitions, Acquisitions &amp; Corporate Events ({events.length})
-                          </h4>
-                          {events.length === 0 ? (
-                            <div style={{ fontSize: '12px', color: '#64748b', background: '#f8fafc', padding: '10px', borderRadius: '6px' }}>
-                              No major acquisition or leadership transition headlines detected in recent filings.
-                            </div>
-                          ) : (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                              {events.map((ev: any, idx: number) => {
-                                const isHigh = ev.type === 'ACQUISITION' || ev.type === 'TRANSITION';
-                                return (
-                                  <div key={idx} style={{
-                                    padding: '8px 12px',
-                                    borderRadius: '6px',
-                                    border: isHigh ? '1px solid #f59e0b' : '1px solid #e2e8f0',
-                                    background: isHigh ? '#fffbeb' : '#fff',
-                                    display: 'flex',
-                                    justifyContent: 'space-between',
-                                    alignItems: 'flex-start',
-                                    gap: '10px'
-                                  }}>
-                                    <div style={{ fontSize: '12px' }}>
-                                      <span style={{
-                                        fontWeight: 700,
-                                        fontSize: '10px',
-                                        padding: '1px 6px',
-                                        borderRadius: '4px',
-                                        marginRight: '6px',
-                                        background: ev.type === 'ACQUISITION' ? '#fee2e2' : ev.type === 'TRANSITION' ? '#fef3c7' : '#e0e7ff',
-                                        color: ev.type === 'ACQUISITION' ? '#991b1b' : ev.type === 'TRANSITION' ? '#92400e' : '#3730a3'
-                                      }}>
-                                        {ev.label || ev.type}
-                                      </span>
-                                      <span style={{ color: '#0f172a', fontWeight: 500 }}>{ev.title}</span>
-                                      <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
-                                        {ev.source} • {ev.publishedAt ? new Date(ev.publishedAt).toLocaleDateString('en-IN') : ''}
-                                      </div>
-                                    </div>
-                                    {ev.link && (
-                                      <a href={ev.link} target="_blank" rel="noopener noreferrer" style={{ fontSize: '11px', color: '#2563eb', whiteSpace: 'nowrap', fontWeight: 600 }}>
-                                        Read ↗
-                                      </a>
-                                    )}
+                        {/* Buy / Hold / Sell Decision Readiness Checklist */}
+                        {decisionChecks.length > 0 && (
+                          <div style={{ background: '#fff', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '12px 14px' }}>
+                            <h4 style={{ margin: '0 0 8px 0', fontSize: '14px', color: '#0f172a' }}>
+                              🧭 Buy / Hold / Sell Decision Checklist
+                            </h4>
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '8px' }}>
+                              {decisionChecks.map((chk: any, idx: number) => (
+                                <div key={idx} style={{
+                                  padding: '8px 10px',
+                                  borderRadius: '6px',
+                                  fontSize: '12px',
+                                  border: chk.status === 'POSITIVE' ? '1px solid #bbf7d0' : chk.status === 'CAUTION' ? '1px solid #fecaca' : '1px solid #e2e8f0',
+                                  background: chk.status === 'POSITIVE' ? '#f0fdf4' : chk.status === 'CAUTION' ? '#fef2f2' : '#f8fafc'
+                                }}>
+                                  <div style={{ fontWeight: 700, color: chk.status === 'POSITIVE' ? '#166534' : chk.status === 'CAUTION' ? '#991b1b' : '#334155', marginBottom: '2px' }}>
+                                    {chk.status === 'POSITIVE' ? '✅' : chk.status === 'CAUTION' ? '⚠️' : 'ℹ️'} {chk.area}
                                   </div>
-                                );
-                              })}
+                                  <div style={{ color: '#334155', lineHeight: 1.35 }}>{chk.text}</div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Mutual Funds Purchasing Level */}
+                        <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '12px 14px' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', flexWrap: 'wrap', gap: '8px' }}>
+                            <h4 style={{ margin: 0, fontSize: '14px', color: '#0f172a' }}>
+                              🏦 Mutual Funds Purchasing Level {mf?.period ? `(${mf.period})` : ''}
+                            </h4>
+                            {mf?.flowVerdict && (
+                              <span style={{
+                                fontSize: '11px',
+                                fontWeight: 700,
+                                padding: '2px 8px',
+                                borderRadius: '10px',
+                                background: mf.flowVerdict === 'NET_BUYING' ? '#dcfce7' : mf.flowVerdict === 'NET_SELLING' ? '#fee2e2' : '#fef3c7',
+                                color: mf.flowVerdict === 'NET_BUYING' ? '#166534' : mf.flowVerdict === 'NET_SELLING' ? '#991b1b' : '#92400e'
+                              }}>
+                                {mf.flowVerdict.replace('_', ' ')}
+                              </span>
+                            )}
+                          </div>
+
+                          {mf && mf.schemesCount > 0 ? (
+                            <>
+                              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: '8px', marginBottom: '10px' }}>
+                                <div style={{ background: '#f8fafc', padding: '6px 10px', borderRadius: '6px' }}>
+                                  <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 600 }}>TOTAL MF SCHEMES</div>
+                                  <div style={{ fontSize: '13px', fontWeight: 700 }}>{mf.schemesCount}</div>
+                                </div>
+                                <div style={{ background: '#f0fdf4', padding: '6px 10px', borderRadius: '6px' }}>
+                                  <div style={{ fontSize: '10px', color: '#166534', fontWeight: 600 }}>BUYING / ADDING</div>
+                                  <div style={{ fontSize: '13px', fontWeight: 700, color: '#166534' }}>{mf.buyingSchemesCount} schemes</div>
+                                </div>
+                                <div style={{ background: '#fef2f2', padding: '6px 10px', borderRadius: '6px' }}>
+                                  <div style={{ fontSize: '10px', color: '#991b1b', fontWeight: 600 }}>TRIMMING / SELLING</div>
+                                  <div style={{ fontSize: '13px', fontWeight: 700, color: '#991b1b' }}>{mf.sellingSchemesCount} schemes</div>
+                                </div>
+                                <div style={{ background: '#f8fafc', padding: '6px 10px', borderRadius: '6px' }}>
+                                  <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 600 }}>NET SHARES CHANGE</div>
+                                  <div style={{ fontSize: '13px', fontWeight: 700, color: mf.netSharesChange >= 0 ? '#16a34a' : '#dc2626' }}>
+                                    {mf.netSharesChange >= 0 ? '+' : ''}{Number(mf.netSharesChange || 0).toLocaleString('en-IN')}
+                                  </div>
+                                </div>
+                                <div style={{ background: '#f8fafc', padding: '6px 10px', borderRadius: '6px' }}>
+                                  <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 600 }}>TRACKED MF AUM</div>
+                                  <div style={{ fontSize: '13px', fontWeight: 700 }}>₹{Number(mf.totalAumCr || 0).toLocaleString('en-IN')} Cr</div>
+                                </div>
+                              </div>
+
+                              {Array.isArray(mf.topSchemes) && mf.topSchemes.length > 0 && (
+                                <div style={{ overflowX: 'auto' }}>
+                                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px' }}>
+                                    <thead>
+                                      <tr style={{ background: '#f1f5f9', textAlign: 'left' }}>
+                                        <th style={{ padding: '5px 8px', borderBottom: '1px solid #cbd5e1' }}>Mutual Fund Scheme</th>
+                                        <th style={{ padding: '5px 8px', borderBottom: '1px solid #cbd5e1' }}>AUM (Cr)</th>
+                                        <th style={{ padding: '5px 8px', borderBottom: '1px solid #cbd5e1' }}>Shares Held</th>
+                                        <th style={{ padding: '5px 8px', borderBottom: '1px solid #cbd5e1' }}>Month Change</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody>
+                                      {mf.topSchemes.slice(0, 8).map((sc: any, i: number) => (
+                                        <tr key={i}>
+                                          <td style={{ padding: '5px 8px', borderBottom: '1px solid #e2e8f0', fontWeight: 600 }}>{sc.schemeName}</td>
+                                          <td style={{ padding: '5px 8px', borderBottom: '1px solid #e2e8f0' }}>{sc.aumCr ? `₹${sc.aumCr}` : '-'}</td>
+                                          <td style={{ padding: '5px 8px', borderBottom: '1px solid #e2e8f0' }}>{sc.sharesHeld ? Number(sc.sharesHeld).toLocaleString('en-IN') : '-'}</td>
+                                          <td style={{
+                                            padding: '5px 8px',
+                                            borderBottom: '1px solid #e2e8f0',
+                                            fontWeight: 700,
+                                            color: (sc.monthChange || 0) > 0 ? '#16a34a' : (sc.monthChange || 0) < 0 ? '#dc2626' : '#64748b'
+                                          }}>
+                                            {sc.monthChange !== null && sc.monthChange !== undefined
+                                              ? `${sc.monthChange > 0 ? '+' : ''}${Number(sc.monthChange).toLocaleString('en-IN')}${sc.monthChangePct !== null ? ` (${sc.monthChangePct > 0 ? '+' : ''}${sc.monthChangePct}%)` : ''}`
+                                              : '-'}
+                                          </td>
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              )}
+                            </>
+                          ) : (
+                            <div style={{ fontSize: '12px', color: '#64748b' }}>
+                              DII Shareholding: {sh?.dii ?? '-'}% {sh?.diiDelta !== null && sh?.diiDelta !== undefined ? `(${sh.diiDelta >= 0 ? '+' : ''}${sh.diiDelta}% QoQ)` : ''} • FII: {sh?.fii ?? '-'}%
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Promoters & Ownership Details */}
+                        <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '12px 14px' }}>
+                          <h4 style={{ margin: '0 0 8px 0', fontSize: '14px', color: '#0f172a' }}>
+                            🏛️ Promoters &amp; Institutional Ownership {sh?.period ? `(${sh.period})` : ''}
+                          </h4>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '8px', marginBottom: '10px' }}>
+                            <div style={{ background: '#f8fafc', padding: '6px 10px', borderRadius: '6px' }}>
+                              <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 600 }}>PROMOTERS %</div>
+                              <div style={{ fontSize: '13px', fontWeight: 700 }}>
+                                {promoterPct !== null ? `${promoterPct}%` : '-'}
+                                {promoterDelta !== null && promoterDelta !== 0 && (
+                                  <span style={{ fontSize: '11px', marginLeft: '4px', color: promoterDelta > 0 ? '#16a34a' : '#dc2626' }}>
+                                    ({promoterDelta > 0 ? '+' : ''}{promoterDelta}%)
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <div style={{ background: '#f8fafc', padding: '6px 10px', borderRadius: '6px' }}>
+                              <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 600 }}>FII HOLDING %</div>
+                              <div style={{ fontSize: '13px', fontWeight: 700 }}>
+                                {sh?.fii !== null && sh?.fii !== undefined ? `${sh.fii}%` : '-'}
+                                {sh?.fiiDelta ? <span style={{ fontSize: '11px', marginLeft: '4px', color: sh.fiiDelta > 0 ? '#16a34a' : '#dc2626' }}>({sh.fiiDelta > 0 ? '+' : ''}{sh.fiiDelta}%)</span> : null}
+                              </div>
+                            </div>
+                            <div style={{ background: '#f8fafc', padding: '6px 10px', borderRadius: '6px' }}>
+                              <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 600 }}>DII / MF HOLDING %</div>
+                              <div style={{ fontSize: '13px', fontWeight: 700 }}>
+                                {sh?.dii !== null && sh?.dii !== undefined ? `${sh.dii}%` : '-'}
+                                {sh?.diiDelta ? <span style={{ fontSize: '11px', marginLeft: '4px', color: sh.diiDelta > 0 ? '#16a34a' : '#dc2626' }}>({sh.diiDelta > 0 ? '+' : ''}{sh.diiDelta}%)</span> : null}
+                              </div>
+                            </div>
+                            <div style={{ background: '#f8fafc', padding: '6px 10px', borderRadius: '6px' }}>
+                              <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 600 }}>PUBLIC / SHAREHOLDERS</div>
+                              <div style={{ fontSize: '13px', fontWeight: 700 }}>
+                                {sh?.public !== null && sh?.public !== undefined ? `${sh.public}%` : '-'}
+                                {sh?.shareholdersCount ? ` (${Number(sh.shareholdersCount).toLocaleString('en-IN')})` : ''}
+                              </div>
+                            </div>
+                          </div>
+
+                          {(pd?.pledgeNote || pd?.promoterActivityNote || pd?.retailActivityNote) && (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginBottom: '10px', fontSize: '12px' }}>
+                              {pd.pledgeNote && <div>🔒 <strong>Pledge:</strong> {pd.pledgeNote}</div>}
+                              {pd.promoterActivityNote && <div>👤 <strong>Promoter Activity:</strong> {pd.promoterActivityNote}</div>}
+                              {pd.retailActivityNote && <div>👥 <strong>Retail Activity:</strong> {pd.retailActivityNote}</div>}
+                            </div>
+                          )}
+
+                          {pd?.topPromoters && pd.topPromoters.length > 0 && (
+                            <div style={{ marginBottom: '10px', overflowX: 'auto' }}>
+                              <div style={{ fontSize: '11px', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>Top Named Promoters</div>
+                              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px' }}>
+                                <thead>
+                                  <tr style={{ background: '#f1f5f9', textAlign: 'left' }}>
+                                    <th style={{ padding: '4px 8px', borderBottom: '1px solid #cbd5e1' }}>Promoter Entity</th>
+                                    <th style={{ padding: '4px 8px', borderBottom: '1px solid #cbd5e1' }}>Shares</th>
+                                    <th style={{ padding: '4px 8px', borderBottom: '1px solid #cbd5e1' }}>Stake %</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {pd.topPromoters.map((tp: any, i: number) => (
+                                    <tr key={i}>
+                                      <td style={{ padding: '4px 8px', borderBottom: '1px solid #e2e8f0', fontWeight: 600 }}>{tp.name}</td>
+                                      <td style={{ padding: '4px 8px', borderBottom: '1px solid #e2e8f0' }}>{tp.shares}</td>
+                                      <td style={{ padding: '4px 8px', borderBottom: '1px solid #e2e8f0', fontWeight: 700 }}>{tp.percent}</td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+
+                          {sh?.history?.periods?.length > 0 && (
+                            <div style={{ overflowX: 'auto' }}>
+                              <div style={{ fontSize: '11px', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>Quarterly Ownership Trend (%)</div>
+                              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px' }}>
+                                <thead>
+                                  <tr style={{ background: '#f1f5f9', textAlign: 'left' }}>
+                                    <th style={{ padding: '4px 8px', borderBottom: '1px solid #cbd5e1' }}>Category</th>
+                                    {sh.history.periods.map((p: string, i: number) => (
+                                      <th key={i} style={{ padding: '4px 8px', borderBottom: '1px solid #cbd5e1' }}>{p}</th>
+                                    ))}
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {[
+                                    { label: 'Promoters', arr: sh.history.promoters },
+                                    { label: 'DIIs / MFs', arr: sh.history.dii },
+                                    { label: 'FIIs', arr: sh.history.fii },
+                                    { label: 'Public', arr: sh.history.public }
+                                  ].map((row, idx) => (
+                                    <tr key={idx}>
+                                      <td style={{ padding: '4px 8px', fontWeight: 600, borderBottom: '1px solid #e2e8f0' }}>{row.label}</td>
+                                      {(row.arr || []).map((v: number, i: number) => (
+                                        <td key={i} style={{ padding: '4px 8px', borderBottom: '1px solid #e2e8f0' }}>{v !== null && v !== undefined ? `${v}%` : '-'}</td>
+                                      ))}
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
                             </div>
                           )}
                         </div>
@@ -7977,47 +8174,30 @@ const EquityPage: React.FC = () => {
                           </div>
                         )}
 
-                        {/* Multi-Website Coverage Grid */}
-                        <div>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                            <h4 style={{ margin: 0, fontSize: '14px', color: '#0f172a' }}>
-                              🌐 Website Sources ({sites.length})
-                            </h4>
-                            <button
-                              type="button"
-                              className="btn-outline"
-                              style={{ fontSize: '11px', padding: '3px 10px' }}
-                              onClick={() => { setSelectedIntelSymbol(null); setShowWebsitesModal(true); }}
-                            >
-                              ➕ Add / Manage Websites
-                            </button>
-                          </div>
-                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '8px' }}>
+                        {/* Compact Data Source Sync Status Bar (All data already extracted above) */}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', paddingTop: '8px', borderTop: '1px solid #e2e8f0', fontSize: '11px', color: '#64748b' }}>
+                          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+                            <span>Sources Synced:</span>
                             {sites.map((ws: any, idx: number) => (
-                              <div key={idx} style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: '6px', padding: '10px' }}>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
-                                  <strong style={{ fontSize: '12px', color: '#0f172a' }}>{ws.siteName}</strong>
-                                  <span style={{
-                                    fontSize: '10px',
-                                    fontWeight: 700,
-                                    padding: '1px 6px',
-                                    borderRadius: '10px',
-                                    background: ws.status === 'ok' ? '#dcfce7' : ws.status === 'partial' ? '#fef3c7' : '#f1f5f9',
-                                    color: ws.status === 'ok' ? '#166534' : ws.status === 'partial' ? '#92400e' : '#475569'
-                                  }}>
-                                    {ws.status}
-                                  </span>
-                                </div>
-                                <div style={{ fontSize: '10px', color: '#6366f1', fontWeight: 600, marginBottom: '4px' }}>{ws.category}</div>
-                                <div style={{ fontSize: '11px', color: '#475569', marginBottom: '6px', lineHeight: 1.4 }}>{ws.summary}</div>
-                                {ws.url && (
-                                  <a href={ws.url} target="_blank" rel="noopener noreferrer" style={{ fontSize: '11px', color: '#2563eb', fontWeight: 600 }}>
-                                    Open on {ws.siteName} ↗
-                                  </a>
-                                )}
-                              </div>
+                              <span key={idx} style={{
+                                padding: '2px 7px',
+                                borderRadius: '10px',
+                                background: ws.status === 'ok' ? '#dcfce7' : '#f1f5f9',
+                                color: ws.status === 'ok' ? '#166534' : '#475569',
+                                fontWeight: 600
+                              }}>
+                                {ws.siteName}
+                              </span>
                             ))}
                           </div>
+                          <button
+                            type="button"
+                            className="btn-outline"
+                            style={{ fontSize: '11px', padding: '3px 10px' }}
+                            onClick={() => { setSelectedIntelSymbol(null); setShowWebsitesModal(true); }}
+                          >
+                            🌐 Manage / Add Websites
+                          </button>
                         </div>
                       </>
                     )}

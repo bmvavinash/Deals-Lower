@@ -516,6 +516,8 @@ async function getLiveQuote(symbol, exchange = 'NS', forceRefresh = false) {
         dayChangePercent: Number(dayChangePercent.toFixed(2)),
         dayHigh: meta.regularMarketDayHigh || null,
         dayLow: meta.regularMarketDayLow || null,
+        fiftyTwoWeekHigh: meta.fiftyTwoWeekHigh || null,
+        fiftyTwoWeekLow: meta.fiftyTwoWeekLow || null,
         currency: meta.currency || 'INR',
         updatedAt: new Date().toISOString()
       };
