@@ -4435,3 +4435,65 @@
   color: #0f172a;
 }
 
+/* ── Popup Prev / Swipe / Next Navigation Strip ── */
+.popup-swipe-nav-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 14px;
+  background: #f1f5f9;
+  border-bottom: 1px solid #cbd5e1;
+}
+
+.popup-swipe-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #1e293b;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 4px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.12s ease;
+}
+
+.popup-swipe-btn:hover:not(:disabled) {
+  border-color: #6366f1;
+  color: #4338ca;
+  background: #eef2ff;
+}
+
+.popup-swipe-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.popup-swipe-status {
+  font-size: 11px;
+  color: #475569;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+  .popup-swipe-hint {
+    display: none;
+  }
+
+  .popup-swipe-nav-bar {
+    padding: 6px 10px;
+  }
+
+  .popup-swipe-btn {
+    font-size: 11px;
+    padding: 4px 8px;
+  }
+}
+

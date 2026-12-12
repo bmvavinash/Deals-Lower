@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { useSearchParams, useParams, useNavigate } from 'react-router-dom';
 import { stocksAPI } from '../services/api';
 import { equityCache, formatCacheTimestamp } from '../services/equityCache';
 import './EquityPage.css';
@@ -171,6 +172,10 @@ interface TelegramConfigState {
 }
 
 const EquityPage: React.FC = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { stockSymbol: routeStockParam } = useParams<{ stockSymbol?: string }>();
+  const navigate = useNavigate();
+
   // Synchronous Offline Static Backup & Browser Caching (0ms instant render, zero blank screen)
   const [initialCachedData] = useState(() => equityCache.getInitialDashboardData());
   const [signals, setSignals] = useState<StockSignal[]>(() => initialCachedData.signals);
@@ -196,8 +201,15 @@ const EquityPage: React.FC = () => {
   // Multi-website Stock Intelligence & Configurable Research Websites
   const [stockIntelMap, setStockIntelMap] = useState<Record<string, any>>({});
   const [researchWebsites, setResearchWebsites] = useState<any[]>([]);
-  const [selectedIntelSymbol, setSelectedIntelSymbol] = useState<string | null>(null);
+  const [selectedIntelSymbol, setSelectedIntelSymbol] = useState<string | null>(() => {
+    const initSym = (routeStockParam || searchParams.get('stock') || '').toUpperCase().trim();
+    return initSym || null;
+  });
   const [selectedIntelCompany, setSelectedIntelCompany] = useState<string | null>(null);
+  const [swipeOffsetX, setSwipeOffsetX] = useState<number>(0);
+  const modalBodyRef = useRef<HTMLDivElement | null>(null);
+  const pendingUrlStockRef = useRef<string | null | undefined>(undefined);
+  const swipeTouchRef = useRef<{ startX: number; startY: number; ignore: boolean; isHorizontal: boolean } | null>(null);
   const [isScrapingIntelSymbol, setIsScrapingIntelSymbol] = useState<boolean>(false);
   const [isScrapingAllIntel, setIsScrapingAllIntel] = useState<boolean>(false);
   const [showWebsitesModal, setShowWebsitesModal] = useState<boolean>(false);
@@ -1516,12 +1528,36 @@ const EquityPage: React.FC = () => {
     }
   };
 
-  // Multi-website Stock Intel & Research Websites Handlers
-  const openStockIntel = async (symbol: string, companyName?: string) => {
+  // Multi-website Stock Intel & Research Websites Handlers + URL Param Routing
+  const syncStockUrlParam = (targetSym: string | null, navMode: 'push' | 'replace' = 'push') => {
+    const cleanTarget = targetSym ? String(targetSym).toUpperCase().trim() : null;
+    pendingUrlStockRef.current = cleanTarget;
+    const nextParams = new URLSearchParams(searchParams);
+    if (cleanTarget) {
+      if (!nextParams.get('tab')) nextParams.set('tab', activeTab);
+      nextParams.set('stock', cleanTarget);
+    } else {
+      nextParams.delete('stock');
+    }
+    if (routeStockParam) {
+      navigate({ pathname: '/stocks/equity', search: nextParams.toString() }, { replace: navMode === 'replace' });
+    } else {
+      setSearchParams(nextParams, { replace: navMode === 'replace' });
+    }
+  };
+
+  const openStockIntel = async (symbol: string, companyName?: string, navMode: 'push' | 'replace' | 'skipUrl' = 'push') => {
     const cleanSym = String(symbol || '').toUpperCase().trim();
     if (!cleanSym) return;
     setSelectedIntelSymbol(cleanSym);
     setSelectedIntelCompany(companyName || cleanSym);
+    setSwipeOffsetX(0);
+    if (modalBodyRef.current) {
+      modalBodyRef.current.scrollTop = 0;
+    }
+    if (navMode !== 'skipUrl') {
+      syncStockUrlParam(cleanSym, navMode);
+    }
     const existing = stockIntelMap[cleanSym];
     const needsRefresh = !existing || (!existing.fundamentals?.stockPE && !existing.fundamentals?.marketCap) || !existing.mutualFundActivity;
     if (needsRefresh) {
@@ -1538,6 +1574,57 @@ const EquityPage: React.FC = () => {
       }
     }
   };
+
+  const closeStockIntel = () => {
+    setSelectedIntelSymbol(null);
+    setSwipeOffsetX(0);
+    syncStockUrlParam(null, 'replace');
+  };
+
+  // Sync URL -> Modal & Tab state on mount and browser Back/Forward navigation
+  useEffect(() => {
+    const urlTab = searchParams.get('tab');
+    const validTabs = ['all', 'buy', 'sell', 'actionable', 'alerts', 'whatsapp', 'clarifications', 'portfolio'];
+    if (urlTab && validTabs.includes(urlTab) && urlTab !== activeTab) {
+      setActiveTab(urlTab as any);
+    }
+
+    const rawUrlStock = (routeStockParam || searchParams.get('stock') || '').toUpperCase().trim() || null;
+    if (pendingUrlStockRef.current !== undefined) {
+      if (rawUrlStock === pendingUrlStockRef.current) {
+        pendingUrlStockRef.current = undefined;
+      }
+      return;
+    }
+
+    if (rawUrlStock && rawUrlStock !== selectedIntelSymbol) {
+      openStockIntel(rawUrlStock, undefined, 'skipUrl');
+    } else if (!rawUrlStock && selectedIntelSymbol) {
+      setSelectedIntelSymbol(null);
+    }
+  }, [routeStockParam, searchParams]);
+
+  // Keep ?tab= param synced when user switches tabs cleanly
+  useEffect(() => {
+    const currentUrlTab = searchParams.get('tab');
+    if (currentUrlTab !== activeTab) {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.set('tab', activeTab);
+      if (routeStockParam) {
+        navigate({ pathname: '/stocks/equity', search: nextParams.toString() }, { replace: true });
+      } else {
+        setSearchParams(nextParams, { replace: true });
+      }
+    }
+  }, [activeTab]);
+
+  // Auto-load intel when directly opening a URL containing ?stock=SYMBOL or /stocks/equity/SYMBOL
+  useEffect(() => {
+    const initSym = (routeStockParam || searchParams.get('stock') || '').toUpperCase().trim();
+    if (initSym) {
+      openStockIntel(initSym, undefined, 'skipUrl');
+    }
+  }, []);
 
   const handleRefreshSingleStockIntel = async () => {
     if (!selectedIntelSymbol) return;
@@ -2972,6 +3059,114 @@ const EquityPage: React.FC = () => {
       }
       return 0;
     });
+
+  // Ordered stock list for Prev/Next & Swipe inside Stock Research modal (strictly follows active filters & sorting)
+  const intelNavList = (() => {
+    const items: Array<{ symbol: string; companyName?: string }> = [];
+    const seen = new Set<string>();
+    if (activeTab === 'portfolio') {
+      const holdings = getFilteredSortedPortfolioHoldings();
+      for (const h of holdings) {
+        const sym = String(h?.symbol || '').toUpperCase().trim();
+        if (!sym || seen.has(sym)) continue;
+        seen.add(sym);
+        const pos = (portfolioInsights?.aggregatedPositions || []).find((p: any) => (p.symbol || '').toUpperCase() === sym);
+        items.push({ symbol: sym, companyName: pos?.companyName || h.companyName || sym });
+      }
+    } else {
+      for (const sig of filteredSignals) {
+        const sym = String(sig?.symbol || '').toUpperCase().trim();
+        if (!sym || seen.has(sym)) continue;
+        seen.add(sym);
+        items.push({ symbol: sym, companyName: sig.companyName || sym });
+      }
+    }
+    return items;
+  })();
+
+  const currentIntelIndex = selectedIntelSymbol
+    ? intelNavList.findIndex(item => item.symbol === selectedIntelSymbol)
+    : -1;
+  const prevIntelItem = currentIntelIndex > 0 ? intelNavList[currentIntelIndex - 1] : null;
+  const nextIntelItem = currentIntelIndex >= 0 && currentIntelIndex < intelNavList.length - 1
+    ? intelNavList[currentIntelIndex + 1]
+    : null;
+
+  const navigateToIntelItem = (item: { symbol: string; companyName?: string } | null) => {
+    if (!item) return;
+    openStockIntel(item.symbol, item.companyName, 'replace');
+  };
+
+  const handleModalTouchStart = (e: React.TouchEvent) => {
+    if (!e.touches || e.touches.length !== 1) return;
+    const target = e.target as HTMLElement | null;
+    // Let horizontally scrollable tables inside the modal scroll normally without triggering stock swipe
+    const scrollParent = target?.closest('table, [data-swipe-ignore="true"]') as HTMLElement | null;
+    const wrapper = scrollParent?.parentElement;
+    const isScrollableBox = Boolean(wrapper && wrapper.scrollWidth > wrapper.clientWidth + 6);
+    swipeTouchRef.current = {
+      startX: e.touches[0].clientX,
+      startY: e.touches[0].clientY,
+      ignore: isScrollableBox,
+      isHorizontal: false
+    };
+  };
+
+  const handleModalTouchMove = (e: React.TouchEvent) => {
+    const st = swipeTouchRef.current;
+    if (!st || st.ignore || !e.touches || e.touches.length !== 1) return;
+    const dx = e.touches[0].clientX - st.startX;
+    const dy = e.touches[0].clientY - st.startY;
+    if (!st.isHorizontal && Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+      st.isHorizontal = true;
+    }
+    if (st.isHorizontal) {
+      // Dampen drag preview cleanly (-45px .. +45px) and prevent navigating past list ends
+      const canPrev = Boolean(prevIntelItem);
+      const canNext = Boolean(nextIntelItem);
+      if ((dx > 0 && !canPrev) || (dx < 0 && !canNext)) {
+        setSwipeOffsetX(Math.max(-18, Math.min(18, dx * 0.15)));
+      } else {
+        setSwipeOffsetX(Math.max(-52, Math.min(52, dx * 0.35)));
+      }
+    }
+  };
+
+  const handleModalTouchEnd = (e: React.TouchEvent) => {
+    const st = swipeTouchRef.current;
+    swipeTouchRef.current = null;
+    setSwipeOffsetX(0);
+    if (!st || st.ignore || !e.changedTouches || e.changedTouches.length === 0) return;
+    const dx = e.changedTouches[0].clientX - st.startX;
+    const dy = e.changedTouches[0].clientY - st.startY;
+    if (Math.abs(dx) >= 58 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+      if (dx < 0 && nextIntelItem) {
+        navigateToIntelItem(nextIntelItem);
+      } else if (dx > 0 && prevIntelItem) {
+        navigateToIntelItem(prevIntelItem);
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (!selectedIntelSymbol) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (document.activeElement?.tagName || '').toUpperCase();
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === 'ArrowRight' && nextIntelItem) {
+        e.preventDefault();
+        navigateToIntelItem(nextIntelItem);
+      } else if (e.key === 'ArrowLeft' && prevIntelItem) {
+        e.preventDefault();
+        navigateToIntelItem(prevIntelItem);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        closeStockIntel();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedIntelSymbol, prevIntelItem, nextIntelItem]);
 
   // Derived metrics
   const totalSignals = signals.length;
@@ -8366,8 +8561,20 @@ const EquityPage: React.FC = () => {
 
       {/* Modal 5: Stock Research, Progress & Acquisitions/Transitions Details */}
       {selectedIntelSymbol && (
-        <div className="modal-overlay" onClick={() => setSelectedIntelSymbol(null)}>
-          <div className="portfolio-modal-content" style={{ maxWidth: '860px', width: '95%' }} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-overlay" onClick={closeStockIntel}>
+          <div
+            className="portfolio-modal-content popup-swipe-container"
+            style={{
+              maxWidth: '860px',
+              width: '95%',
+              transform: swipeOffsetX !== 0 ? `translateX(${swipeOffsetX}px)` : undefined,
+              transition: swipeOffsetX !== 0 ? 'none' : 'transform 0.18s ease-out'
+            }}
+            onClick={(e) => e.stopPropagation()}
+            onTouchStart={handleModalTouchStart}
+            onTouchMove={handleModalTouchMove}
+            onTouchEnd={handleModalTouchEnd}
+          >
             {(() => {
               const intel = stockIntelMap[selectedIntelSymbol] || null;
               const f = intel?.fundamentals || {};
@@ -8467,11 +8674,39 @@ const EquityPage: React.FC = () => {
                       >
                         {isScrapingIntelSymbol ? '⏳ Fetching...' : '🔄 Refresh Data'}
                       </button>
-                      <button className="modal-close-btn" onClick={() => setSelectedIntelSymbol(null)}>✕</button>
+                      <button className="modal-close-btn" onClick={closeStockIntel}>✕</button>
                     </div>
                   </div>
 
-                  <div className="portfolio-modal-body" style={{ maxHeight: '78vh', overflowY: 'auto', padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  {/* Filter/Sort-Aware Prev / Swipe / Next Navigation Strip */}
+                  {intelNavList.length > 1 && (
+                    <div className="popup-swipe-nav-bar">
+                      <button
+                        type="button"
+                        className="popup-swipe-btn"
+                        disabled={!prevIntelItem}
+                        onClick={() => navigateToIntelItem(prevIntelItem)}
+                        title={prevIntelItem ? `Previous: ${prevIntelItem.symbol} (or swipe right / press ←)` : 'First stock in current view'}
+                      >
+                        ‹ {prevIntelItem ? prevIntelItem.symbol : 'Start'}
+                      </button>
+                      <div className="popup-swipe-status">
+                        <strong>{currentIntelIndex >= 0 ? `${currentIntelIndex + 1} / ${intelNavList.length}` : `• / ${intelNavList.length}`}</strong>
+                        <span className="popup-swipe-hint"> • Swipe ⇄ or ← / → ({activeTab === 'portfolio' ? 'Portfolio order' : 'Filtered order'})</span>
+                      </div>
+                      <button
+                        type="button"
+                        className="popup-swipe-btn"
+                        disabled={!nextIntelItem}
+                        onClick={() => navigateToIntelItem(nextIntelItem)}
+                        title={nextIntelItem ? `Next: ${nextIntelItem.symbol} (or swipe left / press →)` : 'Last stock in current view'}
+                      >
+                        {nextIntelItem ? nextIntelItem.symbol : 'End'} ›
+                      </button>
+                    </div>
+                  )}
+
+                  <div ref={modalBodyRef} className="portfolio-modal-body" style={{ maxHeight: '76vh', overflowY: 'auto', padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
                     {/* Card Trade Signal & Portfolio Position Basic Details */}
                     {(matchingSig || matchingHoldings.length > 0 || matchingPos) && (
                       <div className="popup-card-summary-box">
@@ -8946,7 +9181,7 @@ const EquityPage: React.FC = () => {
                             type="button"
                             className="btn-outline"
                             style={{ fontSize: '11px', padding: '3px 10px' }}
-                            onClick={() => { setSelectedIntelSymbol(null); setShowWebsitesModal(true); }}
+                            onClick={() => { closeStockIntel(); setShowWebsitesModal(true); }}
                           >
                             🌐 Manage / Add Websites
                           </button>
