@@ -262,7 +262,12 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
     const now = Date.now();
     const portfolioMode = String(settings.portfolioMode || 'RIGOROUS').toUpperCase(); // 'RIGOROUS' | 'LONG_TERM'
     const defaultStockSaturation = Number(settings.defaultStockSaturation || 30000);
+    const defaultLowerSaturation = Number(settings.defaultLowerSaturation ?? 20000);
+    const accountTopSatEnabled = settings.enableTopSaturation !== false;
+    const accountLowerSatEnabled = Boolean(settings.enableLowerSaturation);
     const saturationOverrides = settings.stockSaturationOverrides || {};
+    const lowerSaturationOverrides = settings.stockLowerSaturationOverrides || {};
+    const stockSaturationModes = settings.stockSaturationModes || {};
 
     // Pre-fetch live quotes concurrently in chunks of 8 for all aggregated symbols + favorites
     const quoteMap = new Map();
@@ -299,14 +304,31 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
       const starKey = starRating >= 5 ? 'star5' : (starRating === 4 ? 'star4' : (starRating === 3 ? 'star3' : (starRating === 2 ? 'star2' : (starRating === 1 ? 'star1' : 'unrated'))));
       const starBasedCap = Number(starCapping[starKey] || 25000);
 
-      // Saturation Point: Default allocation target (e.g. ₹30,000) or per-stock custom override (Edit Cap)
+      // Saturation Mode Flags (per-stock mode override falls back to account setting)
+      const perStockMode = stockSaturationModes[sym] || {};
+      const isTopSatEnabled = typeof perStockMode.topEnabled === 'boolean' ? perStockMode.topEnabled : accountTopSatEnabled;
+      const isLowerSatEnabled = typeof perStockMode.lowerEnabled === 'boolean' ? perStockMode.lowerEnabled : accountLowerSatEnabled;
+
+      // Top Saturation Point: Default allocation target / star tier / per-stock custom override
       const customSaturation = Number(saturationOverrides[sym] || 0);
-      // When a user sets a custom saturation/cap override for a stock, it takes precedence as the effective cap
-      const maxCap = customSaturation > 0 ? customSaturation : starBasedCap;
+      const rawTopCap = customSaturation > 0 ? customSaturation : starBasedCap;
+      const maxCap = isTopSatEnabled ? rawTopCap : 0;
       const effectiveSaturation = maxCap;
-      const isSaturated = pos.totalInvested >= effectiveSaturation;
-      const saturationRemaining = Math.max(0, effectiveSaturation - pos.totalInvested);
-      const saturationPercent = effectiveSaturation > 0 ? Math.min(100, Math.round((pos.totalInvested / effectiveSaturation) * 100)) : 100;
+      const isSaturated = isTopSatEnabled && effectiveSaturation > 0 ? (pos.totalInvested >= effectiveSaturation) : false;
+      const saturationRemaining = (isTopSatEnabled && effectiveSaturation > 0)
+        ? Math.max(0, effectiveSaturation - pos.totalInvested)
+        : null;
+      const saturationPercent = (isTopSatEnabled && effectiveSaturation > 0)
+        ? Math.min(100, Math.round((pos.totalInvested / effectiveSaturation) * 100))
+        : 0;
+
+      // Lower Bottom Saturation Limit (Core Holding Floor — e.g. ₹20,000)
+      // When enabled and holding <= floor: suppress auto profit-booking sells; still allow explicit SELL/EXIT alerts & normal buy dips.
+      const customLowerSat = Number(lowerSaturationOverrides[sym] || 0);
+      const effectiveLowerSaturation = isLowerSatEnabled
+        ? (customLowerSat > 0 ? customLowerSat : defaultLowerSaturation)
+        : 0;
+      const isCoreFloorProtected = isLowerSatEnabled && effectiveLowerSaturation > 0 && pos.totalInvested <= effectiveLowerSaturation;
 
       // Determine Live CMP: prioritize real-time exchange quote via Yahoo Finance (with memory cache)
       let liveQuote = quoteMap.get(sym);
@@ -334,9 +356,9 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
       const currentMarketValue = cmp > 0 ? (pos.totalQuantity * cmp) : pos.totalInvested;
       const pnlAmount = cmp > 0 ? (currentMarketValue - pos.totalInvested) : 0;
       const pnlPercent = weightedAvgBuy > 0 && cmp > 0 ? (((cmp - weightedAvgBuy) / weightedAvgBuy) * 100) : 0;
-      const capUtilizationPercent = maxCap > 0 ? ((pos.totalInvested / maxCap) * 100) : 100;
-      const remainingCap = Math.max(0, maxCap - pos.totalInvested);
-      const isCapReached = pos.totalInvested >= maxCap;
+      const capUtilizationPercent = (isTopSatEnabled && maxCap > 0) ? ((pos.totalInvested / maxCap) * 100) : 0;
+      const remainingCap = (isTopSatEnabled && maxCap > 0) ? Math.max(0, maxCap - pos.totalInvested) : null;
+      const isCapReached = isTopSatEnabled && maxCap > 0 ? (pos.totalInvested >= maxCap) : false;
 
       // Advisory state
       const advisoryStatus = scraped?.status || 'MONITORING';
@@ -361,12 +383,17 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
         pnlPercent: Math.round(pnlPercent * 10) / 10,
         starRating,
         maxCap,
-        remainingCap: Math.round(remainingCap),
+        remainingCap: remainingCap !== null ? Math.round(remainingCap) : null,
         capUtilizationPercent: Math.round(capUtilizationPercent),
         isCapReached,
-        // Saturation tracking
+        // Saturation tracking (Top Cap & Lower Core Floor)
+        enableTopSaturation: isTopSatEnabled,
+        enableLowerSaturation: isLowerSatEnabled,
+        isTopSaturationDisabled: !isTopSatEnabled,
         effectiveSaturation,
-        saturationRemaining: Math.round(saturationRemaining),
+        effectiveLowerSaturation,
+        isCoreFloorProtected,
+        saturationRemaining: saturationRemaining !== null ? Math.round(saturationRemaining) : null,
         saturationPercent,
         isSaturated,
         portfolioMode,
@@ -460,7 +487,9 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
 
           if (shouldTrigger) {
             const targetBuyPrice = Number((refPrice * (1 - dipPct / 100)).toFixed(1));
-            const suggestedTranche = Math.min(saturationRemaining, Math.max(Math.round(cmp), Math.round(effectiveSaturation * (portfolioMode === 'RIGOROUS' ? 0.2 : 0.25))));
+            const trancheBasis = effectiveSaturation > 0 ? effectiveSaturation : (defaultStockSaturation || 30000);
+            const rawTranche = Math.max(Math.round(cmp), Math.round(trancheBasis * (portfolioMode === 'RIGOROUS' ? 0.2 : 0.25)));
+            const suggestedTranche = saturationRemaining !== null ? Math.min(saturationRemaining, rawTranche) : rawTranche;
             const alert = {
               userId,
               symbol: sym,
@@ -487,6 +516,10 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
           }
         } else if (isStarEligible && pnlPercent <= -dipPct && isSaturated) {
           positionSummary.strategyStatus = 'SATURATED';
+        } else if (pnlPercent >= profitPct && pos.totalQuantity > 0 && isCoreFloorProtected) {
+          // Lower Bottom Saturation Floor active (e.g. ₹20k kept untouched): hold core shares; only explicit Sell/Exit alerts notify
+          positionSummary.strategyStatus = 'CORE_FLOOR_HOLD';
+          positionSummary.isProfitBookingSuppressedByFloor = true;
         } else if (pnlPercent >= profitPct && pos.totalQuantity > 0) {
           positionSummary.strategyStatus = 'SELL_PROFIT';
           const gainPercentStr = `+${pnlPercent.toFixed(1)}%`;
@@ -508,6 +541,9 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
 
           if (shouldTrigger) {
             const targetSellPrice = Number((refPrice * (1 + profitPct / 100)).toFixed(1));
+            const trimNote = isLowerSatEnabled && effectiveLowerSaturation > 0
+              ? ` | Keep ${formatINR(effectiveLowerSaturation)} core`
+              : '';
             const alert = {
               userId,
               symbol: sym,
@@ -522,10 +558,11 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
               pnlPercent: positionSummary.pnlPercent,
               pnlAmount: positionSummary.pnlAmount,
               totalInvested: positionSummary.totalInvested,
+              effectiveLowerSaturation,
               dematAccounts: pos.accounts,
               portfolioMode,
               title: `${sym} SELL TARGET (${gainPercentStr})`,
-              message: `*${sym}* Profit Target ≥ ${formatINR(targetSellPrice)} (${gainPercentStr}) | CMP: ${formatINR(cmp)} | Src: ${holdingSource}`
+              message: `*${sym}* Profit Target ≥ ${formatINR(targetSellPrice)} (${gainPercentStr}) | CMP: ${formatINR(cmp)}${trimNote} | Src: ${holdingSource}`
             };
             triggeredAlerts.push(alert);
           }
@@ -609,8 +646,11 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
       const favZoneKey = `WATCHLIST_${favSym}`;
 
       // Check Watchlist Entry Alert (strictly zone transition ONLY)
+      const ownedPos = aggregatedPositions.find(p => p.symbol === favSym) || null;
       const isInBuyRange = status === 'IN_BUY_RANGE' || status === 'NEAR_BUY' || (entryPrice > 0 && cmp > 0 && cmp <= entryPrice);
-      const isTargetOrExit = status === 'NEAR_TARGET' || status === 'TARGET_MET' || status === 'TGT1_HIT' || status === 'TGT2_HIT' || action.includes('EXIT') || action.includes('SELL');
+      const isExplicitSellAlert = status === 'TRIGGERED' || action.includes('EXIT') || action.includes('SELL') || action.includes('REMOVED');
+      const isTargetOnly = status === 'NEAR_TARGET' || status === 'TARGET_MET' || status === 'TGT1_HIT' || status === 'TGT2_HIT';
+      const isTargetOrExit = isExplicitSellAlert || (isTargetOnly && !ownedPos?.isCoreFloorProtected);
 
       if (isTargetOrExit && cmp > 0) {
         const { shouldTrigger } = evaluateZoneTrigger({
@@ -897,6 +937,12 @@ async function evaluateUserPortfolio(userId = 'default_user', options = { dispat
     return {
       userId,
       notificationScope,
+      saturationConfig: {
+        enableTopSaturation: accountTopSatEnabled,
+        enableLowerSaturation: accountLowerSatEnabled,
+        defaultStockSaturation,
+        defaultLowerSaturation
+      },
       excludedStocks,
       allTriggeredAlertsCount: annotatedAlerts.length,
       suppressedByScopeCount,
