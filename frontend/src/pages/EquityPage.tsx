@@ -465,6 +465,8 @@ const EquityPage: React.FC = () => {
   // Sub-filters & sorting state
   const [sortBy, setSortBy] = useState<string>('rating_desc');
   const [portfolioSortBy, setPortfolioSortBy] = useState<string>('favorites_first');
+  const [openSortMenu, setOpenSortMenu] = useState<'signals' | 'portfolio' | null>(null);
+  const [expandedSortCategories, setExpandedSortCategories] = useState<string[]>(['most_used']);
   const [ratingFilter, setRatingFilter] = useState<'all' | '4plus' | '3plus' | 'sub3'>('all');
   const [horizonFilter, setHorizonFilter] = useState<'all' | 'positional' | 'swing' | 'long_term'>('all');
   const [sourceFilter, setSourceFilter] = useState<'all' | 'whatsapp' | 'wa_soic' | 'wa_watchlist' | 'google_sheets' | 'sheet_watchlist' | 'sheet_stocklist' | 'telegram' | 'multi_source'>('all');
@@ -1202,6 +1204,220 @@ const EquityPage: React.FC = () => {
             </div>
           </div>
         </div>
+      </div>
+    );
+  };
+
+  useEffect(() => {
+    if (!openSortMenu) return;
+    const handleOutside = (e: MouseEvent | TouchEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && target.closest('.categorized-sort-wrapper')) return;
+      setOpenSortMenu(null);
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenSortMenu(null);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [openSortMenu]);
+
+  const getSortCategories = (context: 'signals' | 'portfolio') => {
+    const isPortfolio = context === 'portfolio';
+    return [
+      {
+        id: 'most_used',
+        title: '⭐ Most Used (Quick Access)',
+        badge: 'Top',
+        options: isPortfolio
+          ? [
+              { value: 'favorites_first', label: '⭐ Favorites & Stars First' },
+              { value: 'heavy_buy_range', label: '🟢 Heavy Buy Dip (Lowest P&L %)' },
+              { value: 'selling_range', label: '🎯 Selling Ranges (Highest Profit %)' },
+              { value: 'rating_desc', label: '⭐ Star Range (5★ → 1★)' },
+              { value: 'mf_investing_desc', label: '🏦 Mutual Fund Buying (Net Flow)' }
+            ]
+          : [
+              { value: 'rating_desc', label: '⭐ Star Range (5★ → 1★ + In Range)' },
+              { value: 'heavy_buy_range', label: '🟢 Heavy Buy Range (Deepest Dip %)' },
+              { value: 'selling_range', label: '🎯 Selling Ranges (Target / Exit Proximity)' },
+              { value: 'mf_investing_desc', label: '🏦 Mutual Fund Buying (Net Flow)' },
+              { value: 'growth_desc', label: '🚀 Strong Growth Score (High → Low)' }
+            ]
+      },
+      {
+        id: 'zones_price',
+        title: '🎯 Buy, Sell & Price Action',
+        options: isPortfolio
+          ? [
+              { value: 'heavy_buy_range', label: '🟢 Heavy Buy Dip (Lowest P&L %)' },
+              { value: 'selling_range', label: '🎯 Selling Ranges (Highest Profit %)' }
+            ]
+          : [
+              { value: 'heavy_buy_range', label: '🟢 Heavy Buy Range (Deepest Dip %)' },
+              { value: 'selling_range', label: '🎯 Selling Ranges (Target / Exit Proximity)' },
+              { value: 'day_change_desc', label: '📈 Top Gainers Today' },
+              { value: 'day_change_asc', label: '📉 Top Losers Today' },
+              { value: 'level_desc', label: '💰 Call Price Level' }
+            ]
+      },
+      {
+        id: 'conviction_source',
+        title: '⭐ Conviction & Source',
+        options: isPortfolio
+          ? [
+              { value: 'favorites_first', label: '⭐ Favorites & Stars First' },
+              { value: 'rating_desc', label: '⭐ Star Range (5★ → 1★)' },
+              { value: 'rating_asc', label: '⭐ Star Range (1★ → 5★)' }
+            ]
+          : [
+              { value: 'rating_desc', label: '⭐ Star Range (5★ → 1★ + In Range)' },
+              { value: 'rating_asc', label: '⭐ Star Range (1★ → 5★)' },
+              { value: 'source_priority', label: '🛡️ Source of Truth (WhatsApp ➔ GS)' }
+            ]
+      },
+      {
+        id: 'growth_dvm',
+        title: '🚀 Growth & DVM Scores',
+        options: [
+          { value: 'growth_desc', label: isPortfolio ? '🚀 Strong Growth Score' : '🚀 Strong Growth Score (High → Low)' },
+          { value: 'durability_desc', label: isPortfolio ? '🛡️ Durability Score' : '🛡️ Durability Score (High → Low)' },
+          { value: 'valuation_desc', label: isPortfolio ? '💎 Valuation Score' : '💎 Valuation Score (Attractive First)' },
+          { value: 'momentum_desc', label: isPortfolio ? '⚡ Momentum Score' : '⚡ Momentum Score (High → Low)' }
+        ]
+      },
+      {
+        id: 'mf_ownership',
+        title: '🏦 Mutual Funds & Ownership',
+        options: [
+          { value: 'mf_investing_desc', label: '🏦 Mutual Fund Buying (Net Flow)' },
+          { value: 'mf_schemes_desc', label: isPortfolio ? '🏦 Mutual Fund Presence (Schemes)' : '🏦 Mutual Fund Presence (Most Schemes)' },
+          { value: 'promoter_desc', label: isPortfolio ? '🏛️ Promoter Holding %' : '🏛️ Promoter Holding % (High → Low)' }
+        ]
+      },
+      {
+        id: 'fundamentals_utility',
+        title: '📊 Fundamentals & Sync (Other)',
+        options: [
+          { value: 'roce_desc', label: '📈 ROCE % (High → Low)' },
+          { value: 'pe_asc', label: '💰 P/E Ratio (Low → High)' },
+          { value: 'mcap_desc', label: '🏢 Market Cap (Largest First)' },
+          ...(isPortfolio ? [{ value: 'invested_desc', label: '💼 Invested Capital (High → Low)' }] : []),
+          { value: 'synced_desc', label: '🕒 Last Synced (Newest First)' },
+          { value: 'symbol_asc', label: '🔤 Symbol (A → Z)' }
+        ]
+      }
+    ];
+  };
+
+  const renderCategorizedSortDropdown = (
+    context: 'signals' | 'portfolio',
+    value: string,
+    onChange: (val: string) => void
+  ) => {
+    const categories = getSortCategories(context);
+    const isOpen = openSortMenu === context;
+    const allOptions = categories.flatMap(c => c.options);
+    const selectedOption = allOptions.find(opt => opt.value === value) || allOptions[0];
+
+    const toggleMenu = () => {
+      if (isOpen) {
+        setOpenSortMenu(null);
+        return;
+      }
+      const owningCats = categories
+        .filter(c => c.id !== 'most_used' && c.options.some(o => o.value === value))
+        .map(c => c.id);
+      const inMostUsed = categories[0]?.options.some(o => o.value === value);
+      setExpandedSortCategories(inMostUsed ? ['most_used'] : ['most_used', ...owningCats]);
+      setOpenSortMenu(context);
+    };
+
+    const toggleCategory = (catId: string) => {
+      setExpandedSortCategories(prev =>
+        prev.includes(catId) ? prev.filter(id => id !== catId) : [...prev, catId]
+      );
+    };
+
+    return (
+      <div className={`categorized-sort-wrapper ${context === 'portfolio' ? 'is-portfolio' : 'is-signals'}`}>
+        <button
+          type="button"
+          className={`filter-select categorized-sort-trigger ${context === 'portfolio' ? 'portfolio-sort-select' : ''} ${isOpen ? 'is-open' : ''}`}
+          onClick={toggleMenu}
+          aria-expanded={isOpen}
+          title={context === 'portfolio' ? 'Sort Portfolio Holdings' : 'Sort Signals by Buy/Sell Range, Stars, Mutual Fund Buying, Growth, DVM & Fundamentals'}
+        >
+          <span className="categorized-sort-trigger-label">{selectedOption?.label || 'Sort'}</span>
+          <span className="categorized-sort-caret">{isOpen ? '▴' : '▾'}</span>
+        </button>
+
+        {isOpen && (
+          <div className="categorized-sort-menu" role="listbox" aria-label="Grouped Sort Options">
+            <div className="categorized-sort-menu-header">
+              <span>Sort Order (Most Used → Fundamentals)</span>
+            </div>
+            <div className="categorized-sort-scroll">
+              {categories.map((cat, idx) => {
+                const isExpanded = expandedSortCategories.includes(cat.id);
+                const hasActive = cat.options.some(o => o.value === value);
+                return (
+                  <div
+                    key={cat.id}
+                    className={`sort-cat-section ${cat.id === 'most_used' ? 'is-most-used' : ''} ${hasActive ? 'has-active' : ''}`}
+                  >
+                    <button
+                      type="button"
+                      className={`sort-cat-header ${isExpanded ? 'is-expanded' : ''}`}
+                      onClick={() => toggleCategory(cat.id)}
+                      aria-expanded={isExpanded}
+                    >
+                      <span className="sort-cat-title">
+                        <span>{cat.title}</span>
+                        {hasActive && cat.id !== 'most_used' && <span className="sort-cat-active-dot" title="Contains active sort" />}
+                      </span>
+                      <span className="sort-cat-meta">
+                        <span className="sort-cat-count">{cat.badge || cat.options.length}</span>
+                        <span className="sort-cat-chevron">{isExpanded ? '▾' : '▸'}</span>
+                      </span>
+                    </button>
+
+                    {isExpanded && (
+                      <div className="sort-cat-items">
+                        {cat.options.map(opt => {
+                          const isSelected = opt.value === value;
+                          return (
+                            <button
+                              key={`${cat.id}-${opt.value}`}
+                              type="button"
+                              role="option"
+                              aria-selected={isSelected}
+                              className={`sort-option-btn ${isSelected ? 'active' : ''}`}
+                              onClick={() => {
+                                onChange(opt.value);
+                                setOpenSortMenu(null);
+                              }}
+                            >
+                              <span className="sort-option-text">{opt.label}</span>
+                              {isSelected && <span className="sort-option-check">✓</span>}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                    {idx === 0 && <div className="sort-cat-divider">More Categories</div>}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
     );
   };
@@ -4512,35 +4728,8 @@ const EquityPage: React.FC = () => {
               <option value="safe_all">🟢 All in Safe Zone ({safeZoneCount})</option>
             </select>
 
-            {/* Multi-Sort Dropdown */}
-            <select 
-              value={sortBy} 
-              onChange={(e) => setSortBy(e.target.value)}
-              className="filter-select"
-              style={{ fontWeight: 700, borderColor: '#93c5fd' }}
-              title="Sort Signals by Buy/Sell Range, Stars, Mutual Fund Buying, Growth, DVM & Fundamentals"
-            >
-              <option value="rating_desc">⭐ Star Range (5★ → 1★ + In Range)</option>
-              <option value="rating_asc">⭐ Star Range (1★ → 5★)</option>
-              <option value="heavy_buy_range">🟢 Heavy Buy Range (Deepest Dip %)</option>
-              <option value="selling_range">🎯 Selling Ranges (Target / Exit Proximity)</option>
-              <option value="mf_investing_desc">🏦 Mutual Fund Buying (Net Flow)</option>
-              <option value="mf_schemes_desc">🏦 Mutual Fund Presence (Most Schemes)</option>
-              <option value="growth_desc">🚀 Strong Growth Score (High → Low)</option>
-              <option value="durability_desc">🛡️ Durability Score (High → Low)</option>
-              <option value="valuation_desc">💎 Valuation Score (Attractive First)</option>
-              <option value="momentum_desc">⚡ Momentum Score (High → Low)</option>
-              <option value="roce_desc">📈 ROCE % (High → Low)</option>
-              <option value="pe_asc">💰 P/E Ratio (Low → High)</option>
-              <option value="promoter_desc">🏛️ Promoter Holding % (High → Low)</option>
-              <option value="mcap_desc">🏢 Market Cap (Largest First)</option>
-              <option value="synced_desc">🕒 Last Synced (Newest First)</option>
-              <option value="source_priority">🛡️ Source of Truth (WhatsApp ➔ GS)</option>
-              <option value="day_change_desc">📈 Top Gainers Today</option>
-              <option value="day_change_asc">📉 Top Losers Today</option>
-              <option value="symbol_asc">🔤 Symbol (A → Z)</option>
-              <option value="level_desc">💰 Call Price Level</option>
-            </select>
+            {/* Categorized Multi-Sort Dropdown (Most Used -> Fundamentals) */}
+            {renderCategorizedSortDropdown('signals', sortBy, setSortBy)}
           </div>
 
           {/* View Mode Switcher (Card vs Table) */}
@@ -6075,33 +6264,9 @@ const EquityPage: React.FC = () => {
               )}
             </div>
 
-            {/* Extreme Right: Sort Select, View Mode Toggle (Cards vs Table) & Caps Summary */}
+            {/* Extreme Right: Categorized Sort Dropdown, View Mode Toggle (Cards vs Table) & Caps Summary */}
             <div className="portfolio-view-right-wrapper">
-              <select
-                value={portfolioSortBy}
-                onChange={(e) => setPortfolioSortBy(e.target.value)}
-                className="filter-select portfolio-sort-select"
-                title="Sort Portfolio Holdings"
-              >
-                <option value="favorites_first">⭐ Favorites &amp; Stars First</option>
-                <option value="heavy_buy_range">🟢 Heavy Buy Dip (Lowest P&amp;L %)</option>
-                <option value="selling_range">🎯 Selling Ranges (Highest Profit %)</option>
-                <option value="rating_desc">⭐ Star Range (5★ → 1★)</option>
-                <option value="rating_asc">⭐ Star Range (1★ → 5★)</option>
-                <option value="mf_investing_desc">🏦 Mutual Fund Buying (Net Flow)</option>
-                <option value="mf_schemes_desc">🏦 Mutual Fund Presence (Schemes)</option>
-                <option value="growth_desc">🚀 Strong Growth Score</option>
-                <option value="durability_desc">🛡️ Durability Score</option>
-                <option value="valuation_desc">💎 Valuation Score</option>
-                <option value="momentum_desc">⚡ Momentum Score</option>
-                <option value="roce_desc">📈 ROCE % (High → Low)</option>
-                <option value="pe_asc">💰 P/E Ratio (Low → High)</option>
-                <option value="promoter_desc">🏛️ Promoter Holding %</option>
-                <option value="mcap_desc">🏢 Market Cap (Largest First)</option>
-                <option value="invested_desc">💼 Invested Capital (High → Low)</option>
-                <option value="synced_desc">🕒 Last Synced (Newest First)</option>
-                <option value="symbol_asc">🔤 Symbol (A → Z)</option>
-              </select>
+              {renderCategorizedSortDropdown('portfolio', portfolioSortBy, setPortfolioSortBy)}
               <div className="portfolio-caps-summary">
                 5★ ₹{(strategyForm.star5 / 1000).toFixed(0)}k | 4★ ₹{(strategyForm.star4 / 1000).toFixed(0)}k | Dip: {strategyForm.buyDipThresholdPercent}%
               </div>
