@@ -107,6 +107,20 @@ const DEFAULT_SCHEDULED_TASKS = {
       'github-actions': { delayMs: 8 * 60 * 1000 }
     }
   },
+  coupons_extraction: {
+    id: 'coupons_extraction',
+    name: 'Coupons Extraction',
+    command: 'node actions/coupons-runner.js --direct',
+    intervalMinutes: 120,
+    requiresWhatsApp: false,
+    timeoutMs: 15 * 60 * 1000,
+    priorityChain: {
+      local: { delayMs: 0 },
+      oracle: { delayMs: 90 * 1000 },
+      render: { delayMs: 5 * 60 * 1000 },
+      'github-actions': { delayMs: 6 * 60 * 1000 }
+    }
+  },
   telegram_bot: {
     id: 'telegram_bot',
     name: 'Telegram Bot Processing',

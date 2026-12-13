@@ -39,6 +39,8 @@ const ACTION_KEY_ALIASES = {
   'amazon_promo_cards': ['amazon-promo-cards-fetch', 'amazon_promo_cards'],
   'slot-deals-notifier': ['slot-deals-notifier', 'slot_deals_notifier'],
   'slot_deals_notifier': ['slot-deals-notifier', 'slot_deals_notifier'],
+  'coupons-fetch': ['coupons-fetch', 'coupons_extraction'],
+  'coupons_extraction': ['coupons-fetch', 'coupons_extraction'],
   'category-beauty': ['category-beauty', 'category-beauty-personal-care'],
   'category-beauty-personal-care': ['category-beauty-personal-care', 'category-beauty']
 };

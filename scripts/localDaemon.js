@@ -614,9 +614,10 @@ function rescheduleJobs(schedulerConfig) {
   const dbInterval = schedulerConfig.dbUpdatesInterval || 2;
   const bannersInterval = schedulerConfig.bannersInterval || 4;
   const dealsTrackingInterval = schedulerConfig.dealsTrackingInterval || 2; // Default 2 hours
+  const couponsInterval = schedulerConfig.couponsInterval || 2; // Default 2 hours
 
   logger.info(`Schedules Updated - Active Deals Mode: ${isActiveDeals}`);
-  logger.info(`Intervals - Bulk: ${bulkInterval}h, Bot: ${botInterval}h, Favorites: ${favoritesInterval}h, DB Updates: ${dbInterval}h, Banners: ${bannersInterval}h, Deal Tracker: ${dealsTrackingInterval}h`);
+  logger.info(`Intervals - Bulk: ${bulkInterval}h, Bot: ${botInterval}h, Favorites: ${favoritesInterval}h, DB Updates: ${dbInterval}h, Banners: ${bannersInterval}h, Deal Tracker: ${dealsTrackingInterval}h, Coupons: ${couponsInterval}h`);
 
   const triggerLocalJob = async (jobName, commandLine, lockTtlMs = 600000) => {
     // Distributed Cron Lock using Firebase RTDB transaction
@@ -764,6 +765,16 @@ function rescheduleJobs(schedulerConfig) {
     activeCronJobs.set('promoCards', job);
     logger.info(`[Amazon Promo Cards Extraction] scheduled on cron: "${cronExpr}"`);
   }
+
+  // 8. Coupons Extraction scheduler (Role: all or coupons)
+  if (runnerRole === 'all' || runnerRole === 'coupons') {
+    const cronExpr = getCronExpression(couponsInterval);
+    const job = cron.schedule(cronExpr, () => {
+      triggerLocalJob('Coupons Extraction', 'node actions/coupons-runner.js --direct');
+    });
+    activeCronJobs.set('coupons', job);
+    logger.info(`[Coupons Extraction] scheduled on cron: "${cronExpr}"`);
+  }
 }
 
 /**
@@ -785,6 +796,7 @@ function startConfigListener() {
         dbUpdatesInterval: 2,
         bannersInterval: 4,
         dealsTrackingInterval: 2,
+        couponsInterval: 2,
         isActiveDealsPeriod: false,
         updatedAt: new Date().toISOString()
       };

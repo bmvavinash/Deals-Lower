@@ -48,7 +48,7 @@ This document lists all GitHub Secrets required for the workflows in this reposi
 - **Description**: Cuelinks v3 REST API token for automated affiliate shortlink conversion on non-Amazon products
 - **Format**: API Token string from Cuelinks publisher dashboard
 - **Source**: Cuelinks Publisher Dashboard -> Developer API
-- **Used by**: All category-* workflows, hot-deals-telegram, stale-products-update, banners-fetch, amazon-promo-cards-fetch
+- **Used by**: All category-* workflows, hot-deals-telegram, stale-products-update, banners-fetch, amazon-promo-cards-fetch, coupons-fetch
 
 ## Workflow-to-Secret Mapping
 
@@ -58,6 +58,7 @@ This document lists all GitHub Secrets required for the workflows in this reposi
 | category-* (all 10) | ✅ | ❌ | ❌ | ❌ |
 | hot-deals-telegram | ✅ | ❌ | ✅ | ✅ |
 | banners-fetch | ✅ | ❌ | ❌ | ❌ |
+| coupons-fetch | ✅ | ❌ | ✅ | ✅ |
 
 ## Security Notes
 - Never commit service account JSON files to the repository

@@ -207,6 +207,7 @@ const categoriesRoutes = require('./routes/categories');
 const matchingConfigRoutes = require('./routes/matchingConfig');
 const affiliatesRoutes = require('./routes/affiliates');
 const authRoutes = require('./routes/auth');
+const couponsRoutes = require('./routes/coupons');
 
 // API routes (mounted on both /api/* and /* for dual fail-safe URL resolution)
 const mountApiRoute = (path, router) => {
@@ -231,6 +232,7 @@ mountApiRoute('/categories', categoriesRoutes);
 mountApiRoute('/matching-config', matchingConfigRoutes);
 mountApiRoute('/affiliates', affiliatesRoutes);
 mountApiRoute('/auth', authRoutes);
+mountApiRoute('/coupons', couponsRoutes);
 
 // Error handling middleware
 app.use((err, req, res, next) => {

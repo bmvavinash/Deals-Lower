@@ -148,6 +148,12 @@ const CATEGORY_DEFINITIONS: Record<string, { name: string; icon: string; default
     icon: '🎯',
     defaultQueries: [],
     defaultStores: ['amazon']
+  },
+  'coupons-fetch': {
+    name: 'Coupons Fetch & Sync',
+    icon: '🎟️',
+    defaultQueries: [],
+    defaultStores: ['amazon', 'flipkart', 'myntra', 'ajio']
   }
 };
 
@@ -628,6 +634,7 @@ export const GithubActionsManager: React.FC<GithubActionsManagerProps> = ({ auto
                       <option value="hot-deals-telegram">📱 Hot Deals Telegram</option>
                       <option value="banners-fetch">🖼️ Banners Fetch</option>
                       <option value="amazon-promo-cards-fetch">🎯 Amazon Promotional Cards</option>
+                      <option value="coupons-fetch">🎟️ Coupons Fetch & Sync</option>
                     </optgroup>
                   </select>
                 </div>

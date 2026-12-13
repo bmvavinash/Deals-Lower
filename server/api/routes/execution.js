@@ -41,6 +41,7 @@ const GITHUB_WORKFLOW_MAP = {
   'hot-deals-telegram': 'hot-deals-telegram.yml',
   'banners-fetch': 'banners-fetch.yml',
   'amazon-promo-cards-fetch': 'amazon-promo-cards-fetch.yml',
+  'coupons-fetch': 'coupons-fetch.yml',
   'render-keepalive': 'render-keepalive.yml'
 };
 
@@ -925,6 +926,8 @@ router.post('/github-actions/trigger', async (req, res) => {
         cmdStr = 'node actions/banners-runner.js --direct';
       } else if (actionName === 'amazon-promo-cards-fetch') {
         cmdStr = 'node actions/amazon-promo-cards-runner.js --direct';
+      } else if (actionName === 'coupons-fetch') {
+        cmdStr = 'node actions/coupons-runner.js --direct';
       } else {
         cmdStr = `node actions/${actionName}.js --direct`;
       }

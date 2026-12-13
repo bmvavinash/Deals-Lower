@@ -17,6 +17,7 @@ import ProductMatchingPage from './pages/ProductMatchingPage';
 import CommandsPage from './pages/CommandsPage';
 import UsersPage from './pages/UsersPage';
 import AffiliatesPage from './pages/AffiliatesPage';
+import CouponsPage from './pages/CouponsPage';
 import { NotificationProvider } from './context/NotificationContext';
 import Toaster from './components/Notifications/Toaster';
 import NotificationQueue from './components/Notifications/NotificationQueue';
@@ -33,6 +34,7 @@ function App() {
               <Route path="/dashboard" element={<Dashboard />} />
               <Route path="/users" element={<UsersPage />} />
               <Route path="/affiliates" element={<AffiliatesPage />} />
+              <Route path="/coupons" element={<CouponsPage />} />
               <Route path="/banners" element={<Banners />} />
               <Route path="/promo-tiles" element={<Banners defaultTab="tiles" />} />
               <Route path="/deals" element={<DealsPage />} />

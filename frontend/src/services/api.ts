@@ -456,6 +456,19 @@ export const bannersAPI = {
   extract: () => api.post('/banners/extract')
 };
 
+// Coupons API
+export const couponsAPI = {
+  getAll: (params?: { store?: string; platform?: string; category?: string; type?: string; search?: string; activeOnly?: boolean; limit?: number; page?: number }) =>
+    api.get('/coupons', { params }),
+  getMeta: () => api.get('/coupons/meta'),
+  extract: (params?: { sources?: string; skipBrowser?: boolean; notifyTelegram?: boolean; sync?: boolean }) =>
+    api.post('/coupons/extract', params || {}, { timeout: 120000 }),
+  update: (id: string, data: Record<string, any>) =>
+    api.patch(`/coupons/${encodeURIComponent(id)}`, data),
+  remove: (id: string) =>
+    api.delete(`/coupons/${encodeURIComponent(id)}`)
+};
+
 // Categories API
 export const categoriesAPI = {
   getHierarchy: () => api.get('/categories/hierarchy'),
