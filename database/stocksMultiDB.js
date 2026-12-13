@@ -907,6 +907,7 @@ function getDeterministicSignalId(sig) {
 async function saveSignals(signals) {
   if (!Array.isArray(signals) || signals.length === 0) return [];
   const saved = [];
+  const fbWrites = [];
 
   const fb = getFirebaseDB();
   const waStockStates = getWhatsAppStockStates();
@@ -1096,17 +1097,17 @@ async function saveSignals(signals) {
     if (fb) {
       try {
         const cleanRecord = JSON.parse(JSON.stringify(record));
-        fb.ref(`stocks/signals/${id}`).set(cleanRecord).catch(() => {});
+        fbWrites.push(fb.ref(`stocks/signals/${id}`).set(cleanRecord).catch(() => {}));
         if (record.requiresClarification) {
           const cleanClar = JSON.parse(JSON.stringify(memoryDB.clarifications[id]));
-          fb.ref(`stocks/clarifications/${id}`).set(cleanClar).catch(() => {});
+          fbWrites.push(fb.ref(`stocks/clarifications/${id}`).set(cleanClar).catch(() => {}));
         } else if (memoryDB.clarifications[id]) {
-          fb.ref(`stocks/clarifications/${id}`).update({
+          fbWrites.push(fb.ref(`stocks/clarifications/${id}`).update({
             status: 'RESOLVED',
             resolvedSymbol: sym,
             resolvedAt: memoryDB.clarifications[id].resolvedAt || new Date().toISOString(),
             notes: memoryDB.clarifications[id].notes || 'Ticker confirmed'
-          }).catch(() => {});
+          }).catch(() => {}));
         }
       } catch (fbErr) {
         logger.warn(`Firebase signal write failed for ${id}, kept in local DB`, { error: fbErr.message });
@@ -1114,6 +1115,9 @@ async function saveSignals(signals) {
     }
   }
 
+  if (fbWrites.length > 0) {
+    await safeFirebaseWrite(Promise.allSettled(fbWrites), 8000).catch(() => {});
+  }
   persistLocalDB();
   return saved;
 }
