@@ -351,7 +351,10 @@ const EquityPage: React.FC = () => {
     telegramChatId: initialPortfolioCached?.portfolioData?.telegram?.chatId || '',
     whatsappPhone: initialPortfolioCached?.portfolioData?.strategySettings?.whatsappPhone || initialPortfolioCached?.portfolioData?.whatsapp?.phone || '',
     portfolioMode: (initSettings.portfolioMode || 'RIGOROUS') as 'RIGOROUS' | 'LONG_TERM',
+    enableTopSaturation: initSettings.enableTopSaturation !== false,
+    enableLowerSaturation: Boolean(initSettings.enableLowerSaturation),
     defaultStockSaturation: initSettings.defaultStockSaturation ?? 30000,
+    defaultLowerSaturation: initSettings.defaultLowerSaturation ?? 20000,
     rigorousDipPercent: initSettings.rigorousDipPercent ?? 2.5,
     rigorousProfitPercent: initSettings.rigorousProfitPercent ?? 5.0,
     star5: initCapping.star5 ?? 100000,
@@ -369,30 +372,78 @@ const EquityPage: React.FC = () => {
     cooldownHours: initSettings.cooldownHours ?? 6,
     maxDailyAlerts: initSettings.maxDailyAlerts ?? 5
   });
+  const [editingStockSaturationModal, setEditingStockSaturationModal] = useState<{
+    symbol: string;
+    totalInvested: number;
+    topCap: number;
+    lowerCap: number;
+    topEnabled: boolean;
+    lowerEnabled: boolean;
+  } | null>(null);
 
   // Portfolio Strategy Filter: 'ALL' | 'ACTIONABLE' | 'BUY_DIP' | 'PROFIT_MET'
   const [portfolioStrategyFilter, setPortfolioStrategyFilter] = useState<'ALL' | 'ACTIONABLE' | 'BUY_DIP' | 'PROFIT_MET'>('ALL');
   const [portfolioFavoritesOnly, setPortfolioFavoritesOnly] = useState<boolean>(false);
 
+  const getStockCapMetrics = (symbol: string, totalInvestedInStock: number, pos: any) => {
+    const symKey = (symbol || '').toUpperCase().trim();
+    const settings = portfolioData?.strategySettings || {};
+    const stockMode = settings.stockSaturationModes?.[symKey] || {};
+    const topSatEnabled = typeof stockMode.topEnabled === 'boolean'
+      ? stockMode.topEnabled
+      : (strategyForm.enableTopSaturation !== false);
+    const lowerSatEnabled = typeof stockMode.lowerEnabled === 'boolean'
+      ? stockMode.lowerEnabled
+      : Boolean(strategyForm.enableLowerSaturation);
+
+    const customTopSat = Number(settings.stockSaturationOverrides?.[symKey] || 0);
+    const fallbackTopCap = (pos?.effectiveSaturation && pos.effectiveSaturation > 0)
+      ? pos.effectiveSaturation
+      : ((pos?.maxCap && pos.maxCap > 0) ? pos.maxCap : (Number(strategyForm.defaultStockSaturation) || 25000));
+    const effectiveCap = topSatEnabled ? (customTopSat > 0 ? customTopSat : fallbackTopCap) : 0;
+    const isCapReached = topSatEnabled && effectiveCap > 0 ? (totalInvestedInStock >= effectiveCap) : false;
+    const capFillPercent = (topSatEnabled && effectiveCap > 0)
+      ? (pos?.saturationPercent !== undefined && !pos?.isTopSaturationDisabled ? pos.saturationPercent : Math.min(100, Math.round((totalInvestedInStock / effectiveCap) * 100)))
+      : 0;
+    const capRoom = (topSatEnabled && effectiveCap > 0)
+      ? (pos?.saturationRemaining !== undefined && pos?.saturationRemaining !== null ? pos.saturationRemaining : Math.max(0, effectiveCap - totalInvestedInStock))
+      : null;
+
+    const customLowerSat = Number(settings.stockLowerSaturationOverrides?.[symKey] || 0);
+    const effectiveLowerCap = lowerSatEnabled
+      ? (customLowerSat > 0 ? customLowerSat : Number(strategyForm.defaultLowerSaturation ?? 20000))
+      : 0;
+    const isCoreFloorProtected = lowerSatEnabled && effectiveLowerCap > 0 && totalInvestedInStock <= effectiveLowerCap;
+
+    return {
+      topSatEnabled,
+      lowerSatEnabled,
+      effectiveCap,
+      rawTopCap: customTopSat > 0 ? customTopSat : fallbackTopCap,
+      effectiveLowerCap,
+      rawLowerCap: customLowerSat > 0 ? customLowerSat : Number(strategyForm.defaultLowerSaturation ?? 20000),
+      isCapReached,
+      capFillPercent,
+      capRoom,
+      isCoreFloorProtected
+    };
+  };
+
   const isHoldingActionable = (h: any) => {
     const pos = (portfolioInsights?.aggregatedPositions || []).find((p: any) => p.symbol === h.symbol) || null;
     const cmp = pos?.cmp || 0;
     const pnlPercent = h.avgBuyPrice > 0 && cmp > 0 ? (((cmp - h.avgBuyPrice) / h.avgBuyPrice) * 100) : 0;
-    const customSat = portfolioData?.strategySettings?.stockSaturationOverrides?.[h.symbol];
-    const effectiveCap = (customSat && customSat > 0)
-      ? customSat
-      : (pos?.effectiveSaturation || pos?.maxCap || Number(strategyForm.defaultStockSaturation) || 25000);
     const totalInvestedInStock = pos?.totalInvested || h.investedAmount;
-    const isCapReached = effectiveCap > 0 ? (totalInvestedInStock >= effectiveCap) : false;
+    const { isCapReached, isCoreFloorProtected } = getStockCapMetrics(h.symbol, totalInvestedInStock, pos);
     const isRigorous = strategyForm.portfolioMode === 'RIGOROUS';
     const buyDipThreshold = isRigorous ? Number(strategyForm.rigorousDipPercent || 2.5) : Number(strategyForm.buyDipThresholdPercent || 10);
     const sellProfitThreshold = isRigorous ? Number(strategyForm.rigorousProfitPercent || 5.0) : Number(strategyForm.sellProfitThresholdPercent || 20);
     
     const isDip = (pos?.strategyStatus === 'BUY_DIP' || pnlPercent <= -buyDipThreshold) && !isCapReached && cmp > 0;
-    const isProfitMet = (pos?.strategyStatus === 'PROFIT_TARGET_MET' || pnlPercent >= sellProfitThreshold) && cmp > 0;
+    const isProfitMet = !isCoreFloorProtected && (pos?.strategyStatus === 'PROFIT_TARGET_MET' || pos?.strategyStatus === 'SELL_PROFIT' || pnlPercent >= sellProfitThreshold) && cmp > 0;
     const isAdvisoryExit = pos?.strategyStatus === 'ADVISORY_EXIT' || pos?.advisoryStatus === 'TRIGGERED' || /SELL|EXIT|REMOVED/.test(String(pos?.advisoryAction || '').toUpperCase());
 
-    return { isDip, isProfitMet, isAdvisoryExit, isActionable: isDip || isProfitMet || isAdvisoryExit };
+    return { isDip, isProfitMet, isAdvisoryExit, isCoreFloorProtected, isActionable: isDip || isProfitMet || isAdvisoryExit };
   };
 
   const { buyDipsCount, profitTargetsCount, actionableTriggersCount } = useMemo(() => {
@@ -1994,7 +2045,10 @@ const EquityPage: React.FC = () => {
           telegramChatId: p.telegram?.chatId || '',
           whatsappPhone: settings.whatsappPhone || p.whatsapp?.phone || '',
           portfolioMode: (settings.portfolioMode || 'RIGOROUS') as 'RIGOROUS' | 'LONG_TERM',
+          enableTopSaturation: settings.enableTopSaturation !== false,
+          enableLowerSaturation: Boolean(settings.enableLowerSaturation),
           defaultStockSaturation: settings.defaultStockSaturation ?? 30000,
+          defaultLowerSaturation: settings.defaultLowerSaturation ?? 20000,
           rigorousDipPercent: settings.rigorousDipPercent ?? 2.5,
           rigorousProfitPercent: settings.rigorousProfitPercent ?? 5.0,
           star5: capping.star5 ?? 100000,
@@ -2631,64 +2685,62 @@ const EquityPage: React.FC = () => {
     }
   };
 
-  const handleEditStockSaturation = async (symbol: string, currentSat: number) => {
-    const val = window.prompt(`Enter Saturation Budget for ${symbol} (₹):\n(Buy dip alerts will stop once accumulated investment reaches this saturation point)`, String(currentSat || 30000));
-    if (val !== null) {
-      const num = Number(val);
-      if (!isNaN(num) && num >= 0) {
-        try {
-          await stocksAPI.setStockSaturation({ userId: currentUserId, symbol, saturationAmount: num });
-          setBannerNotice({ type: 'success', text: `Updated ${symbol} saturation point to ₹${num.toLocaleString('en-IN')}` });
-          
-          // Optimistically update portfolioData overrides in local state
-          setPortfolioData((prev: any) => {
-            if (!prev) return prev;
-            const prevSettings = prev.strategySettings || {};
-            const prevOverrides = prevSettings.stockSaturationOverrides || {};
-            return {
-              ...prev,
-              strategySettings: {
-                ...prevSettings,
-                stockSaturationOverrides: {
-                  ...prevOverrides,
-                  [symbol]: num
-                }
-              }
-            };
-          });
+  const handleEditStockSaturation = (symbol: string, currentTopSat: number, totalInvested = 0, pos: any = null) => {
+    const metrics = getStockCapMetrics(symbol, totalInvested, pos);
+    setEditingStockSaturationModal({
+      symbol: (symbol || '').toUpperCase().trim(),
+      totalInvested: Math.round(totalInvested || 0),
+      topCap: currentTopSat > 0 ? currentTopSat : metrics.rawTopCap,
+      lowerCap: metrics.rawLowerCap,
+      topEnabled: metrics.topSatEnabled,
+      lowerEnabled: metrics.lowerSatEnabled
+    });
+  };
 
-          // Optimistically update portfolioInsights in local state for instantaneous UI response
-          setPortfolioInsights((prev: any) => {
-            if (!prev || !Array.isArray(prev.aggregatedPositions)) return prev;
-            const updated = prev.aggregatedPositions.map((p: any) => {
-              if (p.symbol !== symbol) return p;
-              const effectiveSaturation = num > 0 ? num : (p.maxCap || 25000);
-              const isSaturated = p.totalInvested >= effectiveSaturation;
-              const saturationRemaining = Math.max(0, effectiveSaturation - p.totalInvested);
-              const saturationPercent = effectiveSaturation > 0 ? Math.min(100, Math.round((p.totalInvested / effectiveSaturation) * 100)) : 100;
-              const isRigorous = strategyForm.portfolioMode === 'RIGOROUS';
-              const buyDipThreshold = isRigorous ? Number(strategyForm.rigorousDipPercent || 2.5) : Number(strategyForm.buyDipThresholdPercent || 10);
-              const isDip = !isSaturated && p.pnlPercent <= -buyDipThreshold && (p.cmp || 0) > 0;
-              const strategyStatus = isSaturated ? 'SATURATED' : (isDip ? 'BUY_DIP' : (p.strategyStatus === 'SATURATED' ? 'HOLD' : p.strategyStatus));
-              return {
-                ...p,
-                maxCap: effectiveSaturation,
-                effectiveSaturation,
-                isSaturated,
-                isCapReached: isSaturated,
-                saturationRemaining,
-                saturationPercent,
-                strategyStatus
-              };
-            });
-            return { ...prev, aggregatedPositions: updated };
-          });
-          await fetchPortfolioData(true, true);
+  const handleSaveStockSaturationModal = async () => {
+    if (!editingStockSaturationModal) return;
+    const { symbol, topCap, lowerCap, topEnabled, lowerEnabled } = editingStockSaturationModal;
+    const cleanTop = Math.max(0, Number(topCap) || 0);
+    const cleanLower = Math.max(0, Number(lowerCap) || 0);
+    try {
+      await stocksAPI.setStockSaturation({
+        userId: currentUserId,
+        symbol,
+        saturationAmount: cleanTop,
+        lowerSaturationAmount: cleanLower,
+        topEnabled,
+        lowerEnabled
+      });
+      setEditingStockSaturationModal(null);
+      setBannerNotice({
+        type: 'success',
+        text: `Updated ${symbol} caps: Top ${topEnabled ? `₹${cleanTop.toLocaleString('en-IN')}` : 'Unlimited (Off)'} | Lower Floor ${lowerEnabled ? `₹${cleanLower.toLocaleString('en-IN')}` : 'Off'}`
+      });
+
+      setPortfolioData((prev: any) => {
+        if (!prev) return prev;
+        const prevSettings = prev.strategySettings || {};
+        const nextOverrides = { ...(prevSettings.stockSaturationOverrides || {}) };
+        const nextLowerOverrides = { ...(prevSettings.stockLowerSaturationOverrides || {}) };
+        const nextModes = { ...(prevSettings.stockSaturationModes || {}) };
+        if (cleanTop > 0) nextOverrides[symbol] = cleanTop; else delete nextOverrides[symbol];
+        if (cleanLower > 0) nextLowerOverrides[symbol] = cleanLower; else delete nextLowerOverrides[symbol];
+        nextModes[symbol] = { topEnabled, lowerEnabled };
+        return {
+          ...prev,
+          strategySettings: {
+            ...prevSettings,
+            stockSaturationOverrides: nextOverrides,
+            stockLowerSaturationOverrides: nextLowerOverrides,
+            stockSaturationModes: nextModes
+          }
+        };
+      });
+
+      await fetchPortfolioData(true, true);
       await refreshUserList(false, true);
-        } catch (err: any) {
-          alert('Failed to update saturation point: ' + err.message);
-        }
-      }
+    } catch (err: any) {
+      alert('Failed to update saturation limits: ' + err.message);
     }
   };
 
@@ -2706,7 +2758,10 @@ const EquityPage: React.FC = () => {
         },
         strategySettings: {
           portfolioMode: strategyForm.portfolioMode,
+          enableTopSaturation: strategyForm.enableTopSaturation,
+          enableLowerSaturation: strategyForm.enableLowerSaturation,
           defaultStockSaturation: Number(strategyForm.defaultStockSaturation) || 30000,
+          defaultLowerSaturation: Number(strategyForm.defaultLowerSaturation) || 20000,
           rigorousDipPercent: Number(strategyForm.rigorousDipPercent) || 2.5,
           rigorousProfitPercent: Number(strategyForm.rigorousProfitPercent) || 5.0,
           starCapping: {
@@ -6267,8 +6322,15 @@ const EquityPage: React.FC = () => {
             {/* Extreme Right: Categorized Sort Dropdown, View Mode Toggle (Cards vs Table) & Caps Summary */}
             <div className="portfolio-view-right-wrapper">
               {renderCategorizedSortDropdown('portfolio', portfolioSortBy, setPortfolioSortBy)}
-              <div className="portfolio-caps-summary">
-                5★ ₹{(strategyForm.star5 / 1000).toFixed(0)}k | 4★ ₹{(strategyForm.star4 / 1000).toFixed(0)}k | Dip: {strategyForm.buyDipThresholdPercent}%
+              <div
+                className="portfolio-caps-summary"
+                style={{ cursor: 'pointer' }}
+                onClick={() => setShowStrategyModal(true)}
+                title="Click to configure Top & Lower Saturation limits for this account"
+              >
+                {strategyForm.enableTopSaturation !== false ? `Top 5★ ₹${(strategyForm.star5 / 1000).toFixed(0)}k` : '♾️ Top Cap Off'}
+                {strategyForm.enableLowerSaturation ? ` | Floor ₹${(Number(strategyForm.defaultLowerSaturation ?? 20000) / 1000).toFixed(0)}k` : ''}
+                {` | Dip ${strategyForm.rigorousDipPercent}%`}
               </div>
               <div className="portfolio-view-toggle">
                 <button
@@ -6385,20 +6447,24 @@ const EquityPage: React.FC = () => {
                     const pnlPercent = h.avgBuyPrice > 0 && cmp > 0 ? (((cmp - h.avgBuyPrice) / h.avgBuyPrice) * 100) : 0;
                     const pnlAmount = cmp > 0 ? ((cmp - h.avgBuyPrice) * h.quantity) : 0;
                     const starRating = pos?.starRating || 0;
-                    const customSat = portfolioData?.strategySettings?.stockSaturationOverrides?.[h.symbol];
-                    const effectiveCap = (customSat && customSat > 0)
-                      ? customSat
-                      : (pos?.effectiveSaturation || pos?.maxCap || Number(strategyForm.defaultStockSaturation) || 25000);
                     const totalInvestedInStock = pos?.totalInvested || h.investedAmount;
-                    const capFillPercent = effectiveCap > 0 ? Math.min(100, Math.round((totalInvestedInStock / effectiveCap) * 100)) : 100;
-                    const isCapReached = effectiveCap > 0 ? (totalInvestedInStock >= effectiveCap) : false;
+                    const {
+                      topSatEnabled,
+                      lowerSatEnabled,
+                      effectiveCap,
+                      effectiveLowerCap,
+                      isCapReached,
+                      capFillPercent,
+                      capRoom,
+                      isCoreFloorProtected
+                    } = getStockCapMetrics(h.symbol, totalInvestedInStock, pos);
 
                     // Strategy Status
                     const isRigorous = strategyForm.portfolioMode === 'RIGOROUS';
                     const buyDipThreshold = isRigorous ? Number(strategyForm.rigorousDipPercent || 2.5) : Number(strategyForm.buyDipThresholdPercent || 10);
                     const sellProfitThreshold = isRigorous ? Number(strategyForm.rigorousProfitPercent || 5.0) : Number(strategyForm.sellProfitThresholdPercent || 20);
                     const isDip = (pos?.strategyStatus === 'BUY_DIP' || pnlPercent <= -buyDipThreshold) && !isCapReached && cmp > 0;
-                    const isProfitMet = (pos?.strategyStatus === 'PROFIT_TARGET_MET' || pnlPercent >= sellProfitThreshold) && cmp > 0;
+                    const isProfitMet = !isCoreFloorProtected && (pos?.strategyStatus === 'PROFIT_TARGET_MET' || pos?.strategyStatus === 'SELL_PROFIT' || pnlPercent >= sellProfitThreshold) && cmp > 0;
                     const isAdvisoryExit = pos?.strategyStatus === 'ADVISORY_EXIT' || pos?.advisoryStatus === 'TRIGGERED' || /SELL|EXIT|REMOVED/.test(String(pos?.advisoryAction || '').toUpperCase());
 
                     return (
@@ -6513,27 +6579,46 @@ const EquityPage: React.FC = () => {
                             <div
                               className="portfolio-cap-fill"
                               style={{
-                                width: `${pos?.saturationPercent !== undefined ? pos.saturationPercent : capFillPercent}%`,
-                                background: isCapReached ? '#f59e0b' : '#4f46e5'
+                                width: topSatEnabled ? `${capFillPercent}%` : '100%',
+                                background: !topSatEnabled ? '#10b981' : (isCapReached ? '#f59e0b' : '#4f46e5'),
+                                opacity: !topSatEnabled ? 0.35 : 1
                               }}
                             />
                           </div>
                           <div className="portfolio-card-cap-meta">
                             <span className="cap-meta-text">
-                              ₹{(totalInvestedInStock / 1000).toFixed(0)}k / ₹{(effectiveCap / 1000).toFixed(0)}k
-                              <strong style={{ marginLeft: '4px', color: isCapReached ? '#d97706' : '#4f46e5' }}>
-                                ({isCapReached ? 'SATURATED' : `${pos?.saturationPercent || capFillPercent}%`})
-                              </strong>
+                              {topSatEnabled ? (
+                                <>
+                                  ₹{(totalInvestedInStock / 1000).toFixed(0)}k / ₹{(effectiveCap / 1000).toFixed(0)}k
+                                  <strong style={{ marginLeft: '4px', color: isCapReached ? '#d97706' : '#4f46e5' }}>
+                                    ({isCapReached ? 'SATURATED' : `${capFillPercent}%`})
+                                  </strong>
+                                </>
+                              ) : (
+                                <>
+                                  ₹{(totalInvestedInStock / 1000).toFixed(0)}k
+                                  <strong style={{ marginLeft: '4px', color: '#047857' }}>
+                                    (♾️ Top Cap Off)
+                                  </strong>
+                                </>
+                              )}
+                              {lowerSatEnabled && effectiveLowerCap > 0 && (
+                                <span style={{ marginLeft: '6px', fontSize: '10px', fontWeight: 700, color: isCoreFloorProtected ? '#0369a1' : '#64748b' }}>
+                                  • Floor ₹{(effectiveLowerCap / 1000).toFixed(0)}k
+                                </span>
+                              )}
                             </span>
                             <div className="cap-meta-actions">
                               <span className="cap-meta-room">
-                                {isCapReached ? 'Max Full' : `Room: ₹${(pos?.saturationRemaining !== undefined ? pos.saturationRemaining : Math.max(0, effectiveCap - totalInvestedInStock)).toLocaleString('en-IN')}`}
+                                {!topSatEnabled
+                                  ? 'Unlimited Buy'
+                                  : (isCapReached ? 'Max Full' : `Room: ₹${(capRoom ?? Math.max(0, effectiveCap - totalInvestedInStock)).toLocaleString('en-IN')}`)}
                               </span>
                               <button
                                 type="button"
                                 className="btn-edit-cap-compact"
-                                onClick={(e) => { e.stopPropagation(); handleEditStockSaturation(h.symbol, effectiveCap); }}
-                                title="Edit custom saturation point for this stock"
+                                onClick={(e) => { e.stopPropagation(); handleEditStockSaturation(h.symbol, effectiveCap, totalInvestedInStock, pos); }}
+                                title="Edit Top Cap & Lower Bottom Floor for this stock"
                               >
                                 ✏️ Edit Cap
                               </button>
@@ -6550,6 +6635,14 @@ const EquityPage: React.FC = () => {
                               <span className="portfolio-strategy-badge sell_profit">🎯 Profit Target Met</span>
                             ) : isDip ? (
                               <span className="portfolio-strategy-badge buy_dip">🟢 Dip Buy Eligible</span>
+                            ) : isCoreFloorProtected ? (
+                              <span
+                                className="portfolio-strategy-badge hold"
+                                style={{ background: '#e0f2fe', color: '#0369a1', border: '1px solid #7dd3fc' }}
+                                title={`Core Floor ₹${effectiveLowerCap.toLocaleString('en-IN')} protected: profit surges won't trigger sell; buy dips & explicit Sell/Exit alerts notify normally.`}
+                              >
+                                🛡️ Core Floor Kept
+                              </span>
                             ) : isCapReached ? (
                               <span className="portfolio-strategy-badge cap_reached">⚪ Cap Reached</span>
                             ) : (
@@ -6656,20 +6749,24 @@ const EquityPage: React.FC = () => {
                       const pnlPercent = h.avgBuyPrice > 0 && cmp > 0 ? (((cmp - h.avgBuyPrice) / h.avgBuyPrice) * 100) : 0;
                       const pnlAmount = cmp > 0 ? ((cmp - h.avgBuyPrice) * h.quantity) : 0;
                       const starRating = pos?.starRating || 0;
-                      const customSat = portfolioData?.strategySettings?.stockSaturationOverrides?.[h.symbol];
-                      const effectiveCap = (customSat && customSat > 0)
-                        ? customSat
-                        : (pos?.effectiveSaturation || pos?.maxCap || Number(strategyForm.defaultStockSaturation) || 25000);
                       const totalInvestedInStock = pos?.totalInvested || h.investedAmount;
-                      const capFillPercent = effectiveCap > 0 ? Math.min(100, Math.round((totalInvestedInStock / effectiveCap) * 100)) : 100;
-                      const isCapReached = effectiveCap > 0 ? (totalInvestedInStock >= effectiveCap) : false;
+                      const {
+                        topSatEnabled,
+                        lowerSatEnabled,
+                        effectiveCap,
+                        effectiveLowerCap,
+                        isCapReached,
+                        capFillPercent,
+                        capRoom,
+                        isCoreFloorProtected
+                      } = getStockCapMetrics(h.symbol, totalInvestedInStock, pos);
 
                       // Strategy Status
                       const isRigorous = strategyForm.portfolioMode === 'RIGOROUS';
                       const buyDipThreshold = isRigorous ? Number(strategyForm.rigorousDipPercent || 2.5) : Number(strategyForm.buyDipThresholdPercent || 10);
                       const sellProfitThreshold = isRigorous ? Number(strategyForm.rigorousProfitPercent || 5.0) : Number(strategyForm.sellProfitThresholdPercent || 20);
                       const isDip = (pos?.strategyStatus === 'BUY_DIP' || pnlPercent <= -buyDipThreshold) && !isCapReached && cmp > 0;
-                      const isProfitMet = (pos?.strategyStatus === 'PROFIT_TARGET_MET' || pnlPercent >= sellProfitThreshold) && cmp > 0;
+                      const isProfitMet = !isCoreFloorProtected && (pos?.strategyStatus === 'PROFIT_TARGET_MET' || pos?.strategyStatus === 'SELL_PROFIT' || pnlPercent >= sellProfitThreshold) && cmp > 0;
                       const isAdvisoryExit = pos?.strategyStatus === 'ADVISORY_EXIT' || pos?.advisoryStatus === 'TRIGGERED' || /SELL|EXIT|REMOVED/.test(String(pos?.advisoryAction || '').toUpperCase());
 
                       return (
@@ -6754,25 +6851,38 @@ const EquityPage: React.FC = () => {
                                 <div
                                   className="portfolio-cap-fill"
                                   style={{
-                                    width: `${pos?.saturationPercent !== undefined ? pos.saturationPercent : capFillPercent}%`,
-                                    background: isCapReached ? '#f59e0b' : '#4f46e5'
+                                    width: topSatEnabled ? `${capFillPercent}%` : '100%',
+                                    background: !topSatEnabled ? '#10b981' : (isCapReached ? '#f59e0b' : '#4f46e5'),
+                                    opacity: !topSatEnabled ? 0.35 : 1
                                   }}
                                 />
                               </div>
                               <div className="portfolio-cap-text" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                <span>₹{(totalInvestedInStock / 1000).toFixed(0)}k / ₹{(effectiveCap / 1000).toFixed(0)}k</span>
-                                <span style={{ fontWeight: 700, color: isCapReached ? '#d97706' : '#4f46e5' }}>
-                                  {isCapReached ? '🎯 SATURATED' : `${pos?.saturationPercent || capFillPercent}%`}
-                                </span>
+                                {topSatEnabled ? (
+                                  <>
+                                    <span>₹{(totalInvestedInStock / 1000).toFixed(0)}k / ₹{(effectiveCap / 1000).toFixed(0)}k</span>
+                                    <span style={{ fontWeight: 700, color: isCapReached ? '#d97706' : '#4f46e5' }}>
+                                      {isCapReached ? '🎯 SATURATED' : `${capFillPercent}%`}
+                                    </span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <span>₹{(totalInvestedInStock / 1000).toFixed(0)}k</span>
+                                    <span style={{ fontWeight: 700, color: '#047857' }}>♾️ Top Off</span>
+                                  </>
+                                )}
                               </div>
-                              <div style={{ marginTop: '3px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                              <div style={{ marginTop: '3px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '4px' }}>
                                 <span style={{ fontSize: '10px', color: '#64748b' }}>
-                                  {isCapReached ? 'Max saturation reached' : `Room: ₹${(pos?.saturationRemaining !== undefined ? pos.saturationRemaining : Math.max(0, effectiveCap - totalInvestedInStock)).toLocaleString('en-IN')}`}
+                                  {!topSatEnabled
+                                    ? (lowerSatEnabled ? `Floor: ₹${(effectiveLowerCap / 1000).toFixed(0)}k` : 'Unlimited Buy')
+                                    : (isCapReached ? 'Max saturation reached' : `Room: ₹${(capRoom ?? Math.max(0, effectiveCap - totalInvestedInStock)).toLocaleString('en-IN')}`)}
+                                  {topSatEnabled && lowerSatEnabled ? ` • Floor ₹${(effectiveLowerCap / 1000).toFixed(0)}k` : ''}
                                 </span>
                                 <button
                                   type="button"
-                                  onClick={(e) => { e.stopPropagation(); handleEditStockSaturation(h.symbol, effectiveCap); }}
-                                  title="Edit custom saturation point for this stock"
+                                  onClick={(e) => { e.stopPropagation(); handleEditStockSaturation(h.symbol, effectiveCap, totalInvestedInStock, pos); }}
+                                  title="Edit Top Cap & Lower Bottom Floor for this stock"
                                   style={{
                                     fontSize: '9px',
                                     padding: '1px 5px',
@@ -6800,6 +6910,14 @@ const EquityPage: React.FC = () => {
                             ) : isDip ? (
                               <span className="portfolio-strategy-badge buy_dip" title={`CMP down ${Math.abs(pnlPercent).toFixed(1)}% and cap has room. Recommend accumulating next tranche!`}>
                                 🟢 Dip Buy Eligible
+                              </span>
+                            ) : isCoreFloorProtected ? (
+                              <span
+                                className="portfolio-strategy-badge hold"
+                                style={{ background: '#e0f2fe', color: '#0369a1', border: '1px solid #7dd3fc' }}
+                                title={`Core Floor ₹${effectiveLowerCap.toLocaleString('en-IN')} protected: profit surges suppressed; buy dips & explicit Sell/Exit alerts trigger normally.`}
+                              >
+                                🛡️ Core Floor Kept
                               </span>
                             ) : isCapReached ? (
                               <span className="portfolio-strategy-badge cap_reached" title="Capital saturation cap reached. Buy alerts paused.">
@@ -7994,26 +8112,134 @@ const EquityPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Saturation Point per Stock */}
-              <div style={{ background: '#f8fafc', padding: '12px 16px', borderRadius: '8px', border: '1px solid #e2e8f0', marginBottom: '16px' }}>
-                <div style={{ fontWeight: 700, fontSize: '13px', color: '#0f172a', marginBottom: '4px' }}>
-                  🎯 Stock Saturation Budget (Max Accumulation per Stock)
+              {/* Two-Sided Account Saturation Controls (Top Limit & Lower Bottom Floor) */}
+              <div style={{ background: '#f8fafc', padding: '14px 16px', borderRadius: '10px', border: '1px solid #cbd5e1', marginBottom: '16px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '6px' }}>
+                  <div style={{ fontWeight: 700, fontSize: '13px', color: '#0f172a' }}>
+                    🎯 Account Saturation Limits ({currentUserId}) — Top Cap &amp; Lower Core Floor
+                  </div>
+                  <span style={{ fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '999px', background: (!strategyForm.enableTopSaturation && !strategyForm.enableLowerSaturation) ? '#ecfdf5' : '#eff6ff', color: (!strategyForm.enableTopSaturation && !strategyForm.enableLowerSaturation) ? '#047857' : '#1d4ed8', border: '1px solid #bfdbfe' }}>
+                    {strategyForm.enableTopSaturation && strategyForm.enableLowerSaturation
+                      ? 'Both Active (Disable None)'
+                      : strategyForm.enableTopSaturation
+                        ? 'Top Limit Only'
+                        : strategyForm.enableLowerSaturation
+                          ? 'Lower Floor Only'
+                          : '♾️ Saturation Disabled'}
+                  </span>
                 </div>
-                <div style={{ fontSize: '12px', color: '#64748b', marginBottom: '10px' }}>
-                  Maximum allocation budget to accumulate into a single stock across buy dips (e.g. ₹30,000). Once reached, buy alerts stop.
+                <div style={{ fontSize: '11.5px', color: '#475569', marginBottom: '10px', lineHeight: 1.45 }}>
+                  Disable <strong>either one</strong>, <strong>neither</strong>, or <strong>both</strong> limits for this account:
                 </div>
-                <div className="portfolio-form-row">
-                  <div className="portfolio-form-group">
-                    <label className="portfolio-form-label">Default Saturation Point per Stock (₹)</label>
+
+                {/* Quick 4-Way Saturation Preset Selector */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '6px', marginBottom: '12px' }}>
+                  {[
+                    {
+                      label: '🟢 Enable Both (Disable None)',
+                      desc: 'Top buy cap + Bottom core floor active',
+                      top: true,
+                      lower: true
+                    },
+                    {
+                      label: '⬆️ Top Limit Only',
+                      desc: 'Stop buys at cap; sell profits anytime',
+                      top: true,
+                      lower: false
+                    },
+                    {
+                      label: '⬇️ Lower Floor Only',
+                      desc: 'Unlimited buy dips; keep core floor',
+                      top: false,
+                      lower: true
+                    },
+                    {
+                      label: '♾️ Disable Both (Unlimited)',
+                      desc: 'No cap on buys; profit sells active',
+                      top: false,
+                      lower: false
+                    }
+                  ].map(preset => {
+                    const isActive = (strategyForm.enableTopSaturation === preset.top) && (strategyForm.enableLowerSaturation === preset.lower);
+                    return (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => setStrategyForm({ ...strategyForm, enableTopSaturation: preset.top, enableLowerSaturation: preset.lower })}
+                        style={{
+                          textAlign: 'left',
+                          padding: '8px 10px',
+                          borderRadius: '8px',
+                          border: isActive ? '2px solid #2563eb' : '1px solid #cbd5e1',
+                          background: isActive ? '#eff6ff' : '#ffffff',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        <div style={{ fontSize: '11.5px', fontWeight: 700, color: isActive ? '#1e40af' : '#0f172a' }}>
+                          {isActive ? '✓ ' : ''}{preset.label}
+                        </div>
+                        <div style={{ fontSize: '10px', color: '#64748b', marginTop: '2px' }}>{preset.desc}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Individual Toggle + Inputs for Top & Lower Saturation */}
+                <div className="portfolio-form-row" style={{ gap: '12px' }}>
+                  <div style={{ background: '#ffffff', padding: '10px 12px', borderRadius: '8px', border: strategyForm.enableTopSaturation ? '1px solid #93c5fd' : '1px dashed #cbd5e1' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '12.5px', color: '#0f172a', cursor: 'pointer', marginBottom: '6px' }}>
+                      <input
+                        type="checkbox"
+                        checked={strategyForm.enableTopSaturation}
+                        onChange={(e) => setStrategyForm({ ...strategyForm, enableTopSaturation: e.target.checked })}
+                      />
+                      <span>⬆️ Enable Top Saturation Limit (Max Buy Cap)</span>
+                    </label>
+                    <label className="portfolio-form-label">Default Top Saturation per Stock (₹)</label>
                     <input
                       type="number"
                       step="5000"
+                      disabled={!strategyForm.enableTopSaturation}
                       className="portfolio-form-input"
+                      style={!strategyForm.enableTopSaturation ? { opacity: 0.55, background: '#f1f5f9' } : undefined}
                       value={strategyForm.defaultStockSaturation}
                       onChange={(e) => setStrategyForm({ ...strategyForm, defaultStockSaturation: Number(e.target.value) })}
                     />
-                    <span style={{ fontSize: '11px', color: '#64748b' }}>e.g. ₹30,000 default (customizable per stock in Holdings table)</span>
+                    <span style={{ fontSize: '10.5px', color: '#64748b', display: 'block', marginTop: '4px' }}>
+                      {strategyForm.enableTopSaturation
+                        ? 'Buy dip alerts pause once holding reaches its Top Cap.'
+                        : 'Disabled: Unlimited buy accumulation — dip alerts always notify regardless of invested capital.'}
+                    </span>
                   </div>
+
+                  <div style={{ background: '#ffffff', padding: '10px 12px', borderRadius: '8px', border: strategyForm.enableLowerSaturation ? '1px solid #38bdf8' : '1px dashed #cbd5e1' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '12.5px', color: '#0f172a', cursor: 'pointer', marginBottom: '6px' }}>
+                      <input
+                        type="checkbox"
+                        checked={strategyForm.enableLowerSaturation}
+                        onChange={(e) => setStrategyForm({ ...strategyForm, enableLowerSaturation: e.target.checked })}
+                      />
+                      <span>⬇️ Enable Lower Bottom Limit (Core Hold Floor)</span>
+                    </label>
+                    <label className="portfolio-form-label">Default Lower Bottom Floor per Stock (₹)</label>
+                    <input
+                      type="number"
+                      step="5000"
+                      disabled={!strategyForm.enableLowerSaturation}
+                      className="portfolio-form-input"
+                      style={!strategyForm.enableLowerSaturation ? { opacity: 0.55, background: '#f1f5f9' } : undefined}
+                      value={strategyForm.defaultLowerSaturation}
+                      onChange={(e) => setStrategyForm({ ...strategyForm, defaultLowerSaturation: Number(e.target.value) })}
+                    />
+                    <span style={{ fontSize: '10.5px', color: '#64748b', display: 'block', marginTop: '4px' }}>
+                      {strategyForm.enableLowerSaturation
+                        ? `Holds core up to ₹${Number(strategyForm.defaultLowerSaturation || 20000).toLocaleString('en-IN')}: suppresses profit-booking sells; notifies ONLY if an explicit Sell/Exit alert is raised. Buy alerts notify normally.`
+                        : 'Disabled: Standard +profit target sell alerts trigger for all holding sizes.'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="portfolio-form-row" style={{ marginTop: '10px' }}>
                   <div className="portfolio-form-group">
                     <label className="portfolio-form-label">Rigorous Dip Alert Threshold (%)</label>
                     <input
@@ -8025,8 +8251,6 @@ const EquityPage: React.FC = () => {
                     />
                     <span style={{ fontSize: '11px', color: '#64748b' }}>Triggers buy alert when stock reduces by <strong>{strategyForm.rigorousDipPercent}%</strong></span>
                   </div>
-                </div>
-                <div className="portfolio-form-row" style={{ marginTop: '10px' }}>
                   <div className="portfolio-form-group">
                     <label className="portfolio-form-label">Rigorous Profit Surge Threshold (%)</label>
                     <input
@@ -8518,6 +8742,84 @@ const EquityPage: React.FC = () => {
         </div>
       )}
 
+      {/* Modal 3b: Per-Stock Top Cap & Lower Core Floor Editor */}
+      {editingStockSaturationModal && (
+        <div className="modal-overlay" onClick={() => setEditingStockSaturationModal(null)}>
+          <div className="portfolio-modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '460px', width: '94%' }}>
+            <div className="modal-header" style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '16px', color: '#0f172a' }}>
+                  🎯 {editingStockSaturationModal.symbol} — Top &amp; Lower Saturation Caps
+                </h3>
+                <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>
+                  Current Invested: <strong>₹{editingStockSaturationModal.totalInvested.toLocaleString('en-IN')}</strong> ({currentUserId})
+                </div>
+              </div>
+              <button className="modal-close-btn" onClick={() => setEditingStockSaturationModal(null)}>✕</button>
+            </div>
+            <div className="portfolio-modal-body" style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              {/* Top Saturation Cap */}
+              <div style={{ padding: '10px 12px', borderRadius: '8px', border: editingStockSaturationModal.topEnabled ? '1px solid #93c5fd' : '1px dashed #cbd5e1', background: '#f8fafc' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '13px', color: '#0f172a', cursor: 'pointer', marginBottom: '6px' }}>
+                  <input
+                    type="checkbox"
+                    checked={editingStockSaturationModal.topEnabled}
+                    onChange={(e) => setEditingStockSaturationModal({ ...editingStockSaturationModal, topEnabled: e.target.checked })}
+                  />
+                  <span>⬆️ Top Saturation Limit (Max Buy Cap)</span>
+                </label>
+                <input
+                  type="number"
+                  step="5000"
+                  disabled={!editingStockSaturationModal.topEnabled}
+                  className="portfolio-form-input"
+                  value={editingStockSaturationModal.topCap}
+                  onChange={(e) => setEditingStockSaturationModal({ ...editingStockSaturationModal, topCap: Number(e.target.value) })}
+                />
+                <div style={{ fontSize: '11px', color: '#64748b', marginTop: '4px' }}>
+                  {editingStockSaturationModal.topEnabled
+                    ? 'Buy dip alerts pause once invested capital reaches this ceiling.'
+                    : 'Unlimited: Buy dip alerts stay active no matter how much you accumulate.'}
+                </div>
+              </div>
+
+              {/* Lower Bottom Floor */}
+              <div style={{ padding: '10px 12px', borderRadius: '8px', border: editingStockSaturationModal.lowerEnabled ? '1px solid #38bdf8' : '1px dashed #cbd5e1', background: '#f0f9ff' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '13px', color: '#0f172a', cursor: 'pointer', marginBottom: '6px' }}>
+                  <input
+                    type="checkbox"
+                    checked={editingStockSaturationModal.lowerEnabled}
+                    onChange={(e) => setEditingStockSaturationModal({ ...editingStockSaturationModal, lowerEnabled: e.target.checked })}
+                  />
+                  <span>⬇️ Lower Bottom Saturation Limit (Core Hold Floor)</span>
+                </label>
+                <input
+                  type="number"
+                  step="5000"
+                  disabled={!editingStockSaturationModal.lowerEnabled}
+                  className="portfolio-form-input"
+                  value={editingStockSaturationModal.lowerCap}
+                  onChange={(e) => setEditingStockSaturationModal({ ...editingStockSaturationModal, lowerCap: Number(e.target.value) })}
+                />
+                <div style={{ fontSize: '11px', color: '#0369a1', marginTop: '4px', lineHeight: 1.4 }}>
+                  {editingStockSaturationModal.lowerEnabled
+                    ? `Keeps existing holding up to ₹${Number(editingStockSaturationModal.lowerCap || 20000).toLocaleString('en-IN')}: suppresses automatic profit-booking sells; notifies ONLY on explicit Sell/Exit alerts. Buy alerts fire as usual.`
+                    : 'Disabled: Standard profit target sell notifications remain active.'}
+                </div>
+              </div>
+            </div>
+            <div className="modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+              <button className="btn-secondary" onClick={() => setEditingStockSaturationModal(null)}>
+                Cancel
+              </button>
+              <button className="btn-primary" style={{ background: '#2563eb' }} onClick={handleSaveStockSaturationModal}>
+                Save {editingStockSaturationModal.symbol} Caps
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Modal 4: Extracted Holdings Preview (Excel / Broker) */}
       {showExcelPreviewModal && excelExtractionResult && (
         <div className="modal-overlay" onClick={() => setShowExcelPreviewModal(false)}>
@@ -8965,12 +9267,18 @@ const EquityPage: React.FC = () => {
                                   {heldPnlPct >= 0 ? '+' : ''}{heldPnlPct.toFixed(1)}% ({heldPnlAmt >= 0 ? '+' : ''}₹{Math.round(heldPnlAmt).toLocaleString('en-IN')})
                                 </strong>
                               </div>
-                              {matchingPos?.saturationPercent !== undefined && (
-                                <div className="popup-summary-cell">
-                                  <span className="popup-summary-lbl">Conviction Cap</span>
-                                  <strong className="popup-summary-val">{matchingPos.saturationPercent}% used</strong>
-                                </div>
-                              )}
+                              {(() => {
+                                const popupCap = getStockCapMetrics(selectedIntelSymbol, heldInvested, matchingPos);
+                                return (
+                                  <div className="popup-summary-cell">
+                                    <span className="popup-summary-lbl">Saturation Limits</span>
+                                    <strong className="popup-summary-val">
+                                      {popupCap.topSatEnabled ? `${popupCap.capFillPercent}% of ₹${(popupCap.effectiveCap / 1000).toFixed(0)}k` : '♾️ Top Cap Off'}
+                                      {popupCap.lowerSatEnabled ? ` | Floor ₹${(popupCap.effectiveLowerCap / 1000).toFixed(0)}k` : ''}
+                                    </strong>
+                                  </div>
+                                );
+                              })()}
                             </div>
                           </div>
                         )}

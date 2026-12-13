@@ -21,10 +21,19 @@ if (!fs.existsSync(BACKUP_DIR)) {
 const DEFAULT_STRATEGY_SETTINGS = {
   // Mode: 'RIGOROUS' (Intraday/Swing micro dip 2-3% / surge +5% alerts) | 'LONG_TERM' (Patient accumulation & exit calls)
   portfolioMode: 'RIGOROUS',
+  // Saturation Controls (Account-level Top accumulation ceiling & Lower core-holding floor)
+  enableTopSaturation: true,      // True: stop buy dips once top saturation cap is reached; False: unlimited accumulation alerts
+  enableLowerSaturation: false,   // True: protect core floor (e.g. ₹20k) from profit-booking sells; False: sell targets fire on all holdings
   // Saturation Point: Default allocation target per stock (e.g. ₹30,000)
   defaultStockSaturation: 30000,
+  // Lower Bottom Saturation Floor: Default core holding to keep (e.g. ₹20,000) — only explicit Sell/Exit alerts fire below this
+  defaultLowerSaturation: 20000,
   // Per-stock custom saturation limit overrides: { 'SYMBOL': 50000 }
   stockSaturationOverrides: {},
+  // Per-stock custom lower floor overrides: { 'SYMBOL': 20000 }
+  stockLowerSaturationOverrides: {},
+  // Per-stock saturation enable/disable flags: { 'SYMBOL': { topEnabled?: boolean, lowerEnabled?: boolean } }
+  stockSaturationModes: {},
   // Star Cappings (Upper overall portfolio exposure ceiling per star tier)
   starCapping: {
     star5: 100000, // ₹1,00,000 for 5-star
@@ -431,15 +440,23 @@ async function updateStrategySettings(userId = 'default_user', settings = {}) {
     stockSaturationOverrides: {
       ...(portfolio.strategySettings?.stockSaturationOverrides || {}),
       ...(settings.stockSaturationOverrides || {})
+    },
+    stockLowerSaturationOverrides: {
+      ...(portfolio.strategySettings?.stockLowerSaturationOverrides || {}),
+      ...(settings.stockLowerSaturationOverrides || {})
+    },
+    stockSaturationModes: {
+      ...(portfolio.strategySettings?.stockSaturationModes || {}),
+      ...(settings.stockSaturationModes || {})
     }
   };
   return saveUserPortfolio(userId, portfolio);
 }
 
 /**
- * Set custom saturation point for a specific stock
+ * Set custom top/lower saturation limits and mode flags for a specific stock
  */
-async function setStockSaturation(userId = 'default_user', symbol, saturationAmount) {
+async function setStockSaturation(userId = 'default_user', symbol, saturationAmount, options = {}) {
   const portfolio = await getUserPortfolio(userId);
   const cleanSym = String(symbol || '').toUpperCase().trim();
   if (!cleanSym) throw new Error('Stock symbol is required');
@@ -450,12 +467,49 @@ async function setStockSaturation(userId = 'default_user', symbol, saturationAmo
   if (!portfolio.strategySettings.stockSaturationOverrides) {
     portfolio.strategySettings.stockSaturationOverrides = {};
   }
+  if (!portfolio.strategySettings.stockLowerSaturationOverrides) {
+    portfolio.strategySettings.stockLowerSaturationOverrides = {};
+  }
+  if (!portfolio.strategySettings.stockSaturationModes) {
+    portfolio.strategySettings.stockSaturationModes = {};
+  }
 
-  const amt = Math.max(0, Number(saturationAmount) || 0);
-  if (amt > 0) {
-    portfolio.strategySettings.stockSaturationOverrides[cleanSym] = amt;
-  } else {
-    delete portfolio.strategySettings.stockSaturationOverrides[cleanSym];
+  if (saturationAmount !== undefined && saturationAmount !== null) {
+    const amt = Math.max(0, Number(saturationAmount) || 0);
+    if (amt > 0) {
+      portfolio.strategySettings.stockSaturationOverrides[cleanSym] = amt;
+    } else {
+      delete portfolio.strategySettings.stockSaturationOverrides[cleanSym];
+    }
+  }
+
+  if (options && typeof options === 'object') {
+    if (options.lowerSaturationAmount !== undefined && options.lowerSaturationAmount !== null) {
+      const lowerAmt = Math.max(0, Number(options.lowerSaturationAmount) || 0);
+      if (lowerAmt > 0) {
+        portfolio.strategySettings.stockLowerSaturationOverrides[cleanSym] = lowerAmt;
+      } else {
+        delete portfolio.strategySettings.stockLowerSaturationOverrides[cleanSym];
+      }
+    }
+
+    const existingMode = portfolio.strategySettings.stockSaturationModes[cleanSym] || {};
+    const nextMode = { ...existingMode };
+    if (options.topEnabled === null) {
+      delete nextMode.topEnabled;
+    } else if (typeof options.topEnabled === 'boolean') {
+      nextMode.topEnabled = options.topEnabled;
+    }
+    if (options.lowerEnabled === null) {
+      delete nextMode.lowerEnabled;
+    } else if (typeof options.lowerEnabled === 'boolean') {
+      nextMode.lowerEnabled = options.lowerEnabled;
+    }
+    if (Object.keys(nextMode).length > 0) {
+      portfolio.strategySettings.stockSaturationModes[cleanSym] = nextMode;
+    } else {
+      delete portfolio.strategySettings.stockSaturationModes[cleanSym];
+    }
   }
 
   return saveUserPortfolio(userId, portfolio);

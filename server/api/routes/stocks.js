@@ -984,6 +984,9 @@ router.get('/portfolio/users', async (req, res) => {
       mode: p.strategySettings?.portfolioMode || 'RIGOROUS',
       notificationScope: p.strategySettings?.notificationScope || 'ALL',
       saturationAmount: p.strategySettings?.defaultStockSaturation || 30000,
+      enableTopSaturation: p.strategySettings?.enableTopSaturation !== false,
+      enableLowerSaturation: Boolean(p.strategySettings?.enableLowerSaturation),
+      defaultLowerSaturation: p.strategySettings?.defaultLowerSaturation ?? 20000,
       updatedAt: p.updatedAt
     }));
     res.json({ success: true, count: list.length, data: list });
@@ -1151,15 +1154,26 @@ router.post('/portfolio/test-whatsapp', async (req, res) => {
  */
 router.post('/portfolio/saturation', async (req, res) => {
   try {
-    const { userId = 'default_user', symbol, saturationAmount } = req.body;
+    const {
+      userId = 'default_user',
+      symbol,
+      saturationAmount,
+      lowerSaturationAmount,
+      topEnabled,
+      lowerEnabled
+    } = req.body;
     if (!symbol) {
       return res.status(400).json({ success: false, error: 'Stock symbol is required.' });
     }
-    const saved = await setStockSaturation(userId, symbol, saturationAmount);
+    const saved = await setStockSaturation(userId, symbol, saturationAmount, {
+      lowerSaturationAmount,
+      topEnabled,
+      lowerEnabled
+    });
     res.json({
       success: true,
       data: saved.strategySettings,
-      message: `Updated saturation point for ${symbol} to ₹${saturationAmount}`
+      message: `Updated saturation settings for ${symbol}`
     });
   } catch (error) {
     logger.error('Error setting stock saturation:', { error: error.message });
