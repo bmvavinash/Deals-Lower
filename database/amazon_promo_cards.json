@@ -1,12 +1,26 @@
 [
   {
+    "id": "amazon_8pm_promo",
+    "slot": "8pm",
+    "title": "8PM Deals Live Now",
+    "tagline": "Powered by SAMSUNG Galaxy | intel Core ULTRA",
+    "priceBadge": "Live Now",
+    "category": "Festive Deals",
+    "imageUrl": "/banners/amazon_8pm_deals.gif",
+    "clickRedirectUrl": "https://www.amazon.in/events/greatindianfestival/15/?_encoding=UTF8&ref_=wd8PM",
+    "platform": "amazon",
+    "videoUrl": "https://m.media-amazon.com/images/I/B1nvkccQ3cL.mp4",
+    "isActive": true,
+    "lastUpdated": "2026-12-20T14:57:02.669Z"
+  },
+  {
     "clickRedirectUrl": "https://www.amazon.in/l/976442031/?_encoding=UTF8&pd_rd_w=w7Hf7&content-id=amzn1.sym.2fd75564-3b68-47d1-b265-d0d021d99cff&pf_rd_p=2fd75564-3b68-47d1-b265-d0d021d99cff&pf_rd_r=VQ85H84RXRBKAYREF0H7&pd_rd_wg=kKTwy&pd_rd_r=1a149f9e-1870-4c4c-a8e3-b8f8a4226bd2&ref_=pd_hp_d_r_atf_unk",
     "id": "amazon_promo_scraped_2",
     "imageUrl": "/banners/card_scraped_2.png",
     "isActive": true,
     "isCompleted": false,
     "isExpired": false,
-    "lastUpdated": "2026-12-20T02:27:03.759Z",
+    "lastUpdated": "2026-12-20T14:57:02.669Z",
     "platform": "amazon",
     "priceBadge": "Starting ₹99",
     "title": "Starting ₹99 Home shopping spree",
@@ -17,7 +31,7 @@
     "id": "amazon_promo_scraped_4",
     "imageUrl": "/banners/card_scraped_4.png",
     "isActive": true,
-    "lastUpdated": "2026-12-20T02:27:03.759Z",
+    "lastUpdated": "2026-12-20T14:57:02.669Z",
     "platform": "amazon",
     "priceBadge": "up to ₹300",
     "title": "Win up to ₹300 back",
@@ -31,7 +45,7 @@
     "clickRedirectUrl": "https://www.amazon.in/b/?_encoding=UTF8&node=219533528031&pd_rd_w=OVobl&content-id=amzn1.sym.7d73f450-ce80-4530-93a7-6c63a5ad859a&pf_rd_p=7d73f450-ce80-4530-93a7-6c63a5ad859a&pf_rd_r=81CR8CVYH04FB3KN7WTZ&pd_rd_wg=mPRH1&pd_rd_r=42a67bc2-2be5-4224-80eb-d7655dca7312&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-12-20T02:27:03.760Z",
+    "lastUpdated": "2026-12-20T14:57:02.669Z",
     "videoUrl": "https://m.media-amazon.com/images/I/A1DtVMWgFUL.mp4"
   },
   {
@@ -43,7 +57,7 @@
     "platform": "amazon",
     "videoUrl": "https://m.media-amazon.com/images/I/C1Z+DqusgML.mp4",
     "isActive": true,
-    "lastUpdated": "2026-12-20T02:27:03.760Z"
+    "lastUpdated": "2026-12-20T14:57:02.669Z"
   },
   {
     "id": "amazon_promo_scraped_6",
@@ -54,7 +68,7 @@
     "platform": "amazon",
     "videoUrl": "https://m.media-amazon.com/images/I/C1sfL48dWYL.mp4",
     "isActive": true,
-    "lastUpdated": "2026-12-20T02:27:03.760Z"
+    "lastUpdated": "2026-12-20T14:57:02.669Z"
   },
   {
     "id": "amazon_promo_scraped_1",
@@ -64,7 +78,7 @@
     "clickRedirectUrl": "https://www.amazon.in/b/?_encoding=UTF8&_encoding=UTF8&node=217099008031&ref_=NACWD1BAU&pd_rd_w=4TzA5&content-id=amzn1.sym.fed6970c-7f9e-4827-b5fa-07a6dc86e185&pf_rd_p=fed6970c-7f9e-4827-b5fa-07a6dc86e185&pf_rd_r=VQ85H84RXRBKAYREF0H7&pd_rd_wg=kKTwy&pd_rd_r=1a149f9e-1870-4c4c-a8e3-b8f8a4226bd2",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-12-20T02:27:03.760Z",
+    "lastUpdated": "2026-12-20T14:57:02.669Z",
     "videoUrl": "https://m.media-amazon.com/images/I/B1YgclrqtwL.mp4"
   },
   {
@@ -75,7 +89,7 @@
     "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&bbn=223313565031&rh=n%3A223313565031%2Cp_85%3A10440599031&dc=&qid=1797475005&rnid=10440598031&ref=sr_nr_p_85_1&pd_rd_w=NBLSX&content-id=amzn1.sym.7e272a51-1d2b-4c7c-80ac-3d21abfa0edf&pf_rd_p=7e272a51-1d2b-4c7c-80ac-3d21abfa0edf&pf_rd_r=VQ85H84RXRBKAYREF0H7&pd_rd_wg=kKTwy&pd_rd_r=1a149f9e-1870-4c4c-a8e3-b8f8a4226bd2&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-12-20T02:27:03.760Z",
+    "lastUpdated": "2026-12-20T14:57:02.669Z",
     "videoUrl": "https://m.media-amazon.com/images/I/D1XsFa2++qL.mp4"
   },
   {
@@ -86,7 +100,7 @@
     "clickRedirectUrl": "https://www.amazon.in/b/?_encoding=UTF8&node=224681175031&pd_rd_w=Kh2GJ&content-id=amzn1.sym.45252c65-6efc-4807-a227-46adf8a4e266&pf_rd_p=45252c65-6efc-4807-a227-46adf8a4e266&pf_rd_r=06S40GWVN3S406VZ8ZQM&pd_rd_wg=uWxBQ&pd_rd_r=554fe952-fda2-4800-84a2-f37ffad67179&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-12-20T02:27:03.760Z"
+    "lastUpdated": "2026-12-20T14:57:02.669Z"
   },
   {
     "id": "amazon_promo_scraped_3",
@@ -96,7 +110,7 @@
     "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&i=hpc&srs=218392697031&rh=n%3A218392697031&s=price-asc-rank&fs=true&qid=1790674362&ref=sr_st_price-asc-rank&ds=v1%3Aj4pPOH6zxVTGyfAdLHEYLvdh6bTff90TiBk2cPf0x3c&pd_rd_w=IkaXx&content-id=amzn1.sym.0d5599f8-aaa8-4f26-ac43-d1c2902a370e&pf_rd_p=0d5599f8-aaa8-4f26-ac43-d1c2902a370e&pf_rd_r=VQ85H84RXRBKAYREF0H7&pd_rd_wg=kKTwy&pd_rd_r=1a149f9e-1870-4c4c-a8e3-b8f8a4226bd2&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-12-20T02:27:03.760Z"
+    "lastUpdated": "2026-12-20T14:57:02.670Z"
   },
   {
     "id": "amazon_promo_scraped_8",
@@ -106,7 +120,7 @@
     "clickRedirectUrl": "https://www.amazon.in/l/37303949031/?_encoding=UTF8&pd_rd_w=m6PBg&content-id=amzn1.sym.7d6d14ab-7c31-409b-aeac-9e16adcdb3fe&pf_rd_p=7d6d14ab-7c31-409b-aeac-9e16adcdb3fe&pf_rd_r=VQ85H84RXRBKAYREF0H7&pd_rd_wg=kKTwy&pd_rd_r=1a149f9e-1870-4c4c-a8e3-b8f8a4226bd2&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-12-20T02:27:03.760Z"
+    "lastUpdated": "2026-12-20T14:57:02.670Z"
   },
   {
     "id": "amazon_promo_scraped_9",
@@ -116,7 +130,7 @@
     "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&k=smart%20watch&i=electronics&rh=n%3A976419031%2Cp_36%3A84000-%2Cp_6%3AAJ6SIZC8YQDZX&dc=&ds=v1%3AL98E5ta4F8GjyMIVJh19zqqC9huLUM9FGagY4Iiu25A&crid=2SCFXTT8BDFI4&qid=1795417282&rnid=1318474031&sprefix=smart%20watch%2Celectronics%2C364&ref=sr_nr_p_6_6&pd_rd_w=EnL9m&content-id=amzn1.sym.9749d890-6f0b-4b48-93c0-c1243365fb5c&pf_rd_p=9749d890-6f0b-4b48-93c0-c1243365fb5c&pf_rd_r=VQ85H84RXRBKAYREF0H7&pd_rd_wg=kKTwy&pd_rd_r=1a149f9e-1870-4c4c-a8e3-b8f8a4226bd2&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-12-20T02:27:03.761Z",
+    "lastUpdated": "2026-12-20T14:57:02.670Z",
     "videoUrl": "https://m.media-amazon.com/images/I/B1lj64UTyZL.mp4"
   },
   {
@@ -127,7 +141,7 @@
     "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&i=apparel&bbn=1968253031&rh=n%3A1968255031%2Cp_36%3A-40000%2Cp_85%3A10440599031%2Cp_28%3AKurta%257CKurtis%257Ckurta%257Ckurtas%257Ckurti%257Ckurtis%257Clehenga%257Csalwar&s=exact-aware-popularity-rank&hidden-keywords=-girl-B0D9DPYLZG-pant-trousers-shirt-tshirt&pd_rd_w=yKmcI&content-id=amzn1.sym.205ca15d-fe72-4405-88db-007b523e4ff1&pf_rd_p=205ca15d-fe72-4405-88db-007b523e4ff1&pf_rd_r=VQ85H84RXRBKAYREF0H7&pd_rd_wg=kKTwy&pd_rd_r=1a149f9e-1870-4c4c-a8e3-b8f8a4226bd2&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-12-20T02:27:03.761Z"
+    "lastUpdated": "2026-12-20T14:57:02.671Z"
   },
   {
     "id": "amazon_promo_scraped_5",
@@ -138,6 +152,6 @@
     "platform": "amazon",
     "videoUrl": "https://m.media-amazon.com/images/I/C1axAVNfcCL.mp4",
     "isActive": true,
-    "lastUpdated": "2026-12-20T02:27:03.761Z"
+    "lastUpdated": "2026-12-20T14:57:02.671Z"
   }
 ]
