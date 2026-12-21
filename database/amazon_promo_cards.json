@@ -6,7 +6,7 @@
     "isActive": true,
     "isCompleted": false,
     "isExpired": false,
-    "lastUpdated": "2026-12-21T02:11:14.531Z",
+    "lastUpdated": "2026-12-21T09:01:40.016Z",
     "platform": "amazon",
     "priceBadge": "Under ₹499",
     "title": "Under ₹499 Shoes & sandals",
@@ -17,7 +17,7 @@
     "id": "amazon_promo_scraped_4",
     "imageUrl": "/banners/card_scraped_4.png",
     "isActive": true,
-    "lastUpdated": "2026-12-21T02:11:14.531Z",
+    "lastUpdated": "2026-12-21T09:01:40.016Z",
     "platform": "amazon",
     "priceBadge": "up to ₹300",
     "title": "Win up to ₹300 back",
@@ -31,7 +31,7 @@
     "clickRedirectUrl": "https://www.amazon.in/b/?_encoding=UTF8&node=219533528031&pd_rd_w=OVobl&content-id=amzn1.sym.7d73f450-ce80-4530-93a7-6c63a5ad859a&pf_rd_p=7d73f450-ce80-4530-93a7-6c63a5ad859a&pf_rd_r=81CR8CVYH04FB3KN7WTZ&pd_rd_wg=mPRH1&pd_rd_r=42a67bc2-2be5-4224-80eb-d7655dca7312&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-12-21T02:11:14.531Z",
+    "lastUpdated": "2026-12-21T09:01:40.016Z",
     "videoUrl": "https://m.media-amazon.com/images/I/A1DtVMWgFUL.mp4"
   },
   {
@@ -43,7 +43,7 @@
     "platform": "amazon",
     "videoUrl": "https://m.media-amazon.com/images/I/C1sfL48dWYL.mp4",
     "isActive": true,
-    "lastUpdated": "2026-12-21T02:11:14.531Z"
+    "lastUpdated": "2026-12-21T09:01:40.016Z"
   },
   {
     "id": "amazon_promo_scraped_1",
@@ -53,7 +53,7 @@
     "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&i=shoes&rh=n%3A1983338031%2Cp_85%3A10440599031%2Cp_36%3A-60000%2Cp_72%3A1318476031&s=handbags&dc=&hidden-keywords=-sponsored-kid-child-boy-girl&qid=1796242556&rnid=1318475031&ref=sr_nr_p_72_1&ds=v1%3ASRokav6iVxMoayoN1zkf77eUZuq6BaIDpsU4eIRecsE&pd_rd_w=Fw5Wz&content-id=amzn1.sym.78dad04b-827c-47d1-be39-162abe56f9ee&pf_rd_p=78dad04b-827c-47d1-be39-162abe56f9ee&pf_rd_r=6GV5YHR8RXGM6RBF7D10&pd_rd_wg=6yb86&pd_rd_r=3da3c3ba-e3b6-4c4a-be6d-660d1f2239e9&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-12-21T02:11:14.531Z",
+    "lastUpdated": "2026-12-21T09:01:40.016Z",
     "videoUrl": "https://m.media-amazon.com/images/I/B1YgclrqtwL.mp4"
   },
   {
@@ -64,7 +64,7 @@
     "clickRedirectUrl": "https://www.amazon.in/b/?_encoding=UTF8&node=224681175031&pd_rd_w=Kh2GJ&content-id=amzn1.sym.45252c65-6efc-4807-a227-46adf8a4e266&pf_rd_p=45252c65-6efc-4807-a227-46adf8a4e266&pf_rd_r=06S40GWVN3S406VZ8ZQM&pd_rd_wg=uWxBQ&pd_rd_r=554fe952-fda2-4800-84a2-f37ffad67179&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-12-21T02:11:14.531Z"
+    "lastUpdated": "2026-12-21T09:01:40.017Z"
   },
   {
     "id": "amazon_promo_scraped_3",
@@ -74,7 +74,7 @@
     "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&i=beauty&rh=n%3A9530420031%2Cp_36%3A-39900&s=exact-aware-popularity-rank&fs=true&pf_rd_i=1374407031&pf_rd_m=A1VBAL9TL5WCBF&pf_rd_s=merchandised-search-4&qid=1779426686&rnid=1741387031&ref=sr_nr_p_36_0_0&pd_rd_w=2LGBV&content-id=amzn1.sym.e220f533-9725-4dcb-9316-91238b55205b&pf_rd_p=e220f533-9725-4dcb-9316-91238b55205b&pf_rd_r=6GV5YHR8RXGM6RBF7D10&pd_rd_wg=6yb86&pd_rd_r=3da3c3ba-e3b6-4c4a-be6d-660d1f2239e9&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-12-21T02:11:14.531Z"
+    "lastUpdated": "2026-12-21T09:01:40.017Z"
   },
   {
     "id": "amazon_promo_scraped_5",
@@ -85,7 +85,7 @@
     "platform": "amazon",
     "videoUrl": "https://m.media-amazon.com/images/I/C1axAVNfcCL.mp4",
     "isActive": true,
-    "lastUpdated": "2026-12-21T02:11:14.531Z"
+    "lastUpdated": "2026-12-21T09:01:40.017Z"
   },
   {
     "id": "amazon_promo_scraped_11",
@@ -95,7 +95,7 @@
     "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&bbn=222729359031&rh=n%3A222729359031%2Cp_36%3A-49999&dc=&qid=1792520214&rnid=3444809031&ref=sr_nr_p_36_0&pd_rd_w=ZD1HA&content-id=amzn1.sym.8e43a202-e45c-429d-aaa4-dc3cab2a98f0&pf_rd_p=8e43a202-e45c-429d-aaa4-dc3cab2a98f0&pf_rd_r=7CTBDH0SNVGA89C78R7K&pd_rd_wg=7slvW&pd_rd_r=f7cbf5c3-4cfc-4740-9673-432755279d7a&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-12-21T02:11:14.531Z"
+    "lastUpdated": "2026-12-21T09:01:40.017Z"
   },
   {
     "id": "amazon_promo_scraped_7",
@@ -105,6 +105,6 @@
     "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&i=hpc&srs=218392697031&rh=n%3A218392697031&s=price-asc-rank&fs=true&qid=1790674362&ref=sr_st_price-asc-rank&ds=v1%3Aj4pPOH6zxVTGyfAdLHEYLvdh6bTff90TiBk2cPf0x3c&pd_rd_w=Afok2&content-id=amzn1.sym.0d5599f8-aaa8-4f26-ac43-d1c2902a370e&pf_rd_p=0d5599f8-aaa8-4f26-ac43-d1c2902a370e&pf_rd_r=6GV5YHR8RXGM6RBF7D10&pd_rd_wg=6yb86&pd_rd_r=3da3c3ba-e3b6-4c4a-be6d-660d1f2239e9&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-12-21T02:11:14.531Z"
+    "lastUpdated": "2026-12-21T09:01:40.017Z"
   }
 ]
