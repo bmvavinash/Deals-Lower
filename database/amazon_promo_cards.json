@@ -1,23 +1,23 @@
 [
   {
-    "clickRedirectUrl": "https://www.amazon.in/b/?_encoding=UTF8&node=224575870031&discounts-widget=%2522%257B%255C%2522state%255C%2522%253A%257B%255C%2522refinementFilters%255C%2522%253A%257B%255C%2522departments%255C%2522%253A%255B%255C%25221571284031%252F1983396031%255C%2522%255D%257D%257D%252C%255C%2522version%255C%2522%253A1%257D%2522&pd_rd_w=YJ76d&content-id=amzn1.sym.c993c60a-0832-4228-953a-fe6a01c845c8&pf_rd_p=c993c60a-0832-4228-953a-fe6a01c845c8&pf_rd_r=7CTBDH0SNVGA89C78R7K&pd_rd_wg=7slvW&pd_rd_r=f7cbf5c3-4cfc-4740-9673-432755279d7a&ref_=pd_hp_d_r_atf_unk",
+    "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&i=hpc&srs=218392697031&rh=n%3A218392697031&s=price-asc-rank&fs=true&qid=1790674362&ref=sr_st_price-asc-rank&ds=v1%3Aj4pPOH6zxVTGyfAdLHEYLvdh6bTff90TiBk2cPf0x3c&pd_rd_w=fWH7V&content-id=amzn1.sym.0d5599f8-aaa8-4f26-ac43-d1c2902a370e&pf_rd_p=0d5599f8-aaa8-4f26-ac43-d1c2902a370e&pf_rd_r=Z156SGAS7CBP6R2WA7KT&pd_rd_wg=WLGOh&pd_rd_r=de684519-2bf5-42fe-8e46-ca1d2987664e&ref_=pd_hp_d_r_atf_unk",
     "id": "amazon_promo_scraped_2",
-    "imageUrl": "/banners/card_scraped_13.png",
+    "imageUrl": "/banners/card_scraped_2.png",
     "isActive": true,
     "isCompleted": false,
     "isExpired": false,
-    "lastUpdated": "2026-12-22T01:30:00.270Z",
+    "lastUpdated": "2026-12-22T08:01:18.976Z",
     "platform": "amazon",
-    "priceBadge": "Under ₹499",
-    "title": "Under ₹499 Shoes & sandals",
+    "priceBadge": "Starting ₹299",
+    "title": "End of season sale Starting ₹299",
     "videoUrl": "https://m.media-amazon.com/images/I/D12ejP5DPTL.mp4"
   },
   {
-    "clickRedirectUrl": "https://www.amazon.in/game/gVFZMPZ/?_encoding=UTF8&_encoding=UTF8&ref_=pd_hp_d_r_stg_unk&pd_rd_w=YUxhH&content-id=amzn1.sym.b78bb0f3-acb8-4f30-8b13-10175e56f7d9&pf_rd_p=b78bb0f3-acb8-4f30-8b13-10175e56f7d9&pf_rd_r=6GV5YHR8RXGM6RBF7D10&pd_rd_wg=xe6or&pd_rd_r=3da3c3ba-e3b6-4c4a-be6d-660d1f2239e9",
+    "clickRedirectUrl": "https://www.amazon.in/game/gVFZMPZ/?_encoding=UTF8&_encoding=UTF8&ref_=pd_hp_d_r_stg_unk&pd_rd_w=Pj2dq&content-id=amzn1.sym.b78bb0f3-acb8-4f30-8b13-10175e56f7d9&pf_rd_p=b78bb0f3-acb8-4f30-8b13-10175e56f7d9&pf_rd_r=Z156SGAS7CBP6R2WA7KT&pd_rd_wg=90QGp&pd_rd_r=de684519-2bf5-42fe-8e46-ca1d2987664e",
     "id": "amazon_promo_scraped_4",
     "imageUrl": "/banners/card_scraped_4.png",
     "isActive": true,
-    "lastUpdated": "2026-12-22T01:30:00.270Z",
+    "lastUpdated": "2026-12-22T08:01:18.976Z",
     "platform": "amazon",
     "priceBadge": "up to ₹300",
     "title": "Win up to ₹300 back",
@@ -31,29 +31,29 @@
     "clickRedirectUrl": "https://www.amazon.in/b/?_encoding=UTF8&node=219533528031&pd_rd_w=OVobl&content-id=amzn1.sym.7d73f450-ce80-4530-93a7-6c63a5ad859a&pf_rd_p=7d73f450-ce80-4530-93a7-6c63a5ad859a&pf_rd_r=81CR8CVYH04FB3KN7WTZ&pd_rd_wg=mPRH1&pd_rd_r=42a67bc2-2be5-4224-80eb-d7655dca7312&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-12-22T01:30:00.270Z",
+    "lastUpdated": "2026-12-22T08:01:18.976Z",
     "videoUrl": "https://m.media-amazon.com/images/I/A1DtVMWgFUL.mp4"
   },
   {
     "id": "amazon_promo_scraped_10",
-    "title": "Starting ₹99 Bring the Christmas magic home",
+    "title": "Starting ₹99 Home shopping spree",
     "priceBadge": "Starting ₹99",
-    "imageUrl": "/banners/card_scraped_6.png",
-    "clickRedirectUrl": "https://www.amazon.in/b/?_encoding=UTF8&node=203861538031&pd_rd_w=xdA8a&content-id=amzn1.sym.e0fe84f9-e114-43fe-abd5-a36153090edf&pf_rd_p=e0fe84f9-e114-43fe-abd5-a36153090edf&pf_rd_r=6GV5YHR8RXGM6RBF7D10&pd_rd_wg=6yb86&pd_rd_r=3da3c3ba-e3b6-4c4a-be6d-660d1f2239e9&ref_=pd_hp_d_r_atf_unk",
+    "imageUrl": "/banners/card_scraped_10.png",
+    "clickRedirectUrl": "https://www.amazon.in/l/976442031/?_encoding=UTF8&pd_rd_w=p5Tdx&content-id=amzn1.sym.2fd75564-3b68-47d1-b265-d0d021d99cff&pf_rd_p=2fd75564-3b68-47d1-b265-d0d021d99cff&pf_rd_r=Z156SGAS7CBP6R2WA7KT&pd_rd_wg=WLGOh&pd_rd_r=de684519-2bf5-42fe-8e46-ca1d2987664e&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "videoUrl": "https://m.media-amazon.com/images/I/C1sfL48dWYL.mp4",
     "isActive": true,
-    "lastUpdated": "2026-12-22T01:30:00.270Z"
+    "lastUpdated": "2026-12-22T08:01:18.976Z"
   },
   {
     "id": "amazon_promo_scraped_1",
-    "title": "Under ₹599 Handbags",
-    "priceBadge": "Under ₹599",
+    "title": "Amazon Festival Deal 1",
+    "priceBadge": "Live Now",
     "imageUrl": "/banners/card_scraped_1.png",
-    "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&i=shoes&rh=n%3A1983338031%2Cp_85%3A10440599031%2Cp_36%3A-60000%2Cp_72%3A1318476031&s=handbags&dc=&hidden-keywords=-sponsored-kid-child-boy-girl&qid=1796242556&rnid=1318475031&ref=sr_nr_p_72_1&ds=v1%3ASRokav6iVxMoayoN1zkf77eUZuq6BaIDpsU4eIRecsE&pd_rd_w=Fw5Wz&content-id=amzn1.sym.78dad04b-827c-47d1-be39-162abe56f9ee&pf_rd_p=78dad04b-827c-47d1-be39-162abe56f9ee&pf_rd_r=6GV5YHR8RXGM6RBF7D10&pd_rd_wg=6yb86&pd_rd_r=3da3c3ba-e3b6-4c4a-be6d-660d1f2239e9&ref_=pd_hp_d_r_atf_unk",
+    "clickRedirectUrl": "https://www.amazon.in/b/?_encoding=UTF8&_encoding=UTF8&node=217099008031&ref_=NACWD1BAU&pd_rd_w=RcClf&content-id=amzn1.sym.fed6970c-7f9e-4827-b5fa-07a6dc86e185&pf_rd_p=fed6970c-7f9e-4827-b5fa-07a6dc86e185&pf_rd_r=Z156SGAS7CBP6R2WA7KT&pd_rd_wg=WLGOh&pd_rd_r=de684519-2bf5-42fe-8e46-ca1d2987664e",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-12-22T01:30:00.270Z",
+    "lastUpdated": "2026-12-22T08:01:18.976Z",
     "videoUrl": "https://m.media-amazon.com/images/I/B1YgclrqtwL.mp4"
   },
   {
@@ -64,47 +64,87 @@
     "clickRedirectUrl": "https://www.amazon.in/b/?_encoding=UTF8&node=224681175031&pd_rd_w=Kh2GJ&content-id=amzn1.sym.45252c65-6efc-4807-a227-46adf8a4e266&pf_rd_p=45252c65-6efc-4807-a227-46adf8a4e266&pf_rd_r=06S40GWVN3S406VZ8ZQM&pd_rd_wg=uWxBQ&pd_rd_r=554fe952-fda2-4800-84a2-f37ffad67179&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-12-22T01:30:00.270Z"
+    "lastUpdated": "2026-12-22T08:01:18.976Z"
   },
   {
     "id": "amazon_promo_scraped_3",
-    "title": "End of season sale Under ₹399 Cleansers",
-    "priceBadge": "Under ₹399",
+    "title": "Up to 80% off Clearance store",
+    "priceBadge": "Up to 80%",
     "imageUrl": "/banners/card_scraped_3.png",
-    "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&i=beauty&rh=n%3A9530420031%2Cp_36%3A-39900&s=exact-aware-popularity-rank&fs=true&pf_rd_i=1374407031&pf_rd_m=A1VBAL9TL5WCBF&pf_rd_s=merchandised-search-4&qid=1779426686&rnid=1741387031&ref=sr_nr_p_36_0_0&pd_rd_w=2LGBV&content-id=amzn1.sym.e220f533-9725-4dcb-9316-91238b55205b&pf_rd_p=e220f533-9725-4dcb-9316-91238b55205b&pf_rd_r=6GV5YHR8RXGM6RBF7D10&pd_rd_wg=6yb86&pd_rd_r=3da3c3ba-e3b6-4c4a-be6d-660d1f2239e9&ref_=pd_hp_d_r_atf_unk",
+    "clickRedirectUrl": "https://www.amazon.in/l/37303949031/?_encoding=UTF8&pd_rd_w=orgxs&content-id=amzn1.sym.7d6d14ab-7c31-409b-aeac-9e16adcdb3fe&pf_rd_p=7d6d14ab-7c31-409b-aeac-9e16adcdb3fe&pf_rd_r=Z156SGAS7CBP6R2WA7KT&pd_rd_wg=WLGOh&pd_rd_r=de684519-2bf5-42fe-8e46-ca1d2987664e&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-12-22T01:30:00.270Z"
+    "lastUpdated": "2026-12-22T08:01:18.976Z"
   },
   {
     "id": "amazon_promo_scraped_5",
-    "title": "Under ₹399 Kurtas",
-    "priceBadge": "Under ₹399",
+    "title": "Holiday toy list Up to 70% off Santa’s picks",
+    "priceBadge": "Up to 70%",
     "imageUrl": "/banners/card_scraped_5.png",
-    "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&i=apparel&bbn=1968253031&rh=n%3A1968255031%2Cp_36%3A-40000%2Cp_85%3A10440599031%2Cp_28%3AKurta%257CKurtis%257Ckurta%257Ckurtas%257Ckurti%257Ckurtis%257Clehenga%257Csalwar&s=exact-aware-popularity-rank&hidden-keywords=-girl-B0D9DPYLZG-pant-trousers-shirt-tshirt&pd_rd_w=sDgp0&content-id=amzn1.sym.205ca15d-fe72-4405-88db-007b523e4ff1&pf_rd_p=205ca15d-fe72-4405-88db-007b523e4ff1&pf_rd_r=6GV5YHR8RXGM6RBF7D10&pd_rd_wg=6yb86&pd_rd_r=3da3c3ba-e3b6-4c4a-be6d-660d1f2239e9&ref_=pd_hp_d_r_atf_unk",
+    "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&k=toy%20multipack%20gift%20set&i=toys&dc=&pd_rd_w=85onB&content-id=amzn1.sym.72b2cd2a-88ef-4567-bfdf-353da9d8157b&pf_rd_p=72b2cd2a-88ef-4567-bfdf-353da9d8157b&pf_rd_r=Z156SGAS7CBP6R2WA7KT&pd_rd_wg=WLGOh&pd_rd_r=de684519-2bf5-42fe-8e46-ca1d2987664e&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "videoUrl": "https://m.media-amazon.com/images/I/C1axAVNfcCL.mp4",
     "isActive": true,
-    "lastUpdated": "2026-12-22T01:30:00.270Z"
+    "lastUpdated": "2026-12-22T08:01:18.976Z"
   },
   {
     "id": "amazon_promo_scraped_11",
-    "title": "Under ₹499 Festive décor",
-    "priceBadge": "Under ₹499",
+    "title": "All under ₹499 Women's fashion",
+    "priceBadge": "under ₹499",
     "imageUrl": "/banners/card_scraped_11.png",
-    "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&bbn=222729359031&rh=n%3A222729359031%2Cp_36%3A-49999&dc=&qid=1792520214&rnid=3444809031&ref=sr_nr_p_36_0&pd_rd_w=ZD1HA&content-id=amzn1.sym.8e43a202-e45c-429d-aaa4-dc3cab2a98f0&pf_rd_p=8e43a202-e45c-429d-aaa4-dc3cab2a98f0&pf_rd_r=7CTBDH0SNVGA89C78R7K&pd_rd_wg=7slvW&pd_rd_r=f7cbf5c3-4cfc-4740-9673-432755279d7a&ref_=pd_hp_d_r_atf_unk",
+    "clickRedirectUrl": "https://www.amazon.in/b/?_encoding=UTF8&node=224575870031&discounts-widget=%2522%257B%255C%2522state%255C%2522%253A%257B%255C%2522refinementFilters%255C%2522%253A%257B%255C%2522departments%255C%2522%253A%255B%255C%25221571272031%252F1953602031%255C%2522%255D%257D%257D%252C%255C%2522version%255C%2522%253A1%257D%2522&pd_rd_w=02y4u&content-id=amzn1.sym.92832c16-393f-4cfb-9b4c-6ce05fa62d7c&pf_rd_p=92832c16-393f-4cfb-9b4c-6ce05fa62d7c&pf_rd_r=Z156SGAS7CBP6R2WA7KT&pd_rd_wg=WLGOh&pd_rd_r=de684519-2bf5-42fe-8e46-ca1d2987664e&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-12-22T01:30:00.270Z"
+    "lastUpdated": "2026-12-22T08:01:18.979Z"
   },
   {
     "id": "amazon_promo_scraped_7",
-    "title": "End of season sale Starting ₹299",
-    "priceBadge": "Starting ₹299",
+    "title": "Home shopping spree Starting ₹99 Action figures",
+    "priceBadge": "Starting ₹99",
     "imageUrl": "/banners/card_scraped_7.png",
-    "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&i=hpc&srs=218392697031&rh=n%3A218392697031&s=price-asc-rank&fs=true&qid=1790674362&ref=sr_st_price-asc-rank&ds=v1%3Aj4pPOH6zxVTGyfAdLHEYLvdh6bTff90TiBk2cPf0x3c&pd_rd_w=Afok2&content-id=amzn1.sym.0d5599f8-aaa8-4f26-ac43-d1c2902a370e&pf_rd_p=0d5599f8-aaa8-4f26-ac43-d1c2902a370e&pf_rd_r=6GV5YHR8RXGM6RBF7D10&pd_rd_wg=6yb86&pd_rd_r=3da3c3ba-e3b6-4c4a-be6d-660d1f2239e9&ref_=pd_hp_d_r_atf_unk",
+    "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&k=action%20figures&i=toys&s=exact-aware-popularity-rank&crid=2IQ9TV38P34QQ&qid=1797433577&sprefix=action%20figures%2Ctoys%2C375&ref=sr_st_exact-aware-popularity-rank&ds=v1%3AX%2BODh4qFSwO%2B3zzi5o1ASWHJqoU3HfTRrVwt1mvstnw&pd_rd_w=waTdc&content-id=amzn1.sym.c945721e-8fbc-4fd9-8c0e-95b0d1be5043&pf_rd_p=c945721e-8fbc-4fd9-8c0e-95b0d1be5043&pf_rd_r=Z156SGAS7CBP6R2WA7KT&pd_rd_wg=WLGOh&pd_rd_r=de684519-2bf5-42fe-8e46-ca1d2987664e&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-12-22T01:30:00.271Z"
+    "lastUpdated": "2026-12-22T08:01:18.979Z"
+  },
+  {
+    "id": "amazon_promo_scraped_8",
+    "title": "Starting ₹99 Budget store",
+    "priceBadge": "Starting ₹99",
+    "imageUrl": "/banners/card_scraped_8.png",
+    "clickRedirectUrl": "https://www.amazon.in/l/21557580031/?_encoding=UTF8&pd_rd_w=9Il9E&content-id=amzn1.sym.43392128-2c18-4788-87b3-cffda1967910&pf_rd_p=43392128-2c18-4788-87b3-cffda1967910&pf_rd_r=Z156SGAS7CBP6R2WA7KT&pd_rd_wg=WLGOh&pd_rd_r=de684519-2bf5-42fe-8e46-ca1d2987664e&ref_=pd_hp_d_r_atf_unk",
+    "platform": "amazon",
+    "isActive": true,
+    "lastUpdated": "2026-12-22T08:01:18.979Z"
+  },
+  {
+    "id": "amazon_promo_scraped_9",
+    "title": "Under ₹499 Jeans",
+    "priceBadge": "Under ₹499",
+    "imageUrl": "/banners/card_scraped_9.png",
+    "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&i=apparel&rh=n%3A1968076031%2Cp_36%3A-50000%2Cp_28%3ADenims%257CJeans%257Cdenim%257Cdenims%257Cjeans&s=exact-aware-popularity-rank&hidden-keywords=-B0CR1V62RM-women-kids-accessories-innerwear-girl&qid=1785388179&xpid=SOA60-YDEhyD-&ref=sr_pg_1&pd_rd_w=Nl0i9&content-id=amzn1.sym.e5343532-9246-4b91-8afb-8677c7e49ede&pf_rd_p=e5343532-9246-4b91-8afb-8677c7e49ede&pf_rd_r=Z156SGAS7CBP6R2WA7KT&pd_rd_wg=WLGOh&pd_rd_r=de684519-2bf5-42fe-8e46-ca1d2987664e&ref_=pd_hp_d_r_atf_unk",
+    "platform": "amazon",
+    "isActive": true,
+    "lastUpdated": "2026-12-22T08:01:18.979Z"
+  },
+  {
+    "id": "amazon_promo_scraped_12",
+    "title": "Starting ₹1,099 Deals on smart wearables",
+    "priceBadge": "Starting ₹1,099",
+    "imageUrl": "/banners/card_scraped_12.png",
+    "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&k=smart%20watch&i=electronics&rh=n%3A976419031%2Cp_36%3A84000-%2Cp_6%3AAJ6SIZC8YQDZX&dc=&ds=v1%3AL98E5ta4F8GjyMIVJh19zqqC9huLUM9FGagY4Iiu25A&crid=2SCFXTT8BDFI4&qid=1795417282&rnid=1318474031&sprefix=smart%20watch%2Celectronics%2C364&ref=sr_nr_p_6_6&pd_rd_w=mJqYj&content-id=amzn1.sym.9749d890-6f0b-4b48-93c0-c1243365fb5c&pf_rd_p=9749d890-6f0b-4b48-93c0-c1243365fb5c&pf_rd_r=Z156SGAS7CBP6R2WA7KT&pd_rd_wg=WLGOh&pd_rd_r=de684519-2bf5-42fe-8e46-ca1d2987664e&ref_=pd_hp_d_r_atf_unk",
+    "platform": "amazon",
+    "isActive": true,
+    "lastUpdated": "2026-12-22T08:01:18.980Z"
+  },
+  {
+    "id": "amazon_promo_scraped_13",
+    "title": "Holiday toy list Starting ₹99 Soft toys",
+    "priceBadge": "Starting ₹99",
+    "imageUrl": "/banners/card_scraped_13.png",
+    "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&i=toys&rh=n%3A1378445031%2Cp_85%3A10440599031&s=exact-aware-popularity-rank&dc=&ds=v1%3AZw7XwPUNHCcwgIKZ8E9kqiPdMI3TbyDLOQ%2FnjXUqfRg&qid=1796296895&rnid=10440598031&ref=sr_st_exact-aware-popularity-rank&pd_rd_w=5vLlW&content-id=amzn1.sym.7d47ff05-940d-440b-817a-6b5eee47fbe5&pf_rd_p=7d47ff05-940d-440b-817a-6b5eee47fbe5&pf_rd_r=Z156SGAS7CBP6R2WA7KT&pd_rd_wg=WLGOh&pd_rd_r=de684519-2bf5-42fe-8e46-ca1d2987664e&ref_=pd_hp_d_r_atf_unk",
+    "platform": "amazon",
+    "isActive": true,
+    "lastUpdated": "2026-12-22T08:01:18.980Z"
   }
 ]
