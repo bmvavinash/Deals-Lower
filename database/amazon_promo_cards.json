@@ -1,12 +1,26 @@
 [
   {
+    "id": "amazon_8pm_promo",
+    "slot": "8pm",
+    "title": "8PM Deals Live Now",
+    "tagline": "Powered by SAMSUNG Galaxy | intel Core ULTRA",
+    "priceBadge": "Live Now",
+    "category": "Festive Deals",
+    "imageUrl": "/banners/amazon_8pm_deals.gif",
+    "clickRedirectUrl": "https://www.amazon.in/events/greatindianfestival/15/?_encoding=UTF8&ref_=wd8PM",
+    "platform": "amazon",
+    "videoUrl": "https://m.media-amazon.com/images/I/B1nvkccQ3cL.mp4",
+    "isActive": true,
+    "lastUpdated": "2026-12-23T16:41:12.363Z"
+  },
+  {
     "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&i=hpc&srs=218392697031&rh=n%3A218392697031&s=price-asc-rank&fs=true&qid=1790674362&ref=sr_st_price-asc-rank&ds=v1%3Aj4pPOH6zxVTGyfAdLHEYLvdh6bTff90TiBk2cPf0x3c&pd_rd_w=tQqB0&content-id=amzn1.sym.0d5599f8-aaa8-4f26-ac43-d1c2902a370e&pf_rd_p=0d5599f8-aaa8-4f26-ac43-d1c2902a370e&pf_rd_r=4S7BJYPRBVJX03TR1NC8&pd_rd_wg=WvyC4&pd_rd_r=ab4229bf-1a07-4fed-8814-29fdcdec6604&ref_=pd_hp_d_r_atf_unk",
     "id": "amazon_promo_scraped_2",
     "imageUrl": "/banners/card_scraped_2.png",
     "isActive": true,
     "isCompleted": false,
     "isExpired": false,
-    "lastUpdated": "2026-12-23T08:53:39.831Z",
+    "lastUpdated": "2026-12-23T16:41:12.363Z",
     "platform": "amazon",
     "priceBadge": "Starting ₹299",
     "title": "End of season sale Starting ₹299",
@@ -17,7 +31,7 @@
     "id": "amazon_promo_scraped_4",
     "imageUrl": "/banners/card_scraped_4.png",
     "isActive": true,
-    "lastUpdated": "2026-12-23T08:53:39.831Z",
+    "lastUpdated": "2026-12-23T16:41:12.363Z",
     "platform": "amazon",
     "priceBadge": "up to ₹300",
     "title": "Win up to ₹300 back",
@@ -31,7 +45,7 @@
     "clickRedirectUrl": "https://www.amazon.in/b/?_encoding=UTF8&node=219533528031&pd_rd_w=OVobl&content-id=amzn1.sym.7d73f450-ce80-4530-93a7-6c63a5ad859a&pf_rd_p=7d73f450-ce80-4530-93a7-6c63a5ad859a&pf_rd_r=81CR8CVYH04FB3KN7WTZ&pd_rd_wg=mPRH1&pd_rd_r=42a67bc2-2be5-4224-80eb-d7655dca7312&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-12-23T08:53:39.831Z",
+    "lastUpdated": "2026-12-23T16:41:12.363Z",
     "videoUrl": "https://m.media-amazon.com/images/I/A1DtVMWgFUL.mp4"
   },
   {
@@ -43,7 +57,7 @@
     "platform": "amazon",
     "videoUrl": "https://m.media-amazon.com/images/I/C1sfL48dWYL.mp4",
     "isActive": true,
-    "lastUpdated": "2026-12-23T08:53:39.832Z"
+    "lastUpdated": "2026-12-23T16:41:12.363Z"
   },
   {
     "id": "amazon_promo_scraped_1",
@@ -53,7 +67,7 @@
     "clickRedirectUrl": "https://www.amazon.in/gp/video/ssoredirect/?ie=UTF8&pvp=%2Fdetail%2Famzn1.dv.gti.a8949f33-f239-46d7-8123-b8c5d15c8c29%2F%3Fref_%3Ddvm_crs_in_a_gw_h1_mob_all_cambeat8&pd_rd_w=XeeeY&content-id=amzn1.sym.469c929d-2bbc-4d37-a5eb-f2f195850c79&pf_rd_p=469c929d-2bbc-4d37-a5eb-f2f195850c79&pf_rd_r=4S7BJYPRBVJX03TR1NC8&pd_rd_wg=WvyC4&pd_rd_r=ab4229bf-1a07-4fed-8814-29fdcdec6604&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-12-23T08:53:39.832Z",
+    "lastUpdated": "2026-12-23T16:41:12.363Z",
     "videoUrl": "https://m.media-amazon.com/images/I/B1YgclrqtwL.mp4"
   },
   {
@@ -64,7 +78,7 @@
     "clickRedirectUrl": "https://www.amazon.in/b/?_encoding=UTF8&node=224681175031&pd_rd_w=Kh2GJ&content-id=amzn1.sym.45252c65-6efc-4807-a227-46adf8a4e266&pf_rd_p=45252c65-6efc-4807-a227-46adf8a4e266&pf_rd_r=06S40GWVN3S406VZ8ZQM&pd_rd_wg=uWxBQ&pd_rd_r=554fe952-fda2-4800-84a2-f37ffad67179&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-12-23T08:53:39.832Z"
+    "lastUpdated": "2026-12-23T16:41:12.364Z"
   },
   {
     "id": "amazon_promo_scraped_3",
@@ -74,29 +88,19 @@
     "clickRedirectUrl": "https://www.amazon.in/l/976442031/?_encoding=UTF8&pd_rd_w=NYEhC&content-id=amzn1.sym.2fd75564-3b68-47d1-b265-d0d021d99cff&pf_rd_p=2fd75564-3b68-47d1-b265-d0d021d99cff&pf_rd_r=4S7BJYPRBVJX03TR1NC8&pd_rd_wg=WvyC4&pd_rd_r=ab4229bf-1a07-4fed-8814-29fdcdec6604&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-12-23T08:53:39.832Z",
+    "lastUpdated": "2026-12-23T16:41:12.364Z",
     "videoUrl": "https://m.media-amazon.com/images/I/B15JqbyP9GL.mp4"
   },
   {
     "id": "amazon_promo_scraped_5",
-    "title": "Under ₹399 Kurtas",
-    "priceBadge": "Under ₹399",
-    "imageUrl": "/banners/card_scraped_12.png",
-    "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&i=apparel&bbn=1968253031&rh=n%3A1968255031%2Cp_36%3A-40000%2Cp_85%3A10440599031%2Cp_28%3AKurta%257CKurtis%257Ckurta%257Ckurtas%257Ckurti%257Ckurtis%257Clehenga%257Csalwar&s=exact-aware-popularity-rank&hidden-keywords=-girl-B0D9DPYLZG-pant-trousers-shirt-tshirt&pd_rd_w=Wlhhg&content-id=amzn1.sym.205ca15d-fe72-4405-88db-007b523e4ff1&pf_rd_p=205ca15d-fe72-4405-88db-007b523e4ff1&pf_rd_r=ZTVBXVZ9RA116P04V8WY&pd_rd_wg=i7nQT&pd_rd_r=471e0585-433d-4bc2-9b3f-8715090b936d&ref_=pd_hp_d_r_atf_unk",
-    "platform": "amazon",
-    "videoUrl": "https://m.media-amazon.com/images/I/B15JqbyP9GL.mp4",
-    "isActive": true,
-    "lastUpdated": "2026-12-23T08:53:39.833Z"
-  },
-  {
-    "id": "amazon_promo_scraped_11",
     "title": "Under ₹499 Jeans",
     "priceBadge": "Under ₹499",
     "imageUrl": "/banners/card_scraped_7.png",
     "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&i=apparel&rh=n%3A1968076031%2Cp_36%3A-50000%2Cp_28%3ADenims%257CJeans%257Cdenim%257Cdenims%257Cjeans&s=exact-aware-popularity-rank&hidden-keywords=-B0CR1V62RM-women-kids-accessories-innerwear-girl&qid=1785388179&xpid=SOA60-YDEhyD-&ref=sr_pg_1&pd_rd_w=HHsbh&content-id=amzn1.sym.e5343532-9246-4b91-8afb-8677c7e49ede&pf_rd_p=e5343532-9246-4b91-8afb-8677c7e49ede&pf_rd_r=4S7BJYPRBVJX03TR1NC8&pd_rd_wg=WvyC4&pd_rd_r=ab4229bf-1a07-4fed-8814-29fdcdec6604&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
+    "videoUrl": "https://m.media-amazon.com/images/I/B15JqbyP9GL.mp4",
     "isActive": true,
-    "lastUpdated": "2026-12-23T08:53:39.832Z"
+    "lastUpdated": "2026-12-23T16:41:12.364Z"
   },
   {
     "id": "amazon_promo_scraped_8",
@@ -106,7 +110,7 @@
     "clickRedirectUrl": "https://www.amazon.in/l/21557580031/?_encoding=UTF8&pd_rd_w=9Il9E&content-id=amzn1.sym.43392128-2c18-4788-87b3-cffda1967910&pf_rd_p=43392128-2c18-4788-87b3-cffda1967910&pf_rd_r=Z156SGAS7CBP6R2WA7KT&pd_rd_wg=WLGOh&pd_rd_r=de684519-2bf5-42fe-8e46-ca1d2987664e&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-12-23T08:53:39.832Z"
+    "lastUpdated": "2026-12-23T16:41:12.364Z"
   },
   {
     "id": "amazon_promo_scraped_6",
@@ -116,7 +120,7 @@
     "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&i=shoes&rh=n%3A1983519031%2Cp_36%3A-50000&s=shoes&dc=&hidden-keywords=-jersey-shorts-clothing-bag-accessories-protector-socks-kids-slipper-flip-flop-sandal-formal-clog-thong-slipper-generic-slippers-B07DS7N2LL-chappal-socks-mojaris&qid=1788727799&rnid=4516629031&ref=sr_nr_p_36_0_0&pd_rd_w=0TaI6&content-id=amzn1.sym.008441d2-0d45-43c8-967f-52fe9cc683ab&pf_rd_p=008441d2-0d45-43c8-967f-52fe9cc683ab&pf_rd_r=4S7BJYPRBVJX03TR1NC8&pd_rd_wg=WvyC4&pd_rd_r=ab4229bf-1a07-4fed-8814-29fdcdec6604&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-12-23T08:53:39.832Z"
+    "lastUpdated": "2026-12-23T16:41:12.364Z"
   },
   {
     "id": "amazon_promo_scraped_13",
@@ -126,6 +130,6 @@
     "clickRedirectUrl": "https://www.amazon.in/b/?_encoding=UTF8&node=224575870031&discounts-widget=%2522%257B%255C%2522state%255C%2522%253A%257B%255C%2522refinementFilters%255C%2522%253A%257B%255C%2522departments%255C%2522%253A%255B%255C%25221571284031%252F1983396031%255C%2522%255D%257D%257D%252C%255C%2522version%255C%2522%253A1%257D%2522&pd_rd_w=yDYwP&content-id=amzn1.sym.c993c60a-0832-4228-953a-fe6a01c845c8&pf_rd_p=c993c60a-0832-4228-953a-fe6a01c845c8&pf_rd_r=4S7BJYPRBVJX03TR1NC8&pd_rd_wg=WvyC4&pd_rd_r=ab4229bf-1a07-4fed-8814-29fdcdec6604&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2026-12-23T08:53:39.833Z"
+    "lastUpdated": "2026-12-23T16:41:12.364Z"
   }
 ]
