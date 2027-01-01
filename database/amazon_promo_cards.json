@@ -1,23 +1,37 @@
 [
   {
-    "clickRedirectUrl": "https://www.amazon.in/b/?_encoding=UTF8&_encoding=UTF8&node=223489972031&ref_=pd_hp_d_r_atf_unk&pd_rd_w=EMk6J&content-id=amzn1.sym.363da457-926e-4cbc-a077-7403bc80efde&pf_rd_p=363da457-926e-4cbc-a077-7403bc80efde&pf_rd_r=PPP0DN2XX6Z12P6GWM9B&pd_rd_wg=XkRcp&pd_rd_r=334b4ecb-4e8b-43a5-9921-8c44e6e213a3",
+    "id": "amazon_8pm_promo",
+    "slot": "8pm",
+    "title": "8PM Deals Live Now",
+    "tagline": "Powered by SAMSUNG Galaxy | intel Core ULTRA",
+    "priceBadge": "Live Now",
+    "category": "Festive Deals",
+    "imageUrl": "/banners/amazon_8pm_deals.gif",
+    "clickRedirectUrl": "https://www.amazon.in/events/greatindianfestival/15/?_encoding=UTF8&ref_=wd8PM",
+    "platform": "amazon",
+    "videoUrl": "https://m.media-amazon.com/images/I/B1nvkccQ3cL.mp4",
+    "isActive": true,
+    "lastUpdated": "2027-01-01T18:17:12.833Z"
+  },
+  {
+    "clickRedirectUrl": "https://www.amazon.in/l/100180591031/?_encoding=UTF8&_encoding=UTF8&ref_=pd_hp_d_r_atf_unk&pd_rd_w=9kyF8&content-id=amzn1.sym.b313190a-c575-486a-822a-dd05f849e42a&pf_rd_p=b313190a-c575-486a-822a-dd05f849e42a&pf_rd_r=8MST8GPWNKRH1K9ZH9XY&pd_rd_wg=wodyx&pd_rd_r=1f5b965e-74a4-441c-8361-14e98cb24e39",
     "id": "amazon_promo_scraped_2",
     "imageUrl": "/banners/card_scraped_2.png",
     "isActive": true,
     "isCompleted": false,
     "isExpired": false,
-    "lastUpdated": "2027-01-01T09:52:24.399Z",
+    "lastUpdated": "2027-01-01T18:17:12.833Z",
     "platform": "amazon",
-    "priceBadge": "Starting ₹99",
-    "title": "Starting ₹99 Colourful wall makeover Play",
-    "videoUrl": "https://m.media-amazon.com/images/I/D1Zn8eDfg1L.mp4"
+    "priceBadge": "Starting ₹199",
+    "title": "Starting ₹199 Helmets, riding gloves & more Play",
+    "videoUrl": "https://m.media-amazon.com/images/I/D1bHXxYORKL.mp4"
   },
   {
-    "clickRedirectUrl": "https://www.amazon.in/game/gWXEZZ7/?_encoding=UTF8&_encoding=UTF8&ref_=pd_hp_d_r_stg_unk&pd_rd_w=QvtmU&content-id=amzn1.sym.a20ae077-1f52-45ea-ad79-c8bc186828f4&pf_rd_p=a20ae077-1f52-45ea-ad79-c8bc186828f4&pf_rd_r=PPP0DN2XX6Z12P6GWM9B&pd_rd_wg=axChu&pd_rd_r=334b4ecb-4e8b-43a5-9921-8c44e6e213a3",
+    "clickRedirectUrl": "https://www.amazon.in/game/gWXEZZ7/?_encoding=UTF8&_encoding=UTF8&ref_=pd_hp_d_r_stg_unk&pd_rd_w=XviDq&content-id=amzn1.sym.a20ae077-1f52-45ea-ad79-c8bc186828f4&pf_rd_p=a20ae077-1f52-45ea-ad79-c8bc186828f4&pf_rd_r=8MST8GPWNKRH1K9ZH9XY&pd_rd_wg=0j0nP&pd_rd_r=1f5b965e-74a4-441c-8361-14e98cb24e39",
     "id": "amazon_promo_scraped_4",
     "imageUrl": "/banners/card_scraped_4.png",
     "isActive": true,
-    "lastUpdated": "2027-01-01T09:52:24.399Z",
+    "lastUpdated": "2027-01-01T18:17:12.833Z",
     "platform": "amazon",
     "priceBadge": "up to ₹300",
     "title": "Win up to ₹300 back Play",
@@ -31,29 +45,29 @@
     "clickRedirectUrl": "https://www.amazon.in/b/?_encoding=UTF8&node=219533528031&pd_rd_w=OVobl&content-id=amzn1.sym.7d73f450-ce80-4530-93a7-6c63a5ad859a&pf_rd_p=7d73f450-ce80-4530-93a7-6c63a5ad859a&pf_rd_r=81CR8CVYH04FB3KN7WTZ&pd_rd_wg=mPRH1&pd_rd_r=42a67bc2-2be5-4224-80eb-d7655dca7312&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2027-01-01T09:52:24.399Z",
+    "lastUpdated": "2027-01-01T18:17:12.833Z",
     "videoUrl": "https://m.media-amazon.com/images/I/A1DtVMWgFUL.mp4"
   },
   {
     "id": "amazon_promo_scraped_10",
-    "title": "Starting ₹99 Budget store",
-    "priceBadge": "Starting ₹99",
+    "title": "Under ₹399 Kurtas",
+    "priceBadge": "Under ₹399",
     "imageUrl": "/banners/card_scraped_10.png",
-    "clickRedirectUrl": "https://www.amazon.in/l/21557580031/?_encoding=UTF8&pd_rd_w=xfNc2&content-id=amzn1.sym.4f4545d1-4cb0-4410-9d4b-a7cade544a6b&pf_rd_p=4f4545d1-4cb0-4410-9d4b-a7cade544a6b&pf_rd_r=PPP0DN2XX6Z12P6GWM9B&pd_rd_wg=XkRcp&pd_rd_r=334b4ecb-4e8b-43a5-9921-8c44e6e213a3&ref_=pd_hp_d_r_atf_unk",
+    "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&i=apparel&bbn=1968253031&rh=n%3A1968255031%2Cp_36%3A-40000%2Cp_85%3A10440599031%2Cp_28%3AKurta%257CKurtis%257Ckurta%257Ckurtas%257Ckurti%257Ckurtis%257Clehenga%257Csalwar&s=exact-aware-popularity-rank&hidden-keywords=-girl-B0D9DPYLZG-pant-trousers-shirt-tshirt&pd_rd_w=VLhD1&content-id=amzn1.sym.15288357-855c-43ad-a431-5141b92c631a&pf_rd_p=15288357-855c-43ad-a431-5141b92c631a&pf_rd_r=8MST8GPWNKRH1K9ZH9XY&pd_rd_wg=wodyx&pd_rd_r=1f5b965e-74a4-441c-8361-14e98cb24e39&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "videoUrl": "https://m.media-amazon.com/images/I/C1sfL48dWYL.mp4",
     "isActive": true,
-    "lastUpdated": "2027-01-01T09:52:24.400Z"
+    "lastUpdated": "2027-01-01T18:17:12.833Z"
   },
   {
     "id": "amazon_promo_scraped_1",
-    "title": "Get up to ₹100 cashback* On your first order",
-    "priceBadge": "up to ₹100",
+    "title": "Deals under ₹499*",
+    "priceBadge": "under ₹499",
     "imageUrl": "/banners/card_scraped_1.png",
-    "clickRedirectUrl": "https://www.amazon.in/b/?_encoding=UTF8&_encoding=UTF8&node=217099008031&ref_=NACWD1BAU&pd_rd_w=54K3m&content-id=amzn1.sym.d6dcd622-ca1e-4260-aeb4-3a20ceef9a22&pf_rd_p=d6dcd622-ca1e-4260-aeb4-3a20ceef9a22&pf_rd_r=PPP0DN2XX6Z12P6GWM9B&pd_rd_wg=XkRcp&pd_rd_r=334b4ecb-4e8b-43a5-9921-8c44e6e213a3",
+    "clickRedirectUrl": "https://www.amazon.in/b/?_encoding=UTF8&_encoding=UTF8&node=217099008031&ref_=NACWD1BAU&pd_rd_w=0ymjF&content-id=amzn1.sym.a51bb0d3-e450-42c7-af79-9ddf3d08fa45&pf_rd_p=a51bb0d3-e450-42c7-af79-9ddf3d08fa45&pf_rd_r=8MST8GPWNKRH1K9ZH9XY&pd_rd_wg=wodyx&pd_rd_r=1f5b965e-74a4-441c-8361-14e98cb24e39",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2027-01-01T09:52:24.400Z",
+    "lastUpdated": "2027-01-01T18:17:12.833Z",
     "videoUrl": "https://m.media-amazon.com/images/I/A1pHsAmW63L.mp4"
   },
   {
@@ -64,60 +78,60 @@
     "clickRedirectUrl": "https://www.amazon.in/b/?_encoding=UTF8&node=224681175031&pd_rd_w=Kh2GJ&content-id=amzn1.sym.45252c65-6efc-4807-a227-46adf8a4e266&pf_rd_p=45252c65-6efc-4807-a227-46adf8a4e266&pf_rd_r=06S40GWVN3S406VZ8ZQM&pd_rd_wg=uWxBQ&pd_rd_r=554fe952-fda2-4800-84a2-f37ffad67179&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2027-01-01T09:52:24.400Z"
+    "lastUpdated": "2027-01-01T18:17:12.834Z"
   },
   {
     "id": "amazon_promo_scraped_5",
-    "title": "Starting ₹199 Smart plugs, switches & more Play",
-    "priceBadge": "Starting ₹199",
-    "imageUrl": "/banners/card_scraped_5.png",
-    "clickRedirectUrl": "https://www.amazon.in/l/212417705031/?_encoding=UTF8&_encoding=UTF8&ref_=pd_hp_d_r_atf_unk&pd_rd_w=fIV7C&content-id=amzn1.sym.1bcd7ffa-c4bf-4e44-bede-24f97a5c25d9&pf_rd_p=1bcd7ffa-c4bf-4e44-bede-24f97a5c25d9&pf_rd_r=PPP0DN2XX6Z12P6GWM9B&pd_rd_wg=XkRcp&pd_rd_r=334b4ecb-4e8b-43a5-9921-8c44e6e213a3",
+    "title": "Under ₹999 Pots, pans & more Play",
+    "priceBadge": "Under ₹999",
+    "imageUrl": "/banners/card_scraped_11.png",
+    "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&_encoding=UTF8&i=kitchen&rh=n%3A1380027031%2Cp_85%3A10440599031%2Cp_36%3A-100000&s=kitchen&dc=&qid=1794332176&rnid=3444809031&ref=sr_nr_p_36_0_0&ref_=pd_hp_d_r_atf_unk&pd_rd_w=7WUm5&content-id=amzn1.sym.5d478677-f59c-44f8-91ec-bbe309701ff3&pf_rd_p=5d478677-f59c-44f8-91ec-bbe309701ff3&pf_rd_r=8MST8GPWNKRH1K9ZH9XY&pd_rd_wg=wodyx&pd_rd_r=1f5b965e-74a4-441c-8361-14e98cb24e39",
     "platform": "amazon",
-    "videoUrl": "https://m.media-amazon.com/images/I/D1YK8BOs+DL.mp4",
+    "videoUrl": "https://m.media-amazon.com/images/I/C1RcPAcrXPL.mp4",
     "isActive": true,
-    "lastUpdated": "2027-01-01T09:52:24.400Z"
+    "lastUpdated": "2027-01-01T18:17:12.834Z"
   },
   {
     "id": "amazon_promo_scraped_9",
-    "title": "Under ₹299 Trending jhumkas",
-    "priceBadge": "Under ₹299",
+    "title": "Starting ₹999 Pressure washer, tyre inflator & more",
+    "priceBadge": "Starting ₹999",
     "imageUrl": "/banners/card_scraped_9.png",
-    "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&k=jhumka&i=jewelry&rh=n%3A5210079031%2Cp_36%3A-33000&qid=1792500486&rnid=3439822031&ref=sr_nr_p_36_0_0&pd_rd_w=fDjA3&content-id=amzn1.sym.d01f27db-5bd8-49fa-8709-ede93d3b3eaa&pf_rd_p=d01f27db-5bd8-49fa-8709-ede93d3b3eaa&pf_rd_r=PPP0DN2XX6Z12P6GWM9B&pd_rd_wg=XkRcp&pd_rd_r=334b4ecb-4e8b-43a5-9921-8c44e6e213a3&ref_=pd_hp_d_r_atf_unk",
+    "clickRedirectUrl": "https://www.amazon.in/l/100881742031/?_encoding=UTF8&_encoding=UTF8&ref_=pd_hp_d_r_atf_unk&pd_rd_w=uQQel&content-id=amzn1.sym.d8fadcd4-d605-4cb6-ba15-0d13fa67c916&pf_rd_p=d8fadcd4-d605-4cb6-ba15-0d13fa67c916&pf_rd_r=8MST8GPWNKRH1K9ZH9XY&pd_rd_wg=wodyx&pd_rd_r=1f5b965e-74a4-441c-8361-14e98cb24e39",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2027-01-01T09:52:24.401Z",
-    "videoUrl": "https://m.media-amazon.com/images/I/D1Qqnbh2N9L.mp4"
+    "lastUpdated": "2027-01-01T18:17:12.834Z",
+    "videoUrl": "https://m.media-amazon.com/images/I/C1yxlAB9QkL.mp4"
   },
   {
     "id": "amazon_promo_scraped_11",
-    "title": "Up to 80% off Clearance store",
-    "priceBadge": "Up to 80%",
-    "imageUrl": "/banners/card_scraped_11.png",
-    "clickRedirectUrl": "https://www.amazon.in/l/37303949031/?_encoding=UTF8&pd_rd_w=PuDZK&content-id=amzn1.sym.c5653f33-7912-451a-a9bc-c88979b83840&pf_rd_p=c5653f33-7912-451a-a9bc-c88979b83840&pf_rd_r=PPP0DN2XX6Z12P6GWM9B&pd_rd_wg=XkRcp&pd_rd_r=334b4ecb-4e8b-43a5-9921-8c44e6e213a3&ref_=pd_hp_d_r_atf_unk",
+    "title": "Under ₹499 Sneakers",
+    "priceBadge": "Under ₹499",
+    "imageUrl": "/banners/card_scraped_12.png",
+    "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&i=shoes&rh=n%3A1983396031%2Cp_28%3ASneakers%257Csneaker&s=exact-aware-popularity-rank&hidden-keywords=-sponsored-formal-sandal-slipper-slide-flip-baby-chappal-kids-baby-generic-socks-jutti-mojari-ethnic-doctor&qid=1785404166&rnid=4516629031&ref=sr_nr_p_36_0_0&low-price=&high-price=500&pd_rd_w=elJPJ&content-id=amzn1.sym.a646e897-b9bd-47a3-9830-8a11f967e3c1&pf_rd_p=a646e897-b9bd-47a3-9830-8a11f967e3c1&pf_rd_r=PPP0DN2XX6Z12P6GWM9B&pd_rd_wg=XkRcp&pd_rd_r=334b4ecb-4e8b-43a5-9921-8c44e6e213a3&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2027-01-01T09:52:24.401Z",
+    "lastUpdated": "2027-01-01T18:17:12.838Z",
     "videoUrl": "https://m.media-amazon.com/images/I/D1JnsnKMicL.mp4"
   },
   {
     "id": "amazon_promo_scraped_6",
-    "title": "Starting ₹1,099 Most loved smart wearables",
-    "priceBadge": "Starting ₹1,099",
+    "title": "Up to 80% off Lowest price On mobile accessories",
+    "priceBadge": "Up to 80%",
     "imageUrl": "/banners/card_scraped_6.png",
-    "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&k=smart%20watch&i=electronics&rh=n%3A976419031%2Cp_36%3A84000-%2Cp_6%3AAJ6SIZC8YQDZX&dc=&ds=v1%3AL98E5ta4F8GjyMIVJh19zqqC9huLUM9FGagY4Iiu25A&crid=2SCFXTT8BDFI4&qid=1795417282&rnid=1318474031&sprefix=smart%20watch%2Celectronics%2C364&ref=sr_nr_p_6_6&pd_rd_w=Ks8go&content-id=amzn1.sym.b53dda5c-46ac-461b-84ce-927972ebcbd3&pf_rd_p=b53dda5c-46ac-461b-84ce-927972ebcbd3&pf_rd_r=PPP0DN2XX6Z12P6GWM9B&pd_rd_wg=XkRcp&pd_rd_r=334b4ecb-4e8b-43a5-9921-8c44e6e213a3&ref_=pd_hp_d_r_atf_unk",
+    "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&i=electronics&srs=211908235031&rh=n%3A211908235031&s=popularity-rank&fs=true&ref=lp_211908235031_sar&pd_rd_w=2kP3I&content-id=amzn1.sym.ee0ba3a5-eca2-4f78-af69-e16d9345200f&pf_rd_p=ee0ba3a5-eca2-4f78-af69-e16d9345200f&pf_rd_r=8MST8GPWNKRH1K9ZH9XY&pd_rd_wg=wodyx&pd_rd_r=1f5b965e-74a4-441c-8361-14e98cb24e39&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2027-01-01T09:52:24.402Z"
+    "lastUpdated": "2027-01-01T18:17:12.835Z"
   },
   {
     "id": "amazon_promo_scraped_13",
-    "title": "Under ₹499 Festive décor",
+    "title": "Women's fashion Under ₹499",
     "priceBadge": "Under ₹499",
     "imageUrl": "/banners/card_scraped_13.png",
-    "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&bbn=222729359031&rh=n%3A222729359031%2Cp_36%3A-49999&dc=&qid=1792520214&rnid=3444809031&ref=sr_nr_p_36_0&pd_rd_w=ZoOh5&content-id=amzn1.sym.35b0d91d-d6ad-41b3-843e-2c3b7a8df226&pf_rd_p=35b0d91d-d6ad-41b3-843e-2c3b7a8df226&pf_rd_r=PPP0DN2XX6Z12P6GWM9B&pd_rd_wg=XkRcp&pd_rd_r=334b4ecb-4e8b-43a5-9921-8c44e6e213a3&ref_=pd_hp_d_r_atf_unk",
+    "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&i=fashion&srs=222094235031&bbn=222094235031&rh=n%3A6648217031%2Cn%3A222094235031%2Cn%3A7459780031%2Cp_36%3A-50000&dc=&_encoding=UTF8&qid=1788335258&rnid=1318502031&ref=sr_nr_p_36_0_0&pd_rd_w=DXGZw&content-id=amzn1.sym.fdd93319-20e7-4084-869a-2d70dced6e9b&pf_rd_p=fdd93319-20e7-4084-869a-2d70dced6e9b&pf_rd_r=8MST8GPWNKRH1K9ZH9XY&pd_rd_wg=wodyx&pd_rd_r=1f5b965e-74a4-441c-8361-14e98cb24e39&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2027-01-01T09:52:24.402Z"
+    "lastUpdated": "2027-01-01T18:17:12.835Z"
   },
   {
     "id": "amazon_promo_scraped_7",
@@ -128,16 +142,26 @@
     "platform": "amazon",
     "videoUrl": "https://m.media-amazon.com/images/I/B14lL0UdJdL.mp4",
     "isActive": true,
-    "lastUpdated": "2027-01-01T09:52:24.403Z"
+    "lastUpdated": "2027-01-01T18:17:12.835Z"
   },
   {
-    "id": "amazon_promo_scraped_12",
-    "title": "Under ₹499 Sneakers",
-    "priceBadge": "Under ₹499",
-    "imageUrl": "/banners/card_scraped_12.png",
-    "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&i=shoes&rh=n%3A1983396031%2Cp_28%3ASneakers%257Csneaker&s=exact-aware-popularity-rank&hidden-keywords=-sponsored-formal-sandal-slipper-slide-flip-baby-chappal-kids-baby-generic-socks-jutti-mojari-ethnic-doctor&qid=1785404166&rnid=4516629031&ref=sr_nr_p_36_0_0&low-price=&high-price=500&pd_rd_w=elJPJ&content-id=amzn1.sym.a646e897-b9bd-47a3-9830-8a11f967e3c1&pf_rd_p=a646e897-b9bd-47a3-9830-8a11f967e3c1&pf_rd_r=PPP0DN2XX6Z12P6GWM9B&pd_rd_wg=XkRcp&pd_rd_r=334b4ecb-4e8b-43a5-9921-8c44e6e213a3&ref_=pd_hp_d_r_atf_unk",
+    "id": "amazon_promo_scraped_3",
+    "title": "Under ₹699 Bags & backpacks",
+    "priceBadge": "Under ₹699",
+    "imageUrl": "/banners/card_scraped_3.png",
+    "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&k=bags%20%26%20backpacks&rh=p_n_pct-off-with-tax%3A2665401031&dc=&crid=2XPQMZFPZZYU&qid=1798729506&rnid=1318502031&sprefix=bags%20%26%20backpack%2Caps%2C505&ref=sr_nr_p_36_0_0&low-price=&high-price=730&pd_rd_w=ny1vg&content-id=amzn1.sym.e8a82b61-43cc-4b04-8de9-3672fdceb379&pf_rd_p=e8a82b61-43cc-4b04-8de9-3672fdceb379&pf_rd_r=8MST8GPWNKRH1K9ZH9XY&pd_rd_wg=wodyx&pd_rd_r=1f5b965e-74a4-441c-8361-14e98cb24e39&ref_=pd_hp_d_r_atf_unk",
     "platform": "amazon",
     "isActive": true,
-    "lastUpdated": "2027-01-01T09:52:24.403Z"
+    "lastUpdated": "2027-01-01T18:17:12.838Z"
+  },
+  {
+    "id": "amazon_promo_scraped_8",
+    "title": "Trimmers Under ₹999",
+    "priceBadge": "Under ₹999",
+    "imageUrl": "/banners/card_scraped_8.png",
+    "clickRedirectUrl": "https://www.amazon.in/s/?_encoding=UTF8&k=trimmers&rh=p_36%3A-100000&s=exact-aware-popularity-rank&crid=32IMQ39GEIHH4&qid=1792136202&rnid=2485523031&sprefix=trimmer%2Caps%2C247&ref=sr_st_exact-aware-popularity-rank&ds=v1%3AIIvhpQ4Ctfjsx2tH%2FzZWXmmwx7XmAkdo5fNXNO%2FhAaM&pd_rd_w=saMnz&content-id=amzn1.sym.690df94a-4ed5-4a67-b31d-08b9a2f9f43e&pf_rd_p=690df94a-4ed5-4a67-b31d-08b9a2f9f43e&pf_rd_r=8MST8GPWNKRH1K9ZH9XY&pd_rd_wg=wodyx&pd_rd_r=1f5b965e-74a4-441c-8361-14e98cb24e39&ref_=pd_hp_d_r_atf_unk",
+    "platform": "amazon",
+    "isActive": true,
+    "lastUpdated": "2027-01-01T18:17:12.838Z"
   }
 ]
